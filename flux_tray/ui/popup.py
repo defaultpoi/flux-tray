@@ -461,7 +461,7 @@ class PopupMixin:
         if auto and self.popup is not None and self.popup.get_visible():
             self.refresh_list(keep_open=True)  # already open: update in place, keeping scroll position and any open Launch list
             return
-        self._cancel_timer_popup_close()  # a close meant for the popup being replaced
+        self._cancel_timer_slide_close()  # a close meant for the slide of the popup being replaced
         if self.popup is not None:
             self._launcher_open = False  # its Launch list (if open) dies with the window
             for name in ('_media_accordion', '_podcast_accordion'):

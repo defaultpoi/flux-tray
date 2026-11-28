@@ -3393,7 +3393,7 @@ class TestMediaAccordion(TmpConfigCase):
 
         class Rebuilt:
             show_popup = rt.FluxTray.show_popup
-            _cancel_timer_popup_close = rt.FluxTray._cancel_timer_popup_close
+            _cancel_timer_slide_close = rt.FluxTray._cancel_timer_slide_close
 
             def __init__(self):
                 self.popup = None

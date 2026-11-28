@@ -93,7 +93,7 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LiveMixin, MediaMixin, 
         self.timer_overlay = None
         self._timer_updating_ui = False
         self.timer_scale = None
-        self._timer_popup_close_id = None  # GLib source that closes the popup after the slider is let go
+        self._timer_slide_close_id = None  # GLib source that closes the popup after the slider is let go
         self.timer_label = None
         self.timer_box = None
         self.timer_status_box = None  # the corner readout shown while the Timer slide is closed

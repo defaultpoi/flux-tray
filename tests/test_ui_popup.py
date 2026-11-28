@@ -83,7 +83,7 @@ class TestTimerSliderWiring(unittest.TestCase):
 class TestPopupRebuildRules(unittest.TestCase):
     class Stub:
         show_popup = rt.FluxTray.show_popup
-        _cancel_timer_popup_close = rt.FluxTray._cancel_timer_popup_close
+        _cancel_timer_slide_close = rt.FluxTray._cancel_timer_slide_close
 
         def __init__(self, visible):
             self.popup = mock.MagicMock()
@@ -122,11 +122,11 @@ class TestPopupRebuildRules(unittest.TestCase):
 
     def test_a_rebuild_calls_off_the_close_meant_for_the_old_popup(self):
         stub = self.Stub(visible=True)
-        stub._cancel_timer_popup_close = mock.Mock()
+        stub._cancel_timer_slide_close = mock.Mock()
         with mock.patch.object(rt, 'is_fullscreen_active', return_value=False), \
                 mock.patch.object(rt.threading, 'Thread'):
             stub.show_popup()
-        stub._cancel_timer_popup_close.assert_called_once_with()
+        stub._cancel_timer_slide_close.assert_called_once_with()
 
     def test_auto_show_on_a_hidden_popup_rebuilds(self):
         stub = self.Stub(visible=False)

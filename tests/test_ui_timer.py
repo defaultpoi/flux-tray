@@ -74,17 +74,21 @@ class TestTimerLabelUpdates(unittest.TestCase):
         stub.timer_label.set_text.assert_not_called()
 
 
-class TestPopupClosesAfterTheSlider(unittest.TestCase):
+class TestTimerSlideClosesAfterTheSlider(unittest.TestCase):
     class Stub:
         on_timer_slider_pressed = rt.FluxTray.on_timer_slider_pressed
         on_timer_slider_released = rt.FluxTray.on_timer_slider_released
-        _cancel_timer_popup_close = rt.FluxTray._cancel_timer_popup_close
-        _close_popup_after_slider = rt.FluxTray._close_popup_after_slider
+        on_timer_toggle_clicked = rt.FluxTray.on_timer_toggle_clicked
+        _cancel_timer_slide_close = rt.FluxTray._cancel_timer_slide_close
+        _close_timer_slide_after_slider = rt.FluxTray._close_timer_slide_after_slider
 
         def __init__(self):
             self.popup = mock.MagicMock()
+            self.timer_box = mock.MagicMock()
             self.timer_scale = mock.MagicMock()
-            self._timer_popup_close_id = None
+            self.timer_visible = True
+            self._update_timer_status = mock.Mock()
+            self._timer_slide_close_id = None
 
     def release(self, stub, ids=(41,)):
         with mock.patch.object(rt.GLib, 'timeout_add', side_effect=list(ids)) as add:
@@ -92,15 +96,36 @@ class TestPopupClosesAfterTheSlider(unittest.TestCase):
         self.assertFalse(result)  # the slider still handles the release itself
         return add
 
-    def test_letting_go_closes_the_popup_two_seconds_later(self):
+    @staticmethod
+    def fire(add):
+        return add.call_args[0][1](*add.call_args[0][2:])
+
+    def test_letting_go_closes_the_slide_two_seconds_later_as_the_timer_button_does(self):
         stub = self.Stub()
         add = self.release(stub)
         self.assertEqual(add.call_args[0][0], 2000)
-        stub.popup.hide.assert_not_called()  # not at the release itself
-        callback, args = add.call_args[0][1], add.call_args[0][2:]
-        self.assertFalse(callback(*args))  # one shot
-        stub.popup.hide.assert_called_once_with()
-        self.assertIsNone(stub._timer_popup_close_id)
+        self.assertTrue(stub.timer_visible)  # not at the release itself
+        stub.timer_box.set_visible.assert_not_called()
+        self.assertFalse(self.fire(add))  # one shot
+        self.assertFalse(stub.timer_visible)
+        stub.timer_box.set_visible.assert_called_once_with(False)
+        stub._update_timer_status.assert_called_once_with()  # the corner readout takes over
+        self.assertIsNone(stub._timer_slide_close_id)
+
+    def test_the_popup_itself_stays_open(self):
+        stub = self.Stub()
+        self.fire(self.release(stub))
+        stub.popup.hide.assert_not_called()
+        stub.popup.destroy.assert_not_called()
+
+    def test_a_slide_the_timer_button_closed_meanwhile_is_not_opened_again(self):
+        stub = self.Stub()
+        add = self.release(stub)
+        stub.on_timer_toggle_clicked(None)  # the Timer button, within the 2 s
+        stub.timer_box.set_visible.reset_mock()
+        self.fire(add)
+        stub.timer_box.set_visible.assert_not_called()
+        self.assertFalse(stub.timer_visible)
 
     def test_a_second_release_replaces_the_pending_close(self):
         stub = self.Stub()
@@ -108,7 +133,7 @@ class TestPopupClosesAfterTheSlider(unittest.TestCase):
         with mock.patch.object(rt.GLib, 'source_remove') as remove:
             self.release(stub, ids=(42,))
         remove.assert_called_once_with(41)
-        self.assertEqual(stub._timer_popup_close_id, 42)
+        self.assertEqual(stub._timer_slide_close_id, 42)
 
     def test_holding_the_slider_again_cancels_the_close(self):
         stub = self.Stub()
@@ -116,7 +141,7 @@ class TestPopupClosesAfterTheSlider(unittest.TestCase):
         with mock.patch.object(rt.GLib, 'source_remove') as remove:
             self.assertFalse(stub.on_timer_slider_pressed(stub.timer_scale, None))  # the slider still gets the click
         remove.assert_called_once_with(41)
-        self.assertIsNone(stub._timer_popup_close_id)
+        self.assertIsNone(stub._timer_slide_close_id)
 
     def test_a_press_with_nothing_pending_removes_nothing(self):
         stub = self.Stub()
@@ -124,18 +149,20 @@ class TestPopupClosesAfterTheSlider(unittest.TestCase):
             stub.on_timer_slider_pressed(stub.timer_scale, None)
         remove.assert_not_called()
 
-    def test_a_popup_rebuilt_since_the_release_is_left_open(self):
+    def test_a_popup_rebuilt_since_the_release_keeps_its_slide(self):
         stub = self.Stub()
         add = self.release(stub)
         stub.timer_scale = mock.MagicMock()  # show_popup built a new popup with a new slider
-        add.call_args[0][1](*add.call_args[0][2:])
-        stub.popup.hide.assert_not_called()
+        self.fire(add)
+        self.assertTrue(stub.timer_visible)
+        stub.timer_box.set_visible.assert_not_called()
 
     def test_a_popup_that_is_gone_is_no_error(self):
         stub = self.Stub()
         add = self.release(stub)
-        stub.popup = None
-        add.call_args[0][1](*add.call_args[0][2:])
+        stub.popup = stub.timer_scale = stub.timer_box = None
+        stub.timer_visible = False
+        self.fire(add)
 
 
 class TestScheduleRuntime(TmpConfigCase):
