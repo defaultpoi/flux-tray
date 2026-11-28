@@ -321,5 +321,47 @@ class TestFsonlineResolve(unittest.TestCase):
             self.resolve()
 
 
+@unittest.skipUnless(HAVE_PLUGIN_DEPENDENCIES, 'the site plugins need requests and beautifulsoup4 (CI installs them)')
+class TestFsonlineSubtitles(unittest.TestCase):
+    """_fetch_subtitles(): Romanian if the site has it, else English; never both."""
+
+    RO = {'file': 'https://subs.example/ro.vtt', 'label': 'Romanian'}
+    EN = {'file': 'https://subs.example/en.vtt', 'label': 'English'}
+    FR = {'file': 'https://subs.example/fr.vtt', 'label': 'French'}
+
+    def setUp(self):
+        plugin_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'addons', 'media-plugins')
+        if plugin_path not in sys.path:
+            sys.path.insert(0, plugin_path)
+        import fsonline_one
+        self.plugin = fsonline_one
+
+    def fetch(self, offered):
+        answer = mock.Mock()
+        answer.json.return_value = offered
+        with mock.patch.object(self.plugin._session, 'get', return_value=answer) as get:
+            got = self.plugin._fetch_subtitles('https://subs.example/k.json')
+        get.assert_called_once()
+        return got
+
+    def test_when_romanian_is_on_offer_only_romanian_is_taken(self):
+        self.assertEqual(self.fetch([self.EN, self.RO]), [{'url': 'https://subs.example/ro.vtt', 'lang': 'ro', 'ext': '.vtt'}])
+
+    def test_the_order_the_site_lists_them_in_does_not_matter(self):
+        self.assertEqual(self.fetch([self.RO, self.EN]), [{'url': 'https://subs.example/ro.vtt', 'lang': 'ro', 'ext': '.vtt'}])
+
+    def test_without_romanian_english_is_taken(self):
+        self.assertEqual(self.fetch([self.FR, self.EN]), [{'url': 'https://subs.example/en.vtt', 'lang': 'en', 'ext': '.vtt'}])
+
+    def test_a_romanian_entry_without_a_file_does_not_count_as_on_offer(self):
+        self.assertEqual(self.fetch([{'label': 'Romanian'}, {'file': '', 'label': 'Romanian'}, self.EN]),
+                         [{'url': 'https://subs.example/en.vtt', 'lang': 'en', 'ext': '.vtt'}])
+
+    def test_neither_language_gives_no_subtitles_and_so_does_a_list_that_is_not_one(self):
+        self.assertEqual(self.fetch([self.FR]), [])
+        self.assertEqual(self.fetch([]), [])
+        self.assertEqual(self.fetch({'error': 'no subtitles'}), [])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -30,7 +30,7 @@ AJAX_ENDPOINT = '/ajax/ajax.php'
 USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
 STREAM_USER_AGENT = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
                      '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')
-SUBTITLE_LANGUAGES = ('ro', 'en')  # saved as <name>.ro.vtt, <name>.en.vtt; mpv loads both
+SUBTITLE_LANGUAGES = ('ro', 'en')  # in order of preference: the first one on offer is saved (<name>.ro.vtt), the rest are not
 
 _session = requests.Session()
 _session.headers.update({'User-Agent': USER_AGENT, 'Referer': BASE_URL})
@@ -401,17 +401,16 @@ def _extract_subtitle_url(server: dict) -> str | None:
 
 
 def _fetch_subtitles(sub_api_url: str) -> list:
-    """The subtitles on offer in SUBTITLE_LANGUAGES, each tagged with its own language."""
+    """One subtitle: in the first language of SUBTITLE_LANGUAGES that is on offer (Romanian, else English), tagged with it.
+    A language later in the list is not looked at once an earlier one is found; none on offer gives []."""
     resp = _session.get(sub_api_url, timeout=30)
     resp.raise_for_status()
     offered = resp.json()
-    found = []
     for lang in SUBTITLE_LANGUAGES:
         for s in offered if isinstance(offered, list) else []:
             if s.get('file') and s.get('label', '').lower().startswith(lang):
-                found.append({'url': s['file'], 'lang': lang, 'ext': '.vtt'})
-                break
-    return found
+                return [{'url': s['file'], 'lang': lang, 'ext': '.vtt'}]
+    return []
 
 
 def _extract_vidmoly_m3u8(embed_url: str) -> str | None:
