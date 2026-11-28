@@ -26,6 +26,7 @@ Behaviour:
 - [found] fsonline.one: whether mfw09.org's embed page is read by `_extract_vidmoly_m3u8` is not known; the next failure's message says what it answered (needs the owner's output).
 - [found] `tests/test_links.py` only tries `file:///...`: with a scheme check that also accepted `file`, the suite still passes, though `file://host/path` has a host name (found 2026-11-27 with `tools/mutate.py`).
 - [found] Running `test_fsonline` alone from `tests/` makes `TestNormTitleWatchModule` fail to import `flux_tray`; it passes in the whole suite.
+- [found] One `Gtk-CRITICAL: gtk_widget_unset_state_flags: assertion 'GTK_IS_WIDGET (widget)' failed` was seen on the owner's desktop (2026-11-28) while trying the Timer slide's autohide. It did not come back for the owner, and 12 randomized runs with real mouse input under Xvfb and openbox (GTK 3.24.41, criticals set fatal) never raised it, so its cause is unknown and may not be the autohide. If it returns, run it with a handler that prints the Python stack at each GTK critical (`GLib.log_set_handler('Gtk', GLib.LogLevelFlags.LEVEL_CRITICAL, ...)` with `traceback.print_stack()`), which names the app code that was running.
 
 Cleanup:
 - [found] `_launcher_open` (set by the Launch list, the feed menu and the media menus) had one reader, the popup's focus-out handler, which is gone: nothing reads it now, only tests assert it is set.
