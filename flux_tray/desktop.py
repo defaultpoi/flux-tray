@@ -96,6 +96,24 @@ def is_fullscreen_active():
         return False
 
 
+def is_mpv_fullscreen():
+    """Best-effort check for whether an mpv window is fullscreen, whether or not it has the
+    focus (a film on one screen while you type on another), so a news item does not beep over
+    it. Returns False (never suppresses) if the Wnck library isn't available."""
+    if Wnck is None:
+        return False
+    try:
+        screen = Wnck.Screen.get_default()
+        screen.force_update()
+        for window in screen.get_windows():
+            names = (window.get_class_group_name(), window.get_class_instance_name())
+            if any((name or '').lower() == 'mpv' for name in names) and window.is_fullscreen():
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def edit_file_externally(path):
     """Opens `path` in the user's default application for its type -- the one
     set in the desktop's settings (e.g. XFCE's Default Applications). Tried in

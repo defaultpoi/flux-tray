@@ -6,7 +6,7 @@ import time as time_module
 
 from ..gi_env import GLib, Gdk, Gtk, Pango
 from ..config import load_feeds, load_mute_filters
-from ..desktop import play_notification_sound
+from ..desktop import is_mpv_fullscreen, play_notification_sound
 from ..jsonfeeds import fetch_json_feed, is_json_feed
 from ..links import open_link
 from ..network import run_when_online
@@ -119,7 +119,8 @@ class FeedsMixin:
 
     def on_new_items(self, has_live_updates=False):
         self.update_icon()
-        play_notification_sound()
+        if has_live_updates or not is_mpv_fullscreen():
+            play_notification_sound()  # the single sound stays quiet over a fullscreen mpv; the live double sound does not
         if has_live_updates:
             GLib.timeout_add(300, play_notification_sound)  # the second sound
         self.show_popup(auto=True)  # auto-open whenever new unread items, updates, or live channels arrive

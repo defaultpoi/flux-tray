@@ -100,6 +100,48 @@ class TestNotificationSound(unittest.TestCase):
         popen.assert_not_called()
 
 
+class TestIsMpvFullscreen(unittest.TestCase):
+    @staticmethod
+    def window(group, fullscreen, instance=None):
+        w = mock.Mock()
+        w.get_class_group_name.return_value = group
+        w.get_class_instance_name.return_value = instance if instance is not None else group
+        w.is_fullscreen.return_value = fullscreen
+        return w
+
+    def check(self, *windows):
+        wnck = mock.Mock()
+        wnck.Screen.get_default.return_value.get_windows.return_value = list(windows)
+        with mock.patch.object(rt, 'Wnck', wnck):
+            return rt.is_mpv_fullscreen()
+
+    def test_a_fullscreen_mpv_window_counts_whichever_window_has_the_focus(self):
+        self.assertTrue(self.check(self.window('Firefox', False), self.window('mpv', True)))
+
+    def test_an_mpv_window_that_is_not_fullscreen_does_not(self):
+        self.assertFalse(self.check(self.window('mpv', False)))
+
+    def test_another_program_in_fullscreen_does_not(self):
+        self.assertFalse(self.check(self.window('Firefox', True), self.window('mpv', False)))
+
+    def test_mpv_is_known_by_either_class_name_in_any_case(self):
+        self.assertTrue(self.check(self.window(None, True, instance='MPV')))
+        self.assertTrue(self.check(self.window('Mpv', True, instance=None)))
+
+    def test_no_windows_is_not_fullscreen(self):
+        self.assertFalse(self.check())
+
+    def test_without_wnck_it_never_says_yes(self):
+        with mock.patch.object(rt, 'Wnck', None):
+            self.assertFalse(rt.is_mpv_fullscreen())
+
+    def test_a_failing_wnck_never_says_yes(self):
+        wnck = mock.Mock()
+        wnck.Screen.get_default.side_effect = RuntimeError('no screen')
+        with mock.patch.object(rt, 'Wnck', wnck):
+            self.assertFalse(rt.is_mpv_fullscreen())
+
+
 class TestCheckYoutubeLiveChannels(unittest.TestCase):
     def setUp(self):
         patcher = mock.patch.object(rt, 'fetch_youtube_live_details',

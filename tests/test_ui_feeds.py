@@ -199,6 +199,30 @@ class TestLiveUpdates(TmpConfigCase):
         self.assertEqual(sound.call_count, 2)
         later.assert_called_once_with(300, sound)
 
+    def test_the_single_sound_is_silent_while_mpv_is_fullscreen(self):
+        stub = self.Stub()
+        with mock.patch.object(rt, 'is_mpv_fullscreen', return_value=True), \
+                mock.patch.object(rt, 'play_notification_sound') as sound:
+            stub.on_new_items()
+        sound.assert_not_called()
+        stub.update_icon.assert_called_once()  # the rest of the announcement is unchanged
+        stub.show_popup.assert_called_once_with(auto=True)
+
+    def test_the_single_sound_plays_when_mpv_is_not_fullscreen(self):
+        stub = self.Stub()
+        with mock.patch.object(rt, 'is_mpv_fullscreen', return_value=False), \
+                mock.patch.object(rt, 'play_notification_sound') as sound:
+            stub.on_new_items()
+        sound.assert_called_once_with()
+
+    def test_the_double_sound_of_a_live_update_plays_over_a_fullscreen_mpv(self):
+        stub = self.Stub()
+        with mock.patch.object(rt, 'is_mpv_fullscreen', return_value=True), \
+                mock.patch.object(rt, 'play_notification_sound') as sound, mock.patch.object(rt.GLib, 'timeout_add') as later:
+            stub.on_new_items(True)
+        sound.assert_called_once_with()
+        later.assert_called_once_with(300, sound)
+
     def test_an_update_within_the_hour_is_not_announced(self):
         stub = self.Stub()
         self.check(stub, [self.entry(1000)], now=10_000.0)
