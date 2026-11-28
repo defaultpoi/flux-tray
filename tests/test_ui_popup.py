@@ -66,9 +66,24 @@ class TestPopupWindowDoesNotHideItself(unittest.TestCase):
         self.assertEqual(signals, ['key-press-event'])
 
 
+class TestTimerSliderWiring(unittest.TestCase):
+    def test_the_countdown_slider_reports_when_it_is_held_and_let_go(self):
+        app = mock.MagicMock()
+        app.timer_remaining_seconds = 0
+        gtk = mock.MagicMock()
+        with mock.patch.object(rt, 'Gtk', gtk), mock.patch.object(rt, 'Gdk', mock.MagicMock()), \
+                mock.patch.object(rt, 'load_timer_settings', return_value={'max_seconds': 7200, 'step_seconds': 60}):
+            rt.FluxTray._add_timer_slide(app, mock.MagicMock())
+        connected = [(c.args[0], c.args[1]) for c in gtk.Scale.return_value.connect.call_args_list]
+        self.assertIn(('button-press-event', app.on_timer_slider_pressed), connected)
+        self.assertIn(('button-release-event', app.on_timer_slider_released), connected)
+        self.assertIn(('value-changed', app.on_timer_slider_changed), connected)
+
+
 class TestPopupRebuildRules(unittest.TestCase):
     class Stub:
         show_popup = rt.FluxTray.show_popup
+        _cancel_timer_popup_close = rt.FluxTray._cancel_timer_popup_close
 
         def __init__(self, visible):
             self.popup = mock.MagicMock()
@@ -104,6 +119,14 @@ class TestPopupRebuildRules(unittest.TestCase):
         # a hand-opened popup looks for orphaned packages first, so the list it offers to remove is current
         thread.assert_called_once_with(target=stub.check_orphans_if_due, kwargs={'force': True}, daemon=True)
         thread.return_value.start.assert_called_once()
+
+    def test_a_rebuild_calls_off_the_close_meant_for_the_old_popup(self):
+        stub = self.Stub(visible=True)
+        stub._cancel_timer_popup_close = mock.Mock()
+        with mock.patch.object(rt, 'is_fullscreen_active', return_value=False), \
+                mock.patch.object(rt.threading, 'Thread'):
+            stub.show_popup()
+        stub._cancel_timer_popup_close.assert_called_once_with()
 
     def test_auto_show_on_a_hidden_popup_rebuilds(self):
         stub = self.Stub(visible=False)

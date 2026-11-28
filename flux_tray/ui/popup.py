@@ -371,6 +371,8 @@ class PopupMixin:
         timer_scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=timer_adjustment)
         timer_scale.set_draw_value(False)
         timer_scale.connect('value-changed', self.on_timer_slider_changed)
+        timer_scale.connect('button-press-event', self.on_timer_slider_pressed)
+        timer_scale.connect('button-release-event', self.on_timer_slider_released)
         self.timer_scale = timer_scale
         countdown_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         countdown_box.pack_start(timer_scale, False, False, 0)
@@ -459,6 +461,7 @@ class PopupMixin:
         if auto and self.popup is not None and self.popup.get_visible():
             self.refresh_list(keep_open=True)  # already open: update in place, keeping scroll position and any open Launch list
             return
+        self._cancel_timer_popup_close()  # a close meant for the popup being replaced
         if self.popup is not None:
             self._launcher_open = False  # its Launch list (if open) dies with the window
             for name in ('_media_accordion', '_podcast_accordion'):

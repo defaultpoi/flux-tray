@@ -52,6 +52,7 @@ def format_timer_duration(total_seconds):
 
 
 TIMER_MISSED_AFTER_SECONDS = 5  # a countdown found this far past its end was missed (the machine was asleep), not just fired
+TIMER_POPUP_CLOSE_SECONDS = 2  # the popup closes this long after the countdown slider is let go
 
 
 def boot_clock():
@@ -664,6 +665,31 @@ class TimerMixin:
         if self.timer_overlay is not None and self.timer_status_box is not None:
             # clicks reach the readout only while there is a miss to dismiss
             self.timer_overlay.set_overlay_pass_through(self.timer_status_box, not missed)
+
+    def _cancel_timer_popup_close(self):
+        source = getattr(self, '_timer_popup_close_id', None)
+        self._timer_popup_close_id = None
+        if source is not None:
+            GLib.source_remove(source)
+
+    def on_timer_slider_pressed(self, _scale, _event):
+        """The slider is held again: the pending close is off until it is let go."""
+        self._cancel_timer_popup_close()
+        return False  # the slider still handles the click
+
+    def on_timer_slider_released(self, scale, _event):
+        """Letting go of the countdown slider closes the popup after TIMER_POPUP_CLOSE_SECONDS, so
+        setting a timer leaves nothing to dismiss; a new press before then keeps it open."""
+        self._cancel_timer_popup_close()
+        self._timer_popup_close_id = GLib.timeout_add(
+            TIMER_POPUP_CLOSE_SECONDS * 1000, self._close_popup_after_slider, scale)
+        return False  # the slider still handles the release
+
+    def _close_popup_after_slider(self, scale):
+        self._timer_popup_close_id = None
+        if self.popup is not None and self.timer_scale is scale:  # not a popup rebuilt since the release
+            self.popup.hide()
+        return False
 
     def on_timer_slider_changed(self, scale):
         if self._timer_updating_ui:
