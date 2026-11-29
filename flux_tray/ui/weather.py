@@ -93,6 +93,8 @@ class AlertSegment(str):
 
 
 ALERT_TRIANGLE_SPACING = 4  # px between the warning triangle and the day's temperatures
+ALERT_TRIANGLE_ASPECT = 1.15  # width over height: about an equilateral triangle
+DIGIT_MARKUP = '<span size="large"><b>0</b></span>'  # a digit as the weather bar sets them: what the triangle is sized against
 
 
 def _hex_rgb(hexcolor):
@@ -126,7 +128,7 @@ def _draw_alert_triangle(area, cr, color_name):
 def _alert_triangle(color_name, tooltip, size):
     """The warning triangle of a forecast day, `size` px high, with the alerts' text as its tooltip."""
     area = Gtk.DrawingArea()
-    area.set_size_request(round(size * 1.1), size)
+    area.set_size_request(round(size * ALERT_TRIANGLE_ASPECT), size)
     area.set_tooltip_text(tooltip)
     area.connect('draw', _draw_alert_triangle, color_name)
     return area
@@ -134,11 +136,15 @@ def _alert_triangle(color_name, tooltip, size):
 
 def _label_with_alert_triangle(label, segment):
     """`label` with its day's warning triangle in front of it, the pair centred where the label alone
-    would be. The triangle stands on the label's text baseline and is a little under the text's height."""
+    would be. The triangle stands on the label's text baseline and is as high as the ink of a digit
+    (its point is narrow, so it looks a little smaller), so it does not rise above the temperatures."""
     layout = label.get_layout()
     text_height = layout.get_pixel_size()[1]
     descent = text_height - round(layout.get_baseline() / Pango.SCALE)
-    triangle = _alert_triangle(segment.alert_color, segment.alert_text, round(text_height * 0.62))
+    digit = label.create_pango_layout('')
+    digit.set_markup(DIGIT_MARKUP, -1)
+    digit_height = digit.get_pixel_extents()[0].height  # the ink of a digit, not the line it stands in
+    triangle = _alert_triangle(segment.alert_color, segment.alert_text, digit_height)
     triangle.set_valign(Gtk.Align.END)
     triangle.set_margin_bottom(descent)
     label.set_hexpand(False)

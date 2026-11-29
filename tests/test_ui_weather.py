@@ -373,6 +373,33 @@ class TestAlertTriangleWidget(unittest.TestCase):
         plain, pair = row.get_children()[0], row.get_children()[2]
         self.assertEqual(row.query_child_packing(pair)[:2], row.query_child_packing(plain)[:2])  # (expand, fill) the same
 
+    def test_the_triangle_does_not_rise_above_the_temperatures_and_stands_on_their_baseline(self):
+        window = rt.Gtk.OffscreenWindow()
+        pad = rt.weather_row_pad(window)  # the bar's values carry it, which makes their line taller than their digits
+        row = self.row([rt.AlertSegment(f'<span size="large"><b>1414{pad}</b></span>', 'red', 'x')])
+        window.add(row)
+        window.show_all()
+        for _ in range(30):
+            while rt.Gtk.events_pending():
+                rt.Gtk.main_iteration()
+        pair = [c for c in row.get_children() if isinstance(c, rt.Gtk.Box)][0]
+        triangle, label = pair.get_children()
+        pixbuf = window.get_pixbuf()
+        pixels, stride, channels = pixbuf.get_pixels(), pixbuf.get_rowstride(), pixbuf.get_n_channels()
+        background = tuple(pixels[:3])
+
+        def inked_rows(widget):
+            x0, y0 = widget.translate_coordinates(window, 0, 0)
+            rows = [y for y in range(y0, y0 + widget.get_allocated_height())
+                    if any(sum(abs(pixels[y * stride + x * channels + i] - background[i]) for i in range(3)) > 200
+                           for x in range(x0, x0 + widget.get_allocated_width()))]
+            return rows[0], rows[-1]
+
+        (triangle_top, triangle_bottom), (digits_top, digits_bottom) = inked_rows(triangle), inked_rows(label)
+        self.assertLessEqual(digits_top - triangle_top, 3)  # a pixel or two for its point is fine; it was 4 higher than the digits
+        self.assertLessEqual(abs(triangle_bottom - digits_bottom), 1)
+        window.destroy()
+
 
 @unittest.skipIf(isinstance(rt.cairo, mock.Mock), 'needs the real cairo')
 class TestAlertTriangleDrawn(unittest.TestCase):
