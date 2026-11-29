@@ -6,15 +6,33 @@
      {
       "children": [
        {
-        "ellipsize": "none",
-        "hexpand": true,
-        "markup": true,
+        "children": [
+         {
+          "margins": [
+           0,
+           0,
+           0,
+           5
+          ],
+          "sensitive": true,
+          "tooltip": "Rain warning",
+          "type": "DrawingArea",
+          "visible": true
+         },
+         {
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<span size=\"large\"><b>12/4°C<span font_family=\"DejaVu Sans\" rise=\"6389\">​</span></b></span>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.5
+         }
+        ],
         "sensitive": true,
-        "text": "<span size=\"large\"><b><span foreground=\"#c9a600\" font_family=\"DejaVu Sans\">☔︎</span> 12/4°C<span font_family=\"DejaVu Sans\" rise=\"6389\">​</span></b></span>",
-        "type": "Label",
-        "visible": true,
-        "wrap": false,
-        "xalign": 0.5
+        "type": "Box",
+        "visible": true
        },
        {
         "ellipsize": "none",
@@ -48,15 +66,33 @@
         "xalign": 0.5
        },
        {
-        "ellipsize": "none",
-        "hexpand": true,
-        "markup": true,
+        "children": [
+         {
+          "margins": [
+           0,
+           0,
+           0,
+           5
+          ],
+          "sensitive": true,
+          "tooltip": "Wind warning",
+          "type": "DrawingArea",
+          "visible": true
+         },
+         {
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<span size=\"large\"><b>15/7°C<span font_family=\"DejaVu Sans\" rise=\"6389\">​</span></b></span>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.5
+         }
+        ],
         "sensitive": true,
-        "text": "<span size=\"large\"><b><span foreground=\"#d97300\" font_family=\"DejaVu Sans\">☔︎</span> 15/7°C<span font_family=\"DejaVu Sans\" rise=\"6389\">​</span></b></span>",
-        "type": "Label",
-        "visible": true,
-        "wrap": false,
-        "xalign": 0.5
+        "type": "Box",
+        "visible": true
        },
        {
         "ellipsize": "none",
@@ -301,15 +337,33 @@
      {
       "children": [
        {
-        "ellipsize": "none",
-        "hexpand": true,
-        "markup": true,
+        "children": [
+         {
+          "margins": [
+           0,
+           0,
+           0,
+           5
+          ],
+          "sensitive": true,
+          "tooltip": "Wind warning",
+          "type": "DrawingArea",
+          "visible": true
+         },
+         {
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<span size=\"large\"><b>12/4°C<span font_family=\"DejaVu Sans\" rise=\"6389\">​</span></b></span>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.5
+         }
+        ],
         "sensitive": true,
-        "text": "<span size=\"large\"><b><span foreground=\"#d97300\" font_family=\"DejaVu Sans\">☔︎</span> 12/4°C<span font_family=\"DejaVu Sans\" rise=\"6389\">​</span></b></span>",
-        "type": "Label",
-        "visible": true,
-        "wrap": false,
-        "xalign": 0.5
+        "type": "Box",
+        "visible": true
        },
        {
         "ellipsize": "none",

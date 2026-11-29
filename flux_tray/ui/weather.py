@@ -282,19 +282,15 @@ class WeatherMixin:
         pad = weather_row_pad(getattr(self, 'weather_box', None))
         by_day = self._forecast_alerts_by_day()
         for n, day in enumerate(d.get('forecast_days', []), start=1):
-            alert_color = worst_severity(by_day.get(n, []))  # the day's glyph takes the colour of its worst alert
-            glyph_color = ALERT_TEXT_COLORS[alert_color][0] if alert_color else WEATHER_GLYPH_COLOR
+            alert_color = worst_severity(by_day.get(n, []))  # the worst alert of the day, if any
             segment = ''
-            triangle = False  # an alert day with no rain glyph gets a warning triangle, a widget of its own that says what the alert is
-            if day.get('rain_prob') is not None and day['rain_prob'] > 0:
-                segment += mono_glyph_markup('\u2614', glyph_color) + ' '
-            elif alert_color:
-                triangle = True
+            if not alert_color and day.get('rain_prob') is not None and day['rain_prob'] > 0:
+                segment += mono_glyph_markup('\u2614', WEATHER_GLYPH_COLOR) + ' '  # a day with an alert shows its triangle instead, rain or not
             if day.get('max_temp') is not None and day.get('min_temp') is not None:
                 segment += GLib.markup_escape_text(
                     f"{day['max_temp']:.0f}/{day['min_temp']:.0f}°C"
                 )
-            if triangle:
+            if alert_color:  # the triangle is a widget of its own, so that it can say what the alert is
                 segments.append(AlertSegment(f'<span size="large"><b>{segment}{pad}</b></span>',
                                              alert_color, alerts_tooltip(by_day[n])))
             elif segment:

@@ -195,10 +195,14 @@ class TestAlertsOnTheForecast(unittest.TestCase):
         self.assertNotIn('\u26a0', ''.join(segments))
         self.assertNotIn('#c9a600', ''.join(segments))
 
-    def test_the_glyph_of_an_alert_day_takes_the_colour_of_its_alert(self):
-        segments = self.segments(self.stub(upcoming=[self.tomorrow('red')]))
-        self.assertIn(rt.mono_glyph_markup('\u2614', rt.ALERT_TEXT_COLORS['red'][0]), segments[0])  # day 1 had rain: its glyph
-        self.assertIn(rt.mono_glyph_markup('\u2614', rt.WEATHER_GLYPH_COLOR), segments[2])           # day 3, no alert: as before
+    def test_a_day_with_rain_and_an_alert_shows_the_triangle_instead_of_the_umbrella(self):
+        segments = self.segments(self.stub(upcoming=[self.tomorrow('red')]))  # day 1 has rain likely
+        self.assertIsInstance(segments[0], rt.AlertSegment)
+        self.assertEqual(segments[0].alert_color, 'red')
+        self.assertNotIn('\u2614', segments[0])
+        self.assertIn('12/4\u00b0C', segments[0])
+        self.assertIn(rt.mono_glyph_markup('\u2614', rt.WEATHER_GLYPH_COLOR), segments[2])  # day 3, rain and no alert: the umbrella as before
+        self.assertNotIn('#cc0000', ''.join(segments))  # no umbrella is painted in a severity colour any more
 
     def test_an_alert_day_without_a_rain_glyph_gets_a_warning_triangle_in_the_colour(self):
         alert = self.alert('2026-11-05T06:00:00+00:00', '2026-11-05T18:00:00+00:00', 'orange')  # day 2, no rain
@@ -231,24 +235,25 @@ class TestAlertsOnTheForecast(unittest.TestCase):
     def test_each_day_has_its_own_colour(self):
         alerts = [self.tomorrow('yellow'), self.alert('2026-11-06T00:00:00+00:00', '2026-11-06T12:00:00+00:00', 'red')]
         segments = self.segments(self.stub(upcoming=alerts))
-        self.assertIn(rt.mono_glyph_markup('\u2614', rt.ALERT_TEXT_COLORS['yellow'][0]), segments[0])
-        self.assertIn(rt.mono_glyph_markup('\u2614', rt.ALERT_TEXT_COLORS['red'][0]), segments[2])
+        self.assertEqual((segments[0].alert_color, segments[2].alert_color), ('yellow', 'red'))
 
     def test_the_worst_alert_of_a_day_sets_the_colour(self):
         segments = self.segments(self.stub(upcoming=[self.tomorrow('yellow', 'Rain'), self.tomorrow('red', 'Wind')]))
-        self.assertIn(rt.mono_glyph_markup('\u2614', rt.ALERT_TEXT_COLORS['red'][0]), segments[0])
+        self.assertEqual(segments[0].alert_color, 'red')
 
     def test_an_alert_in_force_now_that_runs_into_tomorrow_colours_tomorrow(self):
         now = self.alert('2026-11-03T08:00:00+00:00', '2026-11-04T08:00:00+00:00', 'orange', upcoming=False)
         segments = self.segments(self.stub(active=[now]))
-        self.assertIn(rt.mono_glyph_markup('\u2614', rt.ALERT_TEXT_COLORS['orange'][0]), segments[0])
+        self.assertEqual(segments[0].alert_color, 'orange')
 
     def test_the_colour_is_steady_not_pulsing(self):
         stub = self.stub(upcoming=[self.tomorrow('red')])
         stub._alert_pulse_counter = 0
         first = self.segments(stub)
         stub._alert_pulse_counter = 1
-        self.assertEqual(self.segments(stub), first)
+        again = self.segments(stub)
+        self.assertEqual(again, first)
+        self.assertEqual([getattr(s, 'alert_color', None) for s in again], [getattr(s, 'alert_color', None) for s in first])
 
     def test_a_fetch_splits_alerts_into_in_force_and_upcoming_and_keeps_both_when_it_fails(self):
         stub = self.stub()
