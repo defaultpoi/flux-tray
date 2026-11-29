@@ -82,6 +82,12 @@ def _paint_button(button, color_name):
     button.get_style_context().add_class(f'severity-alert-{color_name}')
 
 
+def one_decimal(value):
+    """`value` with one decimal, '-0.0' never: a temperature of -0.04 reads 0.0."""
+    text = f"{value:.1f}"
+    return '0.0' if text == '-0.0' else text
+
+
 class AlertSegment(str):
     """The markup of a forecast day that has an alert and no rain glyph, which also carries what its
     warning triangle shows: the severity colour's name and the text of the day's alerts."""
@@ -326,7 +332,7 @@ class WeatherMixin:
         rise = glyph_rise_units(glyph, widget) if glyph else 0
         pad = weather_row_pad(widget)
         if d.get('temp') is not None:
-            temp_text = GLib.markup_escape_text(f"{d['temp']:.0f}°C")
+            temp_text = GLib.markup_escape_text(f"{one_decimal(d['temp'])}°C")
             if glyph:
                 glyph_color_name = seg_colors.get('glyph')
                 if glyph_color_name:

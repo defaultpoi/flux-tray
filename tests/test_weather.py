@@ -34,6 +34,39 @@ class TestTodayGlyph(unittest.TestCase):
         self.assertNotIn('\ufe0f', seg)
 
 
+class TestCurrentTemperature(unittest.TestCase):
+    """The first slide shows the temperature right now with one decimal; the rest of the bar and the
+    tray icon's tooltip still round to whole degrees."""
+    class Stub(TestTodayGlyph.Stub):
+        format_weather_tooltip_text = rt.FluxTray.format_weather_tooltip_text
+
+    def segments(self, data):
+        stub = self.Stub()
+        stub.weather_data = data
+        with mock.patch.object(rt.GLib, 'markup_escape_text', side_effect=lambda x: x), \
+                mock.patch.object(rt, 'weather_row_pad', return_value=''):
+            return stub.build_today_weather_segments()
+
+    def test_one_decimal_with_no_negative_zero(self):
+        self.assertEqual([rt.one_decimal(v) for v in (9.37, 9.0, 0, -3.26, -0.04, 21.96)],
+                         ['9.4', '9.0', '0.0', '-3.3', '0.0', '22.0'])
+
+    def test_the_current_temperature_has_one_decimal(self):
+        segment = self.segments({'temp': 9.37, 'weather_code': 3})[0]
+        self.assertIn('9.4\u00b0C', segment)
+        self.assertNotIn('9\u00b0C', segment)
+        self.assertIn('12.0\u00b0C', self.segments({'temp': 12.0, 'weather_code': 3})[0])
+
+    def test_the_high_and_low_stay_whole_degrees(self):
+        segments = self.segments({'temp': 9.37, 'today_max_temp': 11.4, 'today_min_temp': 2.6})
+        self.assertIn('11/3\u00b0C', segments[1])
+
+    def test_the_tray_icons_tooltip_is_not_changed(self):
+        stub = self.Stub()
+        stub.weather_data = {'temp': 9.37}
+        self.assertEqual(stub.format_weather_tooltip_text(), '9\u00b0C')
+
+
 class TestGlyphRise(unittest.TestCase):
     def test_cloud_is_lifted_others_are_not(self):
         self.assertGreater(rt.glyph_rise_units('\u2601'), 0)
