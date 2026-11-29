@@ -233,31 +233,17 @@ class IconMixin:
             return Gdk.pixbuf_get_from_surface(surface, 0, 0, size, size)
 
         worst_alert_color = self._worst_alert_color()
-        # an alert with nothing unread and nothing to update: alternate between
-        # the MeteoAlarm hazard icon (in alert colour) and the temperature (white)
+        # an alert with nothing unread and nothing to update: the temperature alone, steadily,
+        # in the alert's colour (the same bright colour the badge pulses with)
         alert_temperature = bool(count == 0 and worst_alert_color and self._current_temperature() is not None)
-
-        # Calculate temperature text height for scaling the MeteoAlarm icon
-        temp_text_height = 0
-        if alert_temperature and self.weather_data and self.weather_data.get('temp') is not None:
-            temp_text = f"{self.weather_data['temp']:.0f}"
-            _fit_temperature_font(ctx, temp_text, size)
-            temp_text_height = ctx.text_extents(temp_text)[3]
 
         if self._should_show_weather_icon(count):
             # plain weather icon (no alert): white temperature
             ctx.set_source_rgba(1, 1, 1, 1)
             self._draw_temperature(ctx, size)
         elif alert_temperature:
-            # alert active, no unread: alternate icon <-> temperature
-            if self._pulse_on_for(worst_alert_color):
-                # bright phase: draw MeteoAlarm hazard icon in white
-                hazard = self._current_hazard()
-                _draw_meteoalarm_icon(ctx, hazard, size, (1, 1, 1, 1), temp_text_height)
-            else:
-                # dim phase: white temperature
-                ctx.set_source_rgba(1, 1, 1, 1)
-                self._draw_temperature(ctx, size)
+            ctx.set_source_rgba(*ALERT_BADGE_COLORS[worst_alert_color][0])
+            self._draw_temperature(ctx, size)
         else:
             if worst_alert_color:
                 bright, dim = ALERT_BADGE_COLORS[worst_alert_color]
