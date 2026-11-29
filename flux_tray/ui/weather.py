@@ -44,8 +44,8 @@ WEATHER_BULLET_MARKUP = '<span size="large"><b>·</b></span>'  # between weather
 ALERT_SEVERITY_RANK = {'yellow': 1, 'orange': 2, 'red': 3}
 
 
-# (bright, dim) hex pairs for weather-bar text/glyph coloring, and (bright, dim)
-# RGBA tuples for the tray badge, per awareness color.
+# (bright, dim) hex pairs per awareness color. The weather bar uses the bright one, steadily
+# (it no longer pulses); the dim one is not used.
 ALERT_TEXT_COLORS = {
     'yellow': ('#c9a600', '#6b5800'),
     'orange': ('#d97300', '#6b3900'),
@@ -278,9 +278,7 @@ class WeatherMixin:
             signature = self._pulse_signature()
             if signature != self._last_pulse_signature:  # yellow/orange flip far less often than red
                 self._last_pulse_signature = signature
-                self.update_icon()
-                if self.popup and self.popup.get_visible():
-                    self.rebuild_weather_bar()
+                self.update_icon()  # the weather bar does not pulse: its values keep the alert colour
         return True
 
     def build_forecast_weather_segments(self):
@@ -322,9 +320,7 @@ class WeatherMixin:
             color_name = seg_colors.get(segment)
             if not color_name:
                 return text
-            bright, dim = ALERT_TEXT_COLORS[color_name]
-            hexcolor = bright if self._pulse_on_for(color_name) else dim
-            return f'<span foreground="{hexcolor}">{text}</span>'
+            return f'<span foreground="{ALERT_TEXT_COLORS[color_name][0]}">{text}</span>'
 
         segments = []
         glyph = weather_code_glyph(d.get('weather_code'))
@@ -336,8 +332,7 @@ class WeatherMixin:
             if glyph:
                 glyph_color_name = seg_colors.get('glyph')
                 if glyph_color_name:
-                    bright, dim = ALERT_TEXT_COLORS[glyph_color_name]
-                    glyph_color = bright if self._pulse_on_for(glyph_color_name) else dim
+                    glyph_color = ALERT_TEXT_COLORS[glyph_color_name][0]
                 else:
                     glyph_color = WEATHER_GLYPH_COLOR
                 temp_text = mono_glyph_markup(glyph, glyph_color, rise) + ' ' + temp_text

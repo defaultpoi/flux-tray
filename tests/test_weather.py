@@ -29,9 +29,25 @@ class TestTodayGlyph(unittest.TestCase):
 
     def test_alert_on_glyph_uses_alert_color(self):
         seg = self._first(self.Stub({'glyph': 'red'}))
-        self.assertTrue('#cc0000' in seg or '#7a1414' in seg)
+        self.assertIn('#cc0000', seg)
         self.assertIn('\ufe0e', seg)
         self.assertNotIn('\ufe0f', seg)
+
+    def test_the_alert_colours_of_the_first_slide_do_not_pulse(self):
+        for color, bright, dim in (('red', '#cc0000', '#7a1414'), ('orange', '#d97300', '#6b3900'), ('yellow', '#c9a600', '#6b5800')):
+            seen = set()
+            for counter in range(8):  # a whole cycle of the slowest pulse
+                stub = self.Stub({'glyph': color, 'hilo': color, 'wind': color, 'rain': color})
+                stub.weather_data = {'temp': 12.0, 'weather_code': 71, 'today_max_temp': 14.0, 'today_min_temp': 6.0,
+                                     'wind': 10.0, 'today_max_wind': 40.0, 'today_rain_prob': 50.0, 'today_precip_sum': 2.0}
+                stub._alert_pulse_counter = counter
+                with mock.patch.object(rt.GLib, 'markup_escape_text', side_effect=lambda x: x), \
+                        mock.patch.object(rt, 'weather_row_pad', return_value=''):
+                    seen.add(tuple(stub.build_today_weather_segments()))
+            self.assertEqual(len(seen), 1, color)  # the same markup on every tick
+            markup = ''.join(next(iter(seen)))
+            self.assertEqual(markup.count(f'foreground="{bright}"'), 4, color)  # the glyph, high/low, wind and rain
+            self.assertNotIn(dim, markup, color)
 
 
 class TestCurrentTemperature(unittest.TestCase):

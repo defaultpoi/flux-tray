@@ -74,6 +74,16 @@ class TestPulseRedraws(unittest.TestCase):
             stub._alert_pulse_tick()
         self.assertEqual(stub.updates, 0)
 
+    def test_an_open_popups_weather_bar_is_not_rebuilt_by_the_pulse(self):
+        stub = self.Stub(['red'])
+        stub.popup = mock.Mock()
+        stub.popup.get_visible.return_value = True
+        stub.rebuild_weather_bar = mock.Mock()
+        for _ in range(8):
+            stub._alert_pulse_tick()
+        stub.rebuild_weather_bar.assert_not_called()  # its values keep the alert colour; only the tray icon pulses
+        self.assertEqual(stub.updates, 8)
+
 
 class TestMonoGlyph(unittest.TestCase):
     def test_markup(self):
