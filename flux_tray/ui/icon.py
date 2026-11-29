@@ -1,11 +1,8 @@
 """Tray icon drawing and badge state."""
 
-import functools
 import math
-import re
 
 from ..gi_env import Gdk, cairo
-from ..ui.weather import ALERT_SEVERITY_RANK
 from ..weather import alerts_tooltip
 
 
@@ -22,114 +19,6 @@ TEMP_RING_RADIUS = 1.0
 
 
 TEMP_RING_LINE_WIDTH = 1.0
-
-
-# Hazard icons, paths on a 64x64 viewBox (scaled to the icon): "wind" and "rain" are
-# MeteoAlarm's own icons (their licence has not been checked); "thunderstorm" (a bolt),
-# "rain-flood" (waves) and the fallback ring were drawn for this app.
-METEOALARM_ICONS = {
-    'wind': [
-        # Main wind shape
-        "M38.7247219,30.9917676 L1.37614506,30.9917676 C0.616121128,30.9917676 0,30.3864294 0,29.6397069 C0,28.8929844 0.616121128,28.2876463 1.37614506,28.2876463 L38.972428,28.2876463 C44.1693673,28.1910091 48.3121647,23.9905221 48.2469003,18.8840245 C48.1816359,13.7775269 43.9327918,9.68056945 38.7350213,9.71217396 C33.5372509,9.74377848 29.3403433,13.8920895 29.3394126,18.9989896 C29.3394126,19.7457121 28.7232915,20.3510502 27.9632676,20.3510502 C27.2032436,20.3510502 26.5871225,19.7457121 26.5871225,18.9989896 C26.5836689,12.4292647 31.9608251,7.07969235 38.647097,7.00088057 C45.3333688,6.9220688 50.8396034,12.1433575 50.9965706,18.7112729 C51.1535378,25.2791883 45.9028021,30.748639 39.2201341,30.978247 C39.0560924,31.0016514 38.889833,31.0061889 38.7247219,30.9917676 Z",
-        # Small wind shape
-        "M10.8586066,19 L1.43442623,19 C0.642214498,19 0,18.3826858 0,17.6211901 C0,16.8596945 0.642214498,16.2423803 1.43442623,16.2423803 L10.7438525,16.2423803 L11.1311475,16.2423803 C14.9933991,16.2423491 18.1258276,13.2354413 18.1310823,9.52294252 C18.136337,5.81044369 15.0124321,2.79535407 11.1501949,2.785221 C7.28795766,2.77508793 4.14697644,5.77374082 4.13114754,9.4862119 C4.13114754,10.2477076 3.48893304,10.8650218 2.69672131,10.8650218 C1.90450958,10.8650218 1.26229508,10.2477076 1.26229508,9.4862119 C1.26229508,4.24712173 5.68073083,0 11.1311475,0 C16.5815643,0 21,4.24712173 21,9.4862119 C21,14.7253021 16.5815643,18.9724238 11.1311475,18.9724238 L10.8586066,19 Z",
-        # Swirl
-        "M26.7651007,58 C21.6678719,57.9923951 17.537594,53.7435519 17.5302013,48.5 C17.5302013,47.7373975 18.1311614,47.119186 18.8724832,47.119186 C19.613805,47.119186 20.2147651,47.7373975 20.2147651,48.5 C20.2147651,52.2215001 23.1474502,55.2383721 26.7651007,55.2383721 C30.3827511,55.2383721 33.3154362,52.2215001 33.3154362,48.5 C33.3154362,44.7784999 30.3827511,41.7616279 26.7651007,41.7616279 L1.34228188,41.7616279 C0.600960067,41.7616279 0,41.1434164 0,40.380814 C0,39.6182115 0.600960067,39 1.34228188,39 L26.7651007,39 C31.8653947,39 36,43.2532949 36,48.5 C36,53.7467051 31.8653947,58 26.7651007,58 L26.7651007,58 Z",
-    ],
-    'rain': [
-        # Cloud shape
-        "M17.006738,57 C7.61943616,57 0.00743843253,49.1494115 0,39.4601953 C0,34.36934 3.78676179,26.9416987 6.95362663,21.6422018 C8.58422513,18.8603137 10.3361078,16.2731577 11.9128022,14.1728322 C12.5319163,13.3266481 13.1931292,12.514173 13.8937772,11.7386801 C14.6459865,10.730165 15.7773249,10.0982792 17.006738,10 C18.2313291,10.1020999 19.3570882,10.7336032 20.1062228,11.7386801 C20.8107414,12.5106274 21.4721353,13.3233249 22.0871978,14.1728322 C23.8634772,16.568228 25.5187394,19.0566943 27.0463734,21.6282924 C30.2132382,26.9416987 34,34.3554306 34,39.4462859 C34,49.1355051 26.3940369,56.9923223 17.006738,57 Z M17.006738,12.7818881 C16.7506936,12.7818881 16.4137931,13.0461675 15.8343242,13.6581829 C15.2548553,14.2701983 14.7427665,14.9378514 14.0420135,15.869784 C12.5326992,17.9005623 10.7808165,20.4598994 9.24455014,23.1026931 C5.08045977,30.0852323 2.69520412,36.0384729 2.69520412,39.4601953 C2.93247185,47.438223 9.26692797,53.7787891 17,53.7787891 C24.733072,53.7787891 31.0675281,47.438223 31.3047959,39.4601953 C31.3047959,36.0384729 28.9195402,30.0852323 24.7554499,23.1026931 C23.2774594,20.6084453 21.6761909,18.1942884 19.9579865,15.869784 L19.9579865,15.869784 C19.2572335,14.9378514 18.6103845,14.1867416 18.1656758,13.6581829 C17.7209671,13.1296241 17.2493064,12.7818881 17.006738,12.7818881 Z",
-        # Raindrops
-        "M40.5067697,28 C34.704041,28 30,23.1586729 30,17.1865933 C30,14.7353677 31.3609805,11.2756378 33.9468436,6.91945973 C34.7835206,5.4986976 35.6920912,4.12411976 36.6688046,2.8014007 C37.8936871,1.16258129 38.8872029,0 40.4931599,0 C42.099117,0 43.0926328,1.14857429 44.3039054,2.8014007 C45.2838069,4.12175643 46.1924962,5.4965138 47.0258665,6.91945973 L47.0258665,6.91945973 C49.6389491,11.1915958 50.999965,14.7073537 50.999965,17.1585793 C51.0071572,20.0288982 49.9052568,22.7844081 47.9370154,24.8179741 C45.9687739,26.8515401 43.2957018,27.9962916 40.5067697,28 L40.5067697,28 Z M40.5067697,2.7873937 C40.3026227,2.7873937 39.9623775,2.98349175 38.8327637,4.48224112 C37.9050875,5.73441687 37.0463234,7.03911373 36.2605105,8.3901951 C33.987673,12.186093 32.7219611,15.3096548 32.7219611,17.1865933 C32.6024496,20.1263808 34.0582359,22.8970573 36.5139713,24.4036102 C38.9697067,25.9101631 42.030223,25.9101631 44.4859584,24.4036102 C46.9416938,22.8970573 48.39748,20.1263808 48.2779686,17.1865933 C48.2779686,15.3096548 47.0258665,12.186093 44.753029,8.3901951 C43.9572922,7.05143308 43.0941623,5.75635594 42.167166,4.51025513 C41.051162,2.98349175 40.697307,2.7873937 40.5067697,2.7873937 Z",
-    ],
-    'thunderstorm': [
-        # A lightning bolt
-        "M38,2 L14,36 L29,36 L22,62 L50,26 L34,26 L42,2 Z",
-    ],
-    'rain-flood': [
-        # Three rows of waves
-        "M4,14 C12,6 20,22 32,14 C44,6 52,22 60,14 L60,22 C52,30 44,14 32,22 C20,30 12,14 4,22 Z",
-        "M4,30 C12,22 20,38 32,30 C44,22 52,38 60,30 L60,38 C52,46 44,30 32,38 C20,46 12,30 4,38 Z",
-        "M4,46 C12,38 20,54 32,46 C44,38 52,54 60,46 L60,54 C52,62 44,46 32,54 C20,62 12,46 4,54 Z",
-    ],
-    # Generic alert icon for other hazards (fallback)
-    'default': [
-        "M32,4 C16.56,4 4,16.56 4,32 C4,47.44 16.56,60 32,60 C47.44,60 60,47.44 60,32 C60,16.56 47.44,4 32,4 Z M32,6 C46.35,6 58,17.65 58,32 C58,46.35 46.35,58 32,58 C17.65,58 6,46.35 6,32 C6,17.65 17.65,6 32,6 Z M32,14 C22.06,14 14,22.06 14,32 C14,41.94 22.06,50 32,50 C41.94,50 50,41.94 50,32 C50,22.06 41.94,14 32,14 Z",
-    ],
-}
-
-
-_PATH_ARITY = {'M': 2, 'L': 2, 'C': 6, 'Z': 0}
-
-
-@functools.lru_cache(maxsize=None)
-def _parse_svg_path(path_data):
-    """The commands of an SVG path of absolute M, L, C and Z as ((command, (numbers...)), ...).
-    Cached: the icon is drawn at every flip of the pulse. Numbers that follow a command's
-    own repeat it (as in SVG), a repeated moveto being a lineto."""
-    commands = []
-    tokens = re.findall(r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|[A-Za-z]', path_data)
-    i = 0
-    while i < len(tokens):
-        command = tokens[i]
-        i += 1
-        arity = _PATH_ARITY.get(command)
-        if arity is None:
-            raise ValueError(f'unexpected {command!r} in SVG path')
-        if arity == 0:
-            commands.append((command, ()))
-            continue
-        first = True
-        while i < len(tokens) and tokens[i] not in _PATH_ARITY:
-            numbers = tuple(float(t) for t in tokens[i:i + arity])
-            if len(numbers) < arity:
-                raise ValueError(f'{command} needs {arity} numbers in SVG path')
-            commands.append((command if first or command != 'M' else 'L', numbers))
-            first = False
-            i += arity
-    return tuple(commands)
-
-
-def _draw_svg_path(ctx, path_data, scale_x, scale_y, offset_x=0, offset_y=0):
-    """Adds an SVG path (see _parse_svg_path) to the cairo context's path, scaled and moved."""
-    for command, n in _parse_svg_path(path_data):
-        points = [(n[k] * scale_x + offset_x, n[k + 1] * scale_y + offset_y) for k in range(0, len(n), 2)]
-        if command == 'M':
-            ctx.move_to(*points[0])
-        elif command == 'L':
-            ctx.line_to(*points[0])
-        elif command == 'C':
-            ctx.curve_to(*points[0], *points[1], *points[2])
-        else:
-            ctx.close_path()
-
-
-def _draw_meteoalarm_icon(ctx, hazard, size, color, target_height=None):
-    """Draw the MeteoAlarm hazard icon at the given size and color.
-    If target_height is provided, scale the icon to match that height and center vertically."""
-    paths = METEOALARM_ICONS.get(hazard, METEOALARM_ICONS['default'])
-
-    if target_height is not None:
-        # Scale to 1.3x the temperature digit height for better visibility
-        # The SVG viewBox is 64x64, so scale factor = target_height * 1.3 / 64
-        scale = (target_height * 1.3) / 64.0
-        # Center horizontally: (size - icon_width) / 2, where icon_width = 64 * scale
-        icon_width = 64 * scale
-        offset_x = (size - icon_width) / 2
-        # Center vertically: (size - icon_height) / 2
-        icon_height = 64 * scale
-        offset_y = (size - icon_height) / 2
-    else:
-        # Original behavior: scale to full icon size
-        scale = size / 64.0
-        offset_x = 7 * scale
-        offset_y = 3 * scale
-
-    ctx.set_source_rgba(*color)
-    for path_data in paths:
-        ctx.new_path()
-        _draw_svg_path(ctx, path_data, scale, scale, offset_x, offset_y)
-        ctx.fill()
 
 
 TEMP_RING_GAP = 0.4
@@ -182,13 +71,6 @@ class IconMixin:
             tooltip = "No unread items"
         self.status_icon.set_tooltip_text(tooltip)
         return False
-
-    def _current_hazard(self):
-        """Return the hazard type of the worst active alert, or None."""
-        if not self.active_alerts:
-            return None
-        worst = max(self.active_alerts, key=lambda a: ALERT_SEVERITY_RANK.get(a.get('severity_color', 'yellow'), 0))
-        return worst.get('hazard', '').lower()
 
     def total_badge_count(self):
         # Live channels intentionally excluded — they show in the popup list
