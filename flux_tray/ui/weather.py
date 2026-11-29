@@ -55,13 +55,13 @@ ALERT_TEXT_COLORS = {
 
 def severity_button_css():
     """Style rules for a button of class `severity-alert-<colour>`: the severity colour as its
-    background (the theme's gradient is switched off), text that reads on it, and a little
+    background (the theme's gradient is switched off), white text, and a little
     lighter and darker for hover and press. The text is the button's label, a widget of
     its own that the popup's `.weather-bar label` rule colours, so the rule says
     `label` too and, being more specific, wins."""
     rules = []
     for name, (bright, _dim) in ALERT_TEXT_COLORS.items():
-        text = '#000000' if name == 'yellow' else '#ffffff'
+        text = '#ffffff'
         rules += [f'button.severity-alert-{name} {{ background-image: none; background-color: {bright}; color: {text}; }}',
                   f'button.severity-alert-{name} label {{ color: {text}; }}',
                   f'button.severity-alert-{name}:hover {{ background-image: none; background-color: shade({bright}, 1.15); }}',

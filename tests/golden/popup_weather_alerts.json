@@ -1467,9 +1467,9 @@
    ],
    "toggle_has_gradient": false,
    "toggle_text": [
-    0.0,
-    0.0,
-    0.0,
+    1.0,
+    1.0,
+    1.0,
     1.0
    ]
   }

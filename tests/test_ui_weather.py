@@ -316,12 +316,12 @@ class TestAlertsOnTheForecast(unittest.TestCase):
 
 
 class TestSeverityButtonStyle(unittest.TestCase):
-    def test_each_severity_has_its_background_and_text_that_reads_on_it(self):
+    def test_each_severity_has_its_background_and_a_white_arrow_on_it(self):
         css = rt.severity_button_css()
-        for color, text in (('yellow', '#000000'), ('orange', '#ffffff'), ('red', '#ffffff')):
+        for color in ('yellow', 'orange', 'red'):
             self.assertIn(f'button.severity-alert-{color} {{ background-image: none; background-color: '
-                          f'{rt.ALERT_TEXT_COLORS[color][0]}; color: {text}; }}', css)
-            self.assertIn(f'button.severity-alert-{color} label {{ color: {text}; }}', css)  # the label has its own colour in the popup's style
+                          f'{rt.ALERT_TEXT_COLORS[color][0]}; color: #ffffff; }}', css)
+            self.assertIn(f'button.severity-alert-{color} label {{ color: #ffffff; }}', css)  # the label has its own colour in the popup's style
 
     def test_the_themes_gradient_is_switched_off_in_every_state(self):
         css = rt.severity_button_css()
