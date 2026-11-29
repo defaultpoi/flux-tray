@@ -6,6 +6,7 @@ import os
 import re
 import threading
 import time as time_module
+import unicodedata
 
 from ..gi_env import GLib, Gdk, GdkPixbuf, Gio, Gtk, Pango
 from ..config import load_media_movies, load_media_settings, load_media_sources, remove_media_sources
@@ -74,6 +75,11 @@ def _give_known_ids(item):
 MEDIA_CONFIG_DEBOUNCE_MS = 800  # an editor or the browser extension may write the file in several steps
 PLAY_PARTIAL_MIN_BYTES = 1_500_000  # enough of a download for mpv to start on (about a minute of video)
 MEDIA_MARKER_COLORS = {'ready': '#2e8b57', 'busy': '#d08000', 'failed': '#c0392b', 'idle': '#808080', 'playing': '#2980b9'}
+
+
+def _alphabetical(title):
+    """What a title is ordered by: no capitals and no accents, so that `Țara` comes among the T's."""
+    return ''.join(c for c in unicodedata.normalize('NFKD', title) if not unicodedata.combining(c)).casefold()
 
 
 def duration_text(seconds):
@@ -1759,7 +1765,7 @@ class MediaMixin:
 
     def get_dismissed_items(self):
         """(items, metadata_by_key) of the Dismissed tab: the titles in the discovery cache that were dismissed
-        and are on none of the person's lists, in the order of the Discover tab (a title that dropped off its
+        and are on none of the person's lists, in alphabetical order of their titles (a title that dropped off its
         chart is there too). A title that was chosen has a watch record and is in Track or Watch, so it is not
         here; one whose film was watched and removed has none, and is. Built once and kept until
         _invalidate_discovery_cache, like the Discover list."""
@@ -1774,6 +1780,7 @@ class MediaMixin:
                     urls = item.get('urls', {})
                     item['_plugin'] = list(urls.keys())[0] if urls else 'unknown'
                     items.append(item)
+            items.sort(key=lambda item: (_alphabetical(item['title']), str(item.get('year') or ''), item['_cache_key']))
             built = (items, {item['_cache_key']: self._cached_metadata_of(item) for item in items})
             self._dismissed_items_cache = built
         return built
@@ -2460,7 +2467,7 @@ class MediaAccordion:
         return self._discover_row(item, meta)
 
     def _discover_row(self, item, meta):
-        """The row of a title (Discover and Dismissed tabs): its name, rating and genre, the sites that have it."""
+        """The row of a title (Discover and Seen tabs): its name, rating and genre. Not where it was found."""
         row = Gtk.ListBoxRow()
         row.set_selectable(False)
         row.set_activatable(True)
@@ -2490,39 +2497,17 @@ class MediaAccordion:
         kind = 'movie' if item.get('type') == 'movie' else 'series'
         genre = ' '.join(part for part in (kind, f'⭐ {rating}' if rating else '', f'🎭 {api_genre or site_genre}' if (api_genre or site_genre) else '') if part)
 
-        # Show genre and source on the same row
-        genre_source_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        genre_source_box.set_hexpand(True)
-        genre_source_box.set_halign(Gtk.Align.FILL)
         if genre:
+            genre_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            genre_box.set_hexpand(True)
+            genre_box.set_halign(Gtk.Align.FILL)
             genre_label = Gtk.Label(label=genre)
             genre_label.set_xalign(0)
             genre_label.get_style_context().add_class('menu-text')
             genre_label.set_ellipsize(Pango.EllipsizeMode.END)
             genre_label.set_max_width_chars(60)
-            genre_source_box.pack_start(genre_label, False, False, 0)
-
-        # Show source badges (which sites have this movie/series) on the same row as genre, at the end
-        urls = item.get('urls', {})
-        if urls:
-            # Create a filler to push sources to the right
-            filler = Gtk.Box()
-            filler.set_hexpand(True)
-            genre_source_box.pack_start(filler, True, True, 0)
-
-            source_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-            for source_name in urls.keys():
-                # Convert plugin name to real site address (e.g., fsonline_one -> fsonline.one)
-                display_name = source_name.replace('_', '.')
-                src_label = Gtk.Label(label=display_name)
-                src_label.set_margin_end(4)
-                src_label.get_style_context().add_class('menu-text')
-                src_label.set_markup(f'<span size="small"><b>{GLib.markup_escape_text(display_name)}</b></span>')
-                source_box.pack_start(src_label, False, False, 0)
-            genre_source_box.pack_start(source_box, False, False, 0)
-
-        if genre or urls:
-            text_box.pack_start(genre_source_box, True, True, 0)
+            genre_box.pack_start(genre_label, False, False, 0)
+            text_box.pack_start(genre_box, True, True, 0)
 
         box.pack_start(text_box, True, True, 0)
 
@@ -2628,12 +2613,11 @@ class MediaAccordion:
     # ---- Track tab -----------------------------------------------------------
 
     def _refresh_track_tab(self):
-        """Lists the titles being looked for, and the series that are being followed."""
+        """Lists the titles being looked for, and the series that are being followed, the one added last first."""
         self._clear_listbox(self.track_listbox)
         with self.parent._media_data_lock:
             tracked = [(key, dict(w)) for key, w in self.parent.media.get('watch', {}).items() if is_tracked(w)]
-        # the ones still being looked for first, the newest of each kind first
-        tracked.sort(key=lambda kw: (not is_searching(kw[1]), -kw[1].get('added', 0)))
+        tracked.sort(key=lambda kw: -kw[1].get('added', 0))  # the one added last first, looked for or followed
         for key, entry in tracked:
             row = self._build_track_row(key, entry)
             if row:

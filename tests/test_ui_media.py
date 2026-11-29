@@ -1475,6 +1475,23 @@ class TestTheDismissedTab(unittest.TestCase):
         self.stub._stop_tracking(item['_cache_key'])
         self.assertEqual(self.dismissed(), ['First Show'])
 
+    def test_the_seen_titles_are_in_alphabetical_order_whatever_the_case_or_the_accents(self):
+        titles = ['zebra', 'Țara', 'The Matrix', 'apple', 'Émile', 'Zoo']
+        cache = {f'imdb:tt{n}': {'title': t, 'type': 'movie', 'year': '2001', 'imdb_id': f'tt{n}', 'urls': {'imdb-charts': 'u'}, 'listed': True}
+                 for n, t in enumerate(titles)}
+        with mock.patch.object(rt, 'load_media_cache', return_value=cache):
+            self.stub.state['media_discovery_seen'] = list(cache)
+            self.stub._invalidate_discovery_cache()
+            self.assertEqual(self.dismissed(), ['apple', 'Émile', 'Țara', 'The Matrix', 'zebra', 'Zoo'])
+
+    def test_two_seen_titles_of_one_name_are_told_apart_by_their_year(self):
+        cache = {f'imdb:tt{n}': {'title': 'Dune', 'type': 'movie', 'year': y, 'imdb_id': f'tt{n}', 'urls': {'imdb-charts': 'u'}, 'listed': True}
+                 for n, y in ((1, '2021'), (2, '1984'))}
+        with mock.patch.object(rt, 'load_media_cache', return_value=cache):
+            self.stub.state['media_discovery_seen'] = list(cache)
+            self.stub._invalidate_discovery_cache()
+            self.assertEqual([i['year'] for i in self.stub.get_dismissed_items()[0]], ['1984', '2021'])
+
     def test_a_left_click_brings_a_title_back_to_the_watch_list_and_off_the_tab(self):
         self.stub._on_discovery_dismiss(None, self.discover('First Film'), rebuild=False)
         (item,) = self.stub.get_dismissed_items()[0]
@@ -3658,6 +3675,18 @@ class TestMediaAccordion(TmpConfigCase):
         return [label.get_text() for label in self.labels(row)]
 
     @unittest.skipIf(isinstance(rt.Gtk, mock.Mock), 'needs the real GTK bindings')
+    def test_a_row_names_no_source_not_the_chart_nor_the_site_that_listed_the_title(self):
+        item = {'urls': {'imdb-charts': 'https://www.imdb.com/title/tt1/', 'tmdb-charts': 'https://www.themoviedb.org/movie/1',
+                         'fsonline_one': 'https://fsonline.one/film/x'}, 'rating': 7.5, 'genre': ['Drama']}
+        _, row = self.discover_row(item)
+        shown = ' | '.join(self.texts(row))
+        for source in ('imdb', 'tmdb', 'fsonline', 'charts'):
+            self.assertNotIn(source, shown.lower())
+        self.assertIn('A Film', shown)
+        self.assertIn('⭐ 7.5', shown)  # the rest of the row is there
+        self.assertIn('Drama', shown)
+
+    @unittest.skipIf(isinstance(rt.Gtk, mock.Mock), 'needs the real GTK bindings')
     def test_a_title_that_went_up_the_chart_has_a_green_arrow_and_one_that_went_down_a_red_one_in_place_of_the_icon(self):
         for moved, arrow, color in ((3, '▲3', '#2e8b57'), (-2, '▼2', '#c0392b'), (12, '▲12', '#2e8b57')):
             _, row = self.discover_row({'moved': moved})
@@ -3737,7 +3766,7 @@ class TestMediaAccordion(TmpConfigCase):
         thread.assert_called_once()  # the first search starts now, not at the next media check
 
     @unittest.skipIf(isinstance(rt.Gtk, mock.Mock), 'needs the real GTK bindings')
-    def test_the_track_tab_lists_what_is_looked_for_then_what_is_followed_and_not_a_film_that_was_found(self):
+    def test_the_track_tab_lists_the_title_added_last_first_looked_for_or_followed_and_not_a_film_that_was_found(self):
         stub = self.make_stub()
         accordion = rt.MediaAccordion(stub)
         accordion.build()
@@ -3745,11 +3774,14 @@ class TestMediaAccordion(TmpConfigCase):
             'imdb:tt1': {'title': 'Followed Show', 'type': 'series', 'source': 'fsonline_one:https://f/serial/x', 'added': 1},
             'imdb:tt2': {'title': 'Looked For', 'type': 'movie', 'source': None, 'added': 2},
             'imdb:tt3': {'title': 'Found Film', 'type': 'movie', 'source': 'some:source', 'added': 3},
+            'imdb:tt4': {'title': 'Followed Later', 'type': 'series', 'source': 'fsonline_one:https://f/serial/y', 'added': 4},
+            'imdb:tt5': {'title': 'Looked For Last', 'type': 'series', 'source': None, 'added': 5},
         }
         accordion.track_listbox.add = mock.Mock()
         accordion._refresh_track_tab()
         rows = [c.args[0] for c in accordion.track_listbox.add.call_args_list]
-        self.assertEqual([(r.track_key, r.track_type) for r in rows], [('imdb:tt2', 'searching'), ('imdb:tt1', 'following')])
+        self.assertEqual([(r.track_key, r.track_type) for r in rows],
+                         [('imdb:tt5', 'searching'), ('imdb:tt4', 'following'), ('imdb:tt2', 'searching'), ('imdb:tt1', 'following')])
 
     def widgets(self, widget, kind):
         found = [widget] if isinstance(widget, kind) else []
