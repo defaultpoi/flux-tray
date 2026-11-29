@@ -101,11 +101,11 @@ def ensure_config():
             "# discovery=https://www.imdb.com/chart/moviemeter/ movie, https://www.imdb.com/chart/tvmeter/ series\n"
             "# (default: what the plugins that have a fetch_discovery function find on their sites)\n"
             "# discovery_types=movies,series (comma-separated; default: movies,series)\n"
-            "# tmdb_key=<API Read Access Token> (themoviedb.org): posters, ratings and ids for the\n"
-            "# discovery list and the hover preview\n"
+            "# tmdb_key=<API Read Access Token> (themoviedb.org): with a key, TMDb is asked too, for\n"
+            "# posters, ratings and ids (discovery list, hover preview) and for its own charts:\n"
+            "# discovery=..., tmdb-charts:trending-movie movie, tmdb-charts:trending-tv series\n"
             "# omdb_key=<key> (omdbapi.com): adds the IMDb rating; alone, it finds titles by name\n"
             "# omdb_daily_limit=<n> requests to OMDb a day (default 1000, the free key's)\n"
-            "# tmdb=on: lets the tmdb_key be used (default: off, tmdb_key is ignored)\n"
             "# One source per line: url|display name (optional)|order (optional)\n"
             "#   url: an archive.org collection or item (https://archive.org/details/...),\n"
             "#        a YouTube channel, playlist or video, or any podcast / video RSS or Atom feed.\n"
@@ -604,7 +604,7 @@ DEFAULT_MEDIA_GRACE_HOURS = 24
 MAX_MEDIA_BEHIND = 1000
 MIN_MEDIA_SLEEP_MINUTES = 5
 _MEDIA_SETTINGS = ('path', 'interval', 'ahead', 'behind', 'grace', 'sleep', 'ytdlp', 'screen', 'omdb_key', 'tmdb_key',
-                   'tmdb', 'omdb_daily_limit', 'discovery', 'discovery_types')
+                   'omdb_daily_limit', 'discovery', 'discovery_types')
 _MEDIA_SOURCE_RE = re.compile(r'[A-Za-z][A-Za-z0-9+.\-_]*:\S')  # https://..., yt-dlp:https://..., mysite:show-1
 
 
@@ -622,7 +622,7 @@ def load_media_settings():
     a watched movie waits before it is removed), 'sleep' (seconds without any key or
     mouse input after which playback is paused, 0 for never), 'ytdlp' (extra yt-dlp
     arguments, a list), 'screen' ((width, height) or None for the monitor's own),
-    'omdb_key', 'tmdb_key' (None unless `tmdb=on`), 'omdb_daily_limit', 'discovery' ([(source, 'movie' or\n    'series')], empty for what the plugins' fetch_discovery find), 'discovery_types'} from [media], defaults for\n    anything missing or unusable."""
+    'omdb_key', 'tmdb_key' (None if there is none), 'omdb_daily_limit', 'discovery' ([(source, 'movie' or\n    'series')], empty for what the plugins' fetch_discovery find), 'discovery_types'} from [media], defaults for\n    anything missing or unusable."""
     path = _media_setting('path') or DEFAULT_MEDIA_PATH
     try:
         minutes = max(MIN_MEDIA_CHECK_MINUTES, int(_media_setting('interval')))
@@ -675,11 +675,9 @@ def omdb_daily_limit():
 
 
 def tmdb_key():
-    """The TMDb token of [media], or None: it is only used with `tmdb=on`, so that a key that
-    is in the file can be switched off without taking it out."""
-    if (_media_setting('tmdb') or '').strip().lower() not in ('on', 'yes', 'true', '1'):
-        return None
-    return _media_setting('tmdb_key')
+    """The TMDb token (API Read Access Token) of [media], or None: a key in the file is a key in use.
+    (An older `tmdb=on` or `tmdb=off` line is not read any more.)"""
+    return _media_setting('tmdb_key') or None
 
 
 def _discovery_sources(value):

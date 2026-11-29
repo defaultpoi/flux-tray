@@ -189,6 +189,19 @@ class TestCharts(unittest.TestCase):
         self.filed(cache, again)
         self.assertEqual(self.titles(cache), ['B', 'A'])
 
+    def test_a_title_two_charts_list_has_the_place_of_the_first_that_names_it(self):
+        cache = {}
+        imdb = [item('Both', imdb_id='tt1', rank=5, rating=7.5, _plugin='imdb-charts', url='https://imdb/1'),
+                item('Imdb Only', imdb_id='tt2', rank=6, _plugin='imdb-charts', url='https://imdb/2')]
+        tmdb = [item('Both', imdb_id='tt1', rank=12, _plugin='tmdb-charts', url='https://tmdb/1'),
+                item('Tmdb Only', imdb_id='tt3', rank=1, _plugin='tmdb-charts', url='https://tmdb/3')]
+        for check in range(3):  # at every check the same two charts are read, in the same order
+            rt.get_new_items(cache, imdb + tmdb, set())
+        both = cache['imdb:tt1']
+        self.assertEqual((both['rank'], both.get('moved'), both['rating']), (5, None, 7.5))  # not 5, then 12, then 5 again
+        self.assertEqual(both['urls'], {'imdb-charts': 'https://imdb/1', 'tmdb-charts': 'https://tmdb/1'})  # still one row, a URL for each
+        self.assertEqual(self.titles(cache), ['Tmdb Only', 'Both', 'Imdb Only'])
+
     def test_items_with_no_rank_come_after_the_ranked_ones_the_newest_first(self):
         cache = {}
         rt.get_or_create_entry(cache, item('Unranked old', date='2026-01-01', _plugin='site', url='u1'))

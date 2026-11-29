@@ -39,7 +39,7 @@ A task is a line from the owner: a bug or a feature. Answer a question before do
 | The task is in | Read |
 |---|---|
 | Media: the Watch, Discover, Track and Seen tabs, Podcasts, the watch list, Start from… | `flux_tray/ui/media.py` (`MediaAccordion` is the tabs, `PodcastAccordion` the podcasts, `MediaMixin` the checks, downloads and clicks), `watch.py` (watch list, `find`), `media.py` (episodes, `apply_start`), `media_cache.py` (the Discover cache), `mediasources.py` (the plugin loader). Tests: `test_ui_media`, `test_watch`, `test_media*`, `test_mediasources` |
-| A site plugin (what a title or episode resolves to) | `addons/media-plugins/`: `fsonline_one.py`, `imdb_charts.py`; `_sitefilme_com.py` is parked (a leading `_` stops it loading). The contract is in README, "Media plugins". The sites are out of the sandbox's reach |
+| A site plugin (what a title or episode resolves to) | `addons/media-plugins/`: `fsonline_one.py`, `imdb_charts.py`, `tmdb_charts.py`; `_sitefilme_com.py` is parked (a leading `_` stops it loading). The contract is in README, "Media plugins". The sites are out of the sandbox's reach |
 | Popup, rows, what keeps it open or closes it | `ui/popup.py` (`refresh_list`, `show_popup`), `tests/test_ui_popup.py`, `tests/golden/` (CONTRIBUTING.md says how to regenerate) |
 | News feeds, mute and read-later rules | `ui/feeds.py`, `rules.py`, `state.py` (`state.json`) |
 | Weather, alerts, the tray icon | `weather.py`, `ui/weather.py`, `ui/icon.py` |

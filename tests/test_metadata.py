@@ -303,6 +303,31 @@ class TestRefreshing(MetadataCase):
         self.assertEqual(sorted(types), ['movie', 'series'])
 
 
+class TestTmdbLists(MetadataCase):
+    def test_a_list_gives_its_titles_in_order_and_skips_what_has_no_title_or_id(self):
+        net = self.net(('/trending/movie/week', {'results': [
+            {'id': 1, 'title': 'A', 'release_date': '2001-02-03', 'poster_path': '/a.jpg'}, {'id': 2}, {'title': 'No id'}, 'junk',
+            {'id': 4, 'name': 'D', 'first_air_date': '2020-01-01'}]}))
+        self.assertEqual(rt.tmdb_chart('/trending/movie/week', 'T'),
+                         [{'tmdb_id': '1', 'title': 'A', 'year': '2001', 'poster': 'https://image.tmdb.org/t/p/w300/a.jpg'},
+                          {'tmdb_id': '4', 'title': 'D', 'year': '2020', 'poster': None}])
+        self.assertEqual(net.requests[0].get_header('Authorization'), 'Bearer T')
+
+    def test_a_list_that_is_not_there_or_not_a_list_is_a_failure_not_an_empty_chart(self):
+        self.net(('/trending/movie/week', {'status_message': 'Invalid API key'}), ('/movie/popular', http_error(404)))
+        for path in ('/trending/movie/week', '/movie/popular'):
+            with self.assertRaises(rt.LookupFailed, msg=path):
+                rt.tmdb_chart(path, 'T')
+
+    def test_the_imdb_id_of_a_title_is_asked_by_its_kind(self):
+        net = self.net(('/movie/603/external_ids', {'imdb_id': 'tt0133093'}), ('/tv/1396/external_ids', {'imdb_id': None}),
+                       ('/movie/5/external_ids', http_error(404)))
+        self.assertEqual(rt.tmdb_imdb_id('603', 'movie', 'T'), 'tt0133093')
+        self.assertEqual(rt.tmdb_imdb_id('1396', 'series', 'T'), '')  # a series is `tv` to TMDb; no id is ''
+        self.assertEqual(rt.tmdb_imdb_id('5', 'movie', 'T'), '')  # a title TMDb does not know: 404, no id
+        self.assertEqual([u.split('/3')[1] for u in net.urls()], ['/movie/603/external_ids', '/tv/1396/external_ids', '/movie/5/external_ids'])
+
+
 class TestLookingATitleUpByItsImdbId(MetadataCase):
     CHART_OMDB = dict(OMDB_HIT, imdbID='tt15239678', Title='Dune: Part Two', Year='2024', Poster='https://m.media-amazon.com/p.jpg')
 
@@ -498,7 +523,7 @@ class TestTheHoverText(MetadataCase):
         with mock.patch.object(rt, '_media_setting', side_effect=lambda name: {'omdb_key': 'O', 'tmdb_key': 'T', 'tmdb': 'on'}.get(name)):
             self.assertEqual((rt.load_omdb_api_key(), rt.load_tmdb_api_key()), ('O', 'T'))
         with mock.patch.object(rt, '_media_setting', side_effect=lambda name: {'omdb_key': 'O', 'tmdb_key': 'T'}.get(name)):
-            self.assertEqual((rt.load_omdb_api_key(), rt.load_tmdb_api_key()), ('O', None))  # tmdb is off unless it is on
+            self.assertEqual((rt.load_omdb_api_key(), rt.load_tmdb_api_key()), ('O', 'T'))  # a key is a key in use
 
 
 if __name__ == '__main__':

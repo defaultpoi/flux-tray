@@ -142,13 +142,21 @@ def get_or_create_entry(cache: dict, item: dict) -> dict:
 def get_new_items(cache: dict, items: list[dict], seen_set: set[str]) -> list[dict]:
     """The items that are new: not in the cache before this call and not dismissed (`seen_set`). An
     item that is still on its chart, or came back to it, is not new again at every check. Every item
-    is put in the cache, a dismissed one too, so its newest URLs are kept."""
+    is put in the cache, a dismissed one too, so its newest URLs are kept. A title that two charts list
+    has the place and rating of the one that lists it first."""
     new_items = []
+    placed = set()  # titles that a chart has already given their place in this call
     for item in items:
         key = _cache_key(item)
         if key not in cache and key not in seen_set:
             new_items.append(item)
-        get_or_create_entry(cache, item)
+        if key in placed:  # on a second chart too: the first one named gives the place, or two would take turns
+            filed = {k: v for k, v in item.items() if k not in ('rank', 'rating')}
+        else:
+            filed = item
+            if item.get('rank'):
+                placed.add(key)
+        get_or_create_entry(cache, filed)
     return new_items
 
 

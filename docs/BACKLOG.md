@@ -41,6 +41,7 @@ For the owner to decide:
 ## Proposed
 
 - [proposed] The podcast sound (`ui/media.py`) and the timer's two sounds still play over a fullscreen mpv; only the single sound of `on_new_items` (news and package updates) is quiet there. Quiet the podcast sound too?
+- [proposed] Ask TMDb first for a title (it has no daily cap; OMDb has 1000): today a title with an IMDb id is asked of OMDb alone while OMDb answers, so TMDb's cast, runtime, tagline, seasons and status reach only the titles OMDb does not know. Find a TMDb id from an IMDb id with `/find/<tt id>?external_source=imdb_id`, then take the details, and keep OMDb for the IMDb rating, Metascore and Rotten Tomatoes that TMDb lacks.
 - [proposed] G1line through `https://r.jina.ai/` when the direct read fails (the way the imdb-charts plugin asks the proxy for IMDb): add it only if the owner's log shows g1line.ro turning the app's request away.
 - [proposed] `flux-tray --version` and `flux-tray --report`: print the commit, memory use, the number of live accordions, the counts in `media.json` and the last 50 log lines with URLs masked, so a bug report says what is running. Today the app prints no version.
 - [proposed] A nightly soak in CI: the app under xvfb with fake feeds and fast timers for about 30 minutes, failing if memory keeps climbing. The 100 MB to 1 GB leak showed only with a full list and hours of use.

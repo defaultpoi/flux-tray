@@ -456,6 +456,31 @@ def get_tmdb_details(tmdb_id, media_type='movie', api_key=None):
     }
 
 
+def tmdb_chart(path, api_key):
+    """The titles of one of TMDb's lists (`/trending/movie/week`, `/movie/popular`, ...) in its order, a
+    page of them: [{'tmdb_id', 'title', 'year', 'poster'}] (`year` '' and `poster` None where TMDb has none).
+    Raises LookupFailed if TMDb cannot be asked or does not answer with a list."""
+    data = _tmdb_get(path, api_key)
+    results = data.get('results') if isinstance(data, dict) else None
+    if not isinstance(results, list):
+        raise LookupFailed(f'TMDb: no list at {path}')
+    titles = []
+    for r in results:
+        title = r.get('title') or r.get('name') if isinstance(r, dict) else None
+        if not title or r.get('id') is None:
+            continue
+        titles.append({'tmdb_id': str(r['id']), 'title': title,
+                       'year': (r.get('release_date') or r.get('first_air_date') or '')[:4],
+                       'poster': f"{TMDB_IMAGE_BASE}{r['poster_path']}" if r.get('poster_path') else None})
+    return titles
+
+
+def tmdb_imdb_id(tmdb_id, media_type, api_key):
+    """The IMDb id TMDb has for a title ('' if it has none or does not know the title). Raises LookupFailed."""
+    data = _tmdb_get(f"/{'movie' if media_type == 'movie' else 'tv'}/{tmdb_id}/external_ids", api_key)
+    return (data.get('imdb_id') if isinstance(data, dict) else None) or ''
+
+
 # --- Looking a title up --------------------------------------------------------------
 
 
@@ -664,6 +689,5 @@ def load_omdb_api_key():
 
 
 def load_tmdb_api_key():
-    """tmdb_key (an API Read Access Token) from [media] of config.conf, or None: it is
-    only used with `tmdb=on` there."""
+    """tmdb_key (an API Read Access Token) from [media] of config.conf, or None."""
     return tmdb_key()

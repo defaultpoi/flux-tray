@@ -552,15 +552,15 @@ class TestMediaConfig(TmpConfigCase):
         self.assertEqual(self.setting('discovery', 'a:b, c:d SERIES , , a:b movie'), [('a:b', 'movie'), ('c:d', 'series')])
         self.assertEqual(self.setting('discovery', 'imdb-charts:tvmeter'), [('imdb-charts:tvmeter', 'movie')])
 
-    def test_the_tmdb_key_is_ignored_unless_tmdb_is_on(self):
-        self.conf('[media]\ntmdb_key=SECRET\n')
+    def test_a_tmdb_key_is_in_use_and_an_old_tmdb_line_is_not_read(self):
         self.assertIsNone(rt.load_media_settings()['tmdb_key'])
-        self.assertIsNone(rt.load_tmdb_api_key())
-        for on in ('on', 'ON', 'yes', 'true', '1'):
-            self.conf(f'[media]\ntmdb_key=SECRET\ntmdb={on}\n')
-            self.assertEqual((rt.load_media_settings()['tmdb_key'], rt.load_tmdb_api_key()), ('SECRET', 'SECRET'), on)
-        self.conf('[media]\ntmdb_key=SECRET\ntmdb=off\n')
-        self.assertIsNone(rt.load_tmdb_api_key())
+        self.conf('[media]\ntmdb_key=SECRET\n')
+        self.assertEqual((rt.load_media_settings()['tmdb_key'], rt.load_tmdb_api_key()), ('SECRET', 'SECRET'))
+        for old_line in ('tmdb=on', 'tmdb=off', 'tmdb=yes'):  # the switch there used to be: it neither turns the key on nor off
+            self.conf(f'[media]\ntmdb_key=SECRET\n{old_line}\n')
+            self.assertEqual(rt.load_tmdb_api_key(), 'SECRET', old_line)
+        self.conf('[media]\ntmdb_key=\ntmdb=on\n')
+        self.assertIsNone(rt.load_tmdb_api_key())  # no key, nothing to use
 
     def test_a_setting_line_is_not_taken_for_a_source(self):
         self.conf('[media]\ndiscovery=https://www.imdb.com/chart/moviemeter/ movie\ntmdb=on\nomdb_daily_limit=500\nhttps://example.com/feed.xml\n')
