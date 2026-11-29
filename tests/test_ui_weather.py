@@ -200,12 +200,33 @@ class TestAlertsOnTheForecast(unittest.TestCase):
         self.assertIn(rt.mono_glyph_markup('\u2614', rt.ALERT_TEXT_COLORS['red'][0]), segments[0])  # day 1 had rain: its glyph
         self.assertIn(rt.mono_glyph_markup('\u2614', rt.WEATHER_GLYPH_COLOR), segments[2])           # day 3, no alert: as before
 
-    def test_an_alert_day_without_a_rain_glyph_gets_a_warning_glyph_in_the_colour(self):
+    def test_an_alert_day_without_a_rain_glyph_gets_a_warning_triangle_in_the_colour(self):
         alert = self.alert('2026-11-05T06:00:00+00:00', '2026-11-05T18:00:00+00:00', 'orange')  # day 2, no rain
         segments = self.segments(self.stub(upcoming=[alert]))
-        self.assertIn(rt.mono_glyph_markup('\u26a0', rt.ALERT_TEXT_COLORS['orange'][0]), segments[1])
+        self.assertIsInstance(segments[1], rt.AlertSegment)  # what the bar draws a triangle for
+        self.assertEqual(segments[1].alert_color, 'orange')
         self.assertIn('14/6\u00b0C', segments[1])
-        self.assertNotIn('\u26a0', segments[0] + segments[2] + segments[3] + segments[4])
+        self.assertNotIn('\u26a0', ''.join(segments))  # the triangle is a widget now, not a glyph in the text
+        self.assertFalse(any(isinstance(s, rt.AlertSegment) for s in (segments[0], segments[2], segments[3], segments[4])))
+
+    def test_the_triangle_says_what_the_tray_icon_would_for_the_alerts_of_its_day(self):
+        wind = dict(self.alert('2026-11-05T06:00:00+00:00', '2026-11-05T18:00:00+00:00', 'orange'),
+                    summary='Orange Wind Warning for Example. Valid from A to B.')
+        rain = dict(self.alert('2026-11-05T00:00:00+00:00', '2026-11-05T12:00:00+00:00', 'yellow', 'Rain'),
+                    summary='Yellow Rain Warning for Example. Valid from C to D.')
+        elsewhere = dict(self.alert('2026-11-07T00:00:00+00:00', '2026-11-07T12:00:00+00:00', 'red'), summary='Red, another day')
+        segments = self.segments(self.stub(upcoming=[wind, rain, elsewhere]))
+        self.assertEqual(segments[1].alert_text, 'Orange Wind Warning for Example. Valid from A to B.\n'
+                                                 'Yellow Rain Warning for Example. Valid from C to D.')
+        self.assertEqual(segments[1].alert_color, 'orange')  # the worst of the day's alerts
+        self.assertEqual(segments[3].alert_text, 'Red, another day')  # day 4, its own alert and no other
+
+    def test_an_alert_day_with_no_temperatures_still_gets_its_triangle(self):
+        stub = self.stub(upcoming=[self.alert('2026-11-05T06:00:00+00:00', '2026-11-05T18:00:00+00:00', 'red')])
+        stub.weather_data = {'forecast_days': [{'rain_prob': 0}, {'rain_prob': None}]}
+        segments = self.segments(stub)
+        self.assertEqual(len(segments), 1)  # day 1 has nothing to show; day 2 has the alert
+        self.assertEqual(segments[0].alert_color, 'red')
 
     def test_each_day_has_its_own_colour(self):
         alerts = [self.tomorrow('yellow'), self.alert('2026-11-06T00:00:00+00:00', '2026-11-06T12:00:00+00:00', 'red')]
@@ -312,3 +333,78 @@ class TestSeverityButtonStyle(unittest.TestCase):
                 rt._paint_button(mock.Mock(), color)
         gtk.StyleContext.add_provider_for_screen.assert_called_once()
         self.assertEqual(gtk.CssProvider.return_value.load_from_data.call_args[0][0], rt.severity_button_css().encode())
+
+
+@unittest.skipIf(isinstance(rt.Gtk, mock.Mock), 'needs the real GTK bindings')
+class TestAlertTriangleWidget(unittest.TestCase):
+    class Tray:
+        _build_weather_row = rt.FluxTray._build_weather_row
+
+    def row(self, segments):
+        return self.Tray()._build_weather_row(segments, 'none')
+
+    def triangles(self, widget):
+        found = [widget] if isinstance(widget, rt.Gtk.DrawingArea) else []
+        for child in (widget.get_children() if isinstance(widget, rt.Gtk.Container) else []):
+            found += self.triangles(child)
+        return found
+
+    def test_an_alert_day_gets_a_triangle_with_the_alert_text_as_its_tooltip_and_the_others_do_not(self):
+        row = self.row(['<b>12/4</b>', rt.AlertSegment('<b>14/6</b>', 'orange', 'Orange Wind Warning.\nSecond.'), '<b>15/7</b>'])
+        triangles = self.triangles(row)
+        self.assertEqual([t.get_tooltip_text() for t in triangles], ['Orange Wind Warning.\nSecond.'])
+        labels = [c for c in row.get_children() if isinstance(c, rt.Gtk.Label)]
+        self.assertEqual(len(labels), 4)  # two plain days and two bullets: the alert day's label is in its pair
+
+    def test_the_temperatures_of_an_alert_day_stay_in_a_label_next_to_the_triangle(self):
+        row = self.row([rt.AlertSegment('<b>14/6</b>', 'red', 'x')])
+        (pair,) = [c for c in row.get_children() if isinstance(c, rt.Gtk.Box)]
+        self.assertIsInstance(pair.get_children()[0], rt.Gtk.DrawingArea)
+        self.assertEqual(pair.get_children()[1].get_text(), '14/6')
+        self.assertEqual(pair.get_halign(), rt.Gtk.Align.CENTER)  # centred in its cell like a day without one
+
+    def test_the_pair_fills_its_cell_as_a_plain_day_does(self):
+        row = self.row(['<b>12/4</b>', rt.AlertSegment('<b>14/6</b>', 'red', 'x')])
+        plain, pair = row.get_children()[0], row.get_children()[2]
+        self.assertEqual(row.query_child_packing(pair)[:2], row.query_child_packing(plain)[:2])  # (expand, fill) the same
+
+
+@unittest.skipIf(isinstance(rt.cairo, mock.Mock), 'needs the real cairo')
+class TestAlertTriangleDrawn(unittest.TestCase):
+    W, H = 20, 18
+
+    class Area:
+        def __init__(self, w, h):
+            self.w, self.h = w, h
+
+        def get_allocated_width(self):
+            return self.w
+
+        def get_allocated_height(self):
+            return self.h
+
+    def drawn(self, color):
+        surface = rt.cairo.ImageSurface(rt.cairo.FORMAT_ARGB32, self.W, self.H)
+        rt._draw_alert_triangle(self.Area(self.W, self.H), rt.cairo.Context(surface), color)
+        surface.flush()
+        data = bytes(surface.get_data())
+        return lambda x, y: tuple(data[(y * surface.get_stride()) + x * 4: (y * surface.get_stride()) + x * 4 + 4])  # B, G, R, A
+
+    def test_the_triangle_is_solid_in_the_severity_colour_with_a_white_exclamation_mark(self):
+        for color in ('yellow', 'orange', 'red'):
+            pixel = self.drawn(color)
+            red, green, blue = (round(c * 255) for c in rt._hex_rgb(rt.ALERT_TEXT_COLORS[color][0]))
+            self.assertEqual(pixel(4, 15), (blue, green, red, 255), color)  # inside it, low on the left
+            self.assertEqual(pixel(15, 15), (blue, green, red, 255), color)
+            self.assertEqual(pixel(10, 8), (255, 255, 255, 255), color)  # the bar of the exclamation mark
+            self.assertEqual(pixel(10, 14), (255, 255, 255, 255), color)  # its dot
+
+    def test_what_is_outside_the_triangle_is_left_clear(self):
+        pixel = self.drawn('red')
+        self.assertEqual(pixel(0, 0)[3], 0)
+        self.assertEqual(pixel(self.W - 1, 0)[3], 0)
+        self.assertEqual(pixel(2, 3)[3], 0)  # beside the apex
+
+    def test_colours_are_read_from_hex(self):
+        self.assertEqual(rt._hex_rgb('#c9a600'), (201 / 255, 166 / 255, 0.0))
+        self.assertEqual(rt._hex_rgb('#ffffff'), (1.0, 1.0, 1.0))

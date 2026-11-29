@@ -391,6 +391,24 @@ class TestWorstSeverity(unittest.TestCase):
         self.assertEqual(rt.worst_severity([{}]), 'yellow')
 
 
+class TestAlertsTooltip(unittest.TestCase):
+    """The text the tray icon and the forecast's warning triangles show for a set of alerts."""
+
+    def test_each_alert_says_its_own_text_on_a_line_of_its_own(self):
+        alerts = [{'summary': 'Orange Wind Warning for Example. Valid from A to B.', 'title': 'Wind warning', 'hazard': 'Wind'},
+                  {'summary': 'Yellow Rain Warning for Example. Valid from C to D.', 'title': 'Rain warning', 'hazard': 'Rain'}]
+        self.assertEqual(rt.alerts_tooltip(alerts), 'Orange Wind Warning for Example. Valid from A to B.\n'
+                                                    'Yellow Rain Warning for Example. Valid from C to D.')
+
+    def test_the_title_stands_in_for_a_missing_or_empty_summary(self):
+        alerts = [{'summary': '', 'title': 'Wind warning', 'hazard': 'Wind'}, {'title': 'Rain warning', 'hazard': 'Rain'}]
+        self.assertEqual(rt.alerts_tooltip(alerts), 'Wind warning\nRain warning')
+
+    def test_with_no_text_at_all_the_hazards_are_named_once_each_in_order(self):
+        alerts = [{'hazard': 'Wind'}, {'hazard': 'Rain'}, {'hazard': 'Wind'}]
+        self.assertEqual(rt.alerts_tooltip(alerts), '\u26a0 Rain, Wind warning')
+
+
 class TestAlertText(unittest.TestCase):
     """What an alert says: the CAP document's own text where it can be had, else a
     sentence built from the feed entry."""

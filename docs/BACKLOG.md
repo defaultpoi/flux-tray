@@ -35,6 +35,8 @@ Cleanup:
 - [found] `schedule.load_schedule_settings` still reads the older single-schedule keys of `[schedule]`.
 - [found] Least tested and most tangled (as measured at the baseline): `refresh_list` (113 lines, rank F) and `on_row_activated` in `ui/popup.py`; `ui/timer.py`, `ui/icon.py`, `ui/live.py` and `ui/weather.py` at 66 to 70% coverage; `download_hls`, `download_ytdlp`, `list_ytdlp`, `load_state` (rank D).
 
+- [found] A forecast day with an alert and a rain glyph shows the umbrella in the severity colour and no warning triangle, so there is nothing to hover for its alert text (only days without rain have the triangle). Give those days a triangle too, beside the umbrella?
+
 For the owner to decide:
 - [found] The tray icon no longer shows an alert's severity colour (the severity shows in the blink rate only): wanted?
 

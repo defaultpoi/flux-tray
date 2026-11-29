@@ -6,6 +6,7 @@ import re
 
 from ..gi_env import Gdk, cairo
 from ..ui.weather import ALERT_SEVERITY_RANK
+from ..weather import alerts_tooltip
 
 
 ALERT_BADGE_COLORS = {
@@ -170,17 +171,7 @@ class IconMixin:
             tooltip = (f"{self.schedule_warning['action']} in {self.schedule_warning['left']} s "
                        "\u2014 open the popup to cancel or snooze")
         elif self.has_active_alerts():
-            # Show full alert message(s) from MeteoAlarm (summary has the details)
-            messages = []
-            for a in self.active_alerts:
-                msg = a.get('summary') or a.get('title', '')
-                if msg:
-                    messages.append(msg)
-            if messages:
-                tooltip = '\n'.join(messages)
-            else:
-                hazards = ', '.join(sorted({a['hazard'] for a in self.active_alerts}))
-                tooltip = f"\u26a0 {hazards} warning"
+            tooltip = alerts_tooltip(self.active_alerts)  # the full MeteoAlarm text (the summary has the details)
         elif self._should_show_weather_icon(count):
             tooltip = self.format_weather_tooltip_text()
         elif self.has_pkg_update():

@@ -49,6 +49,31 @@ class FakeContext:
         return [args for call, args in self.calls if call == name]
 
 
+class TestTrayTooltipOfAlerts(unittest.TestCase):
+    class Stub:
+        update_icon = rt.FluxTray.update_icon
+        has_active_alerts = rt.FluxTray.has_active_alerts
+        schedule_warning = None
+
+        def __init__(self, alerts):
+            self.active_alerts = alerts
+            self.status_icon = mock.Mock()
+            self.total_badge_count = lambda: 0
+            self.render_icon = lambda count: None
+
+    def test_the_tooltip_is_the_full_text_of_every_alert_in_force(self):
+        stub = self.Stub([{'summary': 'Red Wind Warning for Example. Valid from A to B.', 'hazard': 'Wind'},
+                          {'summary': 'Yellow Rain Warning for Example. Valid from C to D.', 'hazard': 'Rain'}])
+        stub.update_icon()
+        stub.status_icon.set_tooltip_text.assert_called_once_with(
+            'Red Wind Warning for Example. Valid from A to B.\nYellow Rain Warning for Example. Valid from C to D.')
+
+    def test_an_alert_with_no_text_is_named_by_its_hazard(self):
+        stub = self.Stub([{'hazard': 'Wind'}])
+        stub.update_icon()
+        stub.status_icon.set_tooltip_text.assert_called_once_with('\u26a0 Wind warning')
+
+
 class TestAlertIconText(unittest.TestCase):
     class Stub:
         render_icon = rt.FluxTray.render_icon

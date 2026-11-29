@@ -69,15 +69,33 @@
         "xalign": 0.5
        },
        {
-        "ellipsize": "none",
-        "hexpand": true,
-        "markup": true,
+        "children": [
+         {
+          "margins": [
+           0,
+           0,
+           0,
+           5
+          ],
+          "sensitive": true,
+          "tooltip": "Wind warning",
+          "type": "DrawingArea",
+          "visible": true
+         },
+         {
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<span size=\"large\"><b>16/8°C<span font_family=\"DejaVu Sans\" rise=\"6389\">​</span></b></span>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.5
+         }
+        ],
         "sensitive": true,
-        "text": "<span size=\"large\"><b><span foreground=\"#cc0000\" font_family=\"DejaVu Sans\">⚠︎</span> 16/8°C<span font_family=\"DejaVu Sans\" rise=\"6389\">​</span></b></span>",
-        "type": "Label",
-        "visible": true,
-        "wrap": false,
-        "xalign": 0.5
+        "type": "Box",
+        "visible": true
        },
        {
         "ellipsize": "none",
@@ -1133,15 +1151,33 @@
         "xalign": 0.5
        },
        {
-        "ellipsize": "none",
-        "hexpand": true,
-        "markup": true,
+        "children": [
+         {
+          "margins": [
+           0,
+           0,
+           0,
+           5
+          ],
+          "sensitive": true,
+          "tooltip": "Rain warning",
+          "type": "DrawingArea",
+          "visible": true
+         },
+         {
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<span size=\"large\"><b>14/6°C<span font_family=\"DejaVu Sans\" rise=\"6389\">​</span></b></span>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.5
+         }
+        ],
         "sensitive": true,
-        "text": "<span size=\"large\"><b><span foreground=\"#c9a600\" font_family=\"DejaVu Sans\">⚠︎</span> 14/6°C<span font_family=\"DejaVu Sans\" rise=\"6389\">​</span></b></span>",
-        "type": "Label",
-        "visible": true,
-        "wrap": false,
-        "xalign": 0.5
+        "type": "Box",
+        "visible": true
        },
        {
         "ellipsize": "none",

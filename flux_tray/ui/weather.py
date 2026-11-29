@@ -3,7 +3,7 @@
 import threading
 from datetime import date, timedelta
 
-from ..gi_env import GLib, Gdk, Gtk
+from ..gi_env import GLib, Gdk, Gtk, Pango, cairo
 from ..config import (
     _disable_weather_alerts,
     _update_weather_region_cache,
@@ -14,6 +14,7 @@ from ..constants import WEATHER_GLYPH_COLOR
 from ..network import run_when_online
 from ..weather import (
     FORECAST_DAYS,
+    alerts_tooltip,
     fetch_meteoalarm_alerts,
     fetch_weather,
     forecast_alerts_by_day,
@@ -79,6 +80,74 @@ def _paint_button(button, color_name):
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         _severity_styles_installed.append(True)
     button.get_style_context().add_class(f'severity-alert-{color_name}')
+
+
+class AlertSegment(str):
+    """The markup of a forecast day that has an alert and no rain glyph, which also carries what its
+    warning triangle shows: the severity colour's name and the text of the day's alerts."""
+
+    def __new__(cls, markup, alert_color, alert_text):
+        segment = super().__new__(cls, markup)
+        segment.alert_color, segment.alert_text = alert_color, alert_text
+        return segment
+
+
+ALERT_TRIANGLE_SPACING = 4  # px between the warning triangle and the day's temperatures
+
+
+def _hex_rgb(hexcolor):
+    """'#c9a600' as the (r, g, b) floats of 0 to 1 that cairo takes."""
+    return tuple(int(hexcolor[i:i + 2], 16) / 255 for i in (1, 3, 5))
+
+
+def _draw_alert_triangle(area, cr, color_name):
+    """A solid triangle in the severity colour with a white exclamation mark; its corners are rounded
+    by stroking the outline in the fill colour."""
+    w, h = area.get_allocated_width(), area.get_allocated_height()
+    line = max(1.5, h * 0.12)
+    cr.set_source_rgb(*_hex_rgb(ALERT_TEXT_COLORS[color_name][0]))
+    cr.set_line_join(cairo.LINE_JOIN_ROUND)
+    cr.set_line_width(line)
+    cr.move_to(w / 2, line / 2)
+    cr.line_to(w - line / 2, h - line / 2)
+    cr.line_to(line / 2, h - line / 2)
+    cr.close_path()
+    cr.fill_preserve()
+    cr.stroke()
+    cr.set_source_rgb(1, 1, 1)
+    bar = max(1.6, w * 0.13)
+    cr.rectangle((w - bar) / 2, h * 0.38, bar, h * 0.28)
+    cr.fill()
+    cr.arc(w / 2, h * 0.81, max(1.0, w * 0.075), 0, 2 * 3.141592653589793)
+    cr.fill()
+    return False
+
+
+def _alert_triangle(color_name, tooltip, size):
+    """The warning triangle of a forecast day, `size` px high, with the alerts' text as its tooltip."""
+    area = Gtk.DrawingArea()
+    area.set_size_request(round(size * 1.1), size)
+    area.set_tooltip_text(tooltip)
+    area.connect('draw', _draw_alert_triangle, color_name)
+    return area
+
+
+def _label_with_alert_triangle(label, segment):
+    """`label` with its day's warning triangle in front of it, the pair centred where the label alone
+    would be. The triangle stands on the label's text baseline and is a little under the text's height."""
+    layout = label.get_layout()
+    text_height = layout.get_pixel_size()[1]
+    descent = text_height - round(layout.get_baseline() / Pango.SCALE)
+    triangle = _alert_triangle(segment.alert_color, segment.alert_text, round(text_height * 0.62))
+    triangle.set_valign(Gtk.Align.END)
+    triangle.set_margin_bottom(descent)
+    label.set_hexpand(False)
+    pair = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=ALERT_TRIANGLE_SPACING)
+    pair.set_halign(Gtk.Align.CENTER)
+    pair.set_valign(Gtk.Align.BASELINE)
+    pair.pack_start(triangle, False, False, 0)
+    pair.pack_start(label, False, False, 0)
+    return pair
 
 
 class WeatherMixin:
@@ -216,15 +285,19 @@ class WeatherMixin:
             alert_color = worst_severity(by_day.get(n, []))  # the day's glyph takes the colour of its worst alert
             glyph_color = ALERT_TEXT_COLORS[alert_color][0] if alert_color else WEATHER_GLYPH_COLOR
             segment = ''
+            triangle = False  # an alert day with no rain glyph gets a warning triangle, a widget of its own that says what the alert is
             if day.get('rain_prob') is not None and day['rain_prob'] > 0:
                 segment += mono_glyph_markup('\u2614', glyph_color) + ' '
             elif alert_color:
-                segment += mono_glyph_markup('\u26a0', glyph_color) + ' '  # an alert day with no rain glyph gets one to colour
+                triangle = True
             if day.get('max_temp') is not None and day.get('min_temp') is not None:
                 segment += GLib.markup_escape_text(
                     f"{day['max_temp']:.0f}/{day['min_temp']:.0f}°C"
                 )
-            if segment:
+            if triangle:
+                segments.append(AlertSegment(f'<span size="large"><b>{segment}{pad}</b></span>',
+                                             alert_color, alerts_tooltip(by_day[n])))
+            elif segment:
                 segments.append(f'<span size="large"><b>{segment}{pad}</b></span>')
         return segments
 
@@ -311,7 +384,10 @@ class WeatherMixin:
             lbl.set_hexpand(True)
             lbl.set_xalign(0.5)
             lbl.set_valign(Gtk.Align.BASELINE)
-            row.pack_start(lbl, True, True, 0)
+            if getattr(seg, 'alert_color', None):  # a forecast day with a warning triangle
+                row.pack_start(_label_with_alert_triangle(lbl, seg), True, True, 0)
+            else:
+                row.pack_start(lbl, True, True, 0)
         return row
 
     def rebuild_weather_bar(self):

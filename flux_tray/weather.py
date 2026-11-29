@@ -263,6 +263,16 @@ def fetch_meteoalarm_alerts(region, country, now=None, upcoming_days=0):
     return alerts
 
 
+def alerts_tooltip(alerts):
+    """What the tray icon's tooltip says for `alerts`: each one's own text (the CAP document's, else the
+    sentence built from the feed entry or its title), a line apiece; when none has any text, a bare
+    "⚠ Wind, Rain warning". The forecast's alert triangles say the same for their day."""
+    messages = [m for m in (a.get('summary') or a.get('title', '') for a in alerts) if m]
+    if messages:
+        return '\n'.join(messages)
+    return f"\u26a0 {', '.join(sorted({a['hazard'] for a in alerts}))} warning"
+
+
 _SEVERITY_ORDER = ('yellow', 'orange', 'red')
 
 
