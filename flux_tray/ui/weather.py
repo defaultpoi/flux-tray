@@ -253,34 +253,6 @@ class WeatherMixin:
             return None
         return max(colors, key=lambda c: ALERT_SEVERITY_RANK.get(c, 0))
 
-    def _pulse_on_for(self, color_name):
-        """Whether `color_name`'s pulse is in its bright phase right now.
-        Extreme (red) flips every tick (the base/fastest rate); severe
-        (orange) flips half as often; moderate (yellow) a quarter as often
-        -- all derived from one shared counter/timer rather than separate
-        timers per color."""
-        c = self._alert_pulse_counter
-        if color_name == 'red':
-            return (c % 2) == 0
-        if color_name == 'orange':
-            return (c % 4) < 2
-        return (c % 8) < 4  # yellow
-
-    def _pulse_signature(self):
-        """Bright/dim phase of every alert colour in play; changes only when
-        something visible would actually change."""
-        colors = {a.get('severity_color', 'yellow') for a in self.active_alerts}
-        return tuple(self._pulse_on_for(c) for c in sorted(colors))
-
-    def _alert_pulse_tick(self):
-        self._alert_pulse_counter += 1
-        if self.has_active_alerts():
-            signature = self._pulse_signature()
-            if signature != self._last_pulse_signature:  # yellow/orange flip far less often than red
-                self._last_pulse_signature = signature
-                self.update_icon()  # the weather bar does not pulse: its values keep the alert colour
-        return True
-
     def build_forecast_weather_segments(self):
         """Returns one markup segment per forecast day (rain glyph + high/low),
         or [] if there's no forecast. Rendered by rebuild_weather_bar exactly

@@ -7,9 +7,9 @@ from ..weather import alerts_tooltip
 
 
 ALERT_BADGE_COLORS = {
-    'yellow': ((0.90, 0.75, 0.0, 1), (0.55, 0.46, 0.0, 1)),
-    'orange': ((0.90, 0.45, 0.0, 1), (0.55, 0.28, 0.0, 1)),
-    'red': ((0.90, 0.05, 0.05, 1), (0.50, 0.05, 0.05, 1)),
+    'yellow': (0.90, 0.75, 0.0, 1),
+    'orange': (0.90, 0.45, 0.0, 1),
+    'red': (0.90, 0.05, 0.05, 1),
 }
 
 
@@ -115,8 +115,8 @@ class IconMixin:
             return Gdk.pixbuf_get_from_surface(surface, 0, 0, size, size)
 
         worst_alert_color = self._worst_alert_color()
-        # an alert with nothing unread and nothing to update: the temperature alone, steadily,
-        # in the alert's colour (the same bright colour the badge pulses with)
+        # an alert with nothing unread and nothing to update: the temperature alone,
+        # in the alert's colour (the colour the disc with the count takes too)
         alert_temperature = bool(count == 0 and worst_alert_color and self._current_temperature() is not None)
 
         if self._should_show_weather_icon(count):
@@ -124,18 +124,15 @@ class IconMixin:
             ctx.set_source_rgba(1, 1, 1, 1)
             self._draw_temperature(ctx, size)
         elif alert_temperature:
-            ctx.set_source_rgba(*ALERT_BADGE_COLORS[worst_alert_color][0])
+            ctx.set_source_rgba(*ALERT_BADGE_COLORS[worst_alert_color])
             self._draw_temperature(ctx, size)
         else:
             if worst_alert_color:
-                bright, dim = ALERT_BADGE_COLORS[worst_alert_color]
-                ctx.set_source_rgba(*(bright if self._pulse_on_for(worst_alert_color) else dim))
+                ctx.set_source_rgba(*ALERT_BADGE_COLORS[worst_alert_color])   # the worst alert's colour
             elif self.has_pkg_update():
                 ctx.set_source_rgba(0.82, 0.18, 0.18, 1)   # red: update available
-            elif count > 0:
-                ctx.set_source_rgba(0.92, 0.55, 0.10, 1)   # orange: unread news / live channel
             else:
-                ctx.set_source_rgba(0.20, 0.65, 0.30, 1)   # green: nothing unread, weather not loaded yet
+                ctx.set_source_rgba(0.20, 0.65, 0.30, 1)   # green: unread news / live channel, or nothing and no weather yet
             ctx.arc(size / 2, size / 2, size / 2 - 1, 0, 2 * 3.14159265)
             ctx.fill()
 

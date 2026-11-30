@@ -35,8 +35,7 @@ Cleanup:
 - [found] `schedule.load_schedule_settings` still reads the older single-schedule keys of `[schedule]`.
 - [found] Least tested and most tangled (as measured at the baseline): `refresh_list` (113 lines, rank F) and `on_row_activated` in `ui/popup.py`; `ui/timer.py`, `ui/icon.py`, `ui/live.py` and `ui/weather.py` at 66 to 70% coverage; `download_hls`, `download_ytdlp`, `list_ytdlp`, `load_state` (rank D).
 - [found] `tools/mutate.py` writes the broken file, runs the tests and writes the original back, with Python free to cache bytecode: a break of the same length (`.0f` to `.1f`) put back within the same second leaves the broken bytecode valid (Python checks the file's modification second and size), and the next run, a golden regeneration say, uses the broken code (found 2026-11-29: the golden came out with "11.0/3°C"). Run the tests with `PYTHONDONTWRITEBYTECODE=1`, or delete `__pycache__` after.
-- [found] With an alert in force and nothing unread the pulse tick (`_alert_pulse_tick`) still redraws the tray icon at each flip, though the temperature it draws no longer changes with the pulse.
-- [found] The dim colour of each pair in `ALERT_TEXT_COLORS` (`ui/weather.py`) is not used any more since the weather bar stopped pulsing; `_pulse_on_for` and `_pulse_signature` are still used by the tray icon.
+- [found] The dim colour of each pair in `ALERT_TEXT_COLORS` (`ui/weather.py`) is not used any more since the weather bar stopped pulsing.
 
 ## Proposed
 

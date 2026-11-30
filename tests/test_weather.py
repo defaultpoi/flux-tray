@@ -7,8 +7,6 @@ from facade import rt
 class TestTodayGlyph(unittest.TestCase):
     class Stub:
         build_today_weather_segments = rt.FluxTray.build_today_weather_segments
-        _pulse_on_for = rt.FluxTray._pulse_on_for
-        _alert_pulse_counter = 0
 
         def __init__(self, alerts=None):
             self.weather_data = {'temp': 12.0, 'weather_code': 71}  # snow
@@ -33,19 +31,14 @@ class TestTodayGlyph(unittest.TestCase):
         self.assertIn('\ufe0e', seg)
         self.assertNotIn('\ufe0f', seg)
 
-    def test_the_alert_colours_of_the_first_slide_do_not_pulse(self):
+    def test_the_alert_colours_of_the_first_slide_are_the_bright_ones(self):
         for color, bright, dim in (('red', '#cc0000', '#7a1414'), ('orange', '#d97300', '#6b3900'), ('yellow', '#c9a600', '#6b5800')):
-            seen = set()
-            for counter in range(8):  # a whole cycle of the slowest pulse
-                stub = self.Stub({'glyph': color, 'hilo': color, 'wind': color, 'rain': color})
-                stub.weather_data = {'temp': 12.0, 'weather_code': 71, 'today_max_temp': 14.0, 'today_min_temp': 6.0,
-                                     'wind': 10.0, 'today_max_wind': 40.0, 'today_rain_prob': 50.0, 'today_precip_sum': 2.0}
-                stub._alert_pulse_counter = counter
-                with mock.patch.object(rt.GLib, 'markup_escape_text', side_effect=lambda x: x), \
-                        mock.patch.object(rt, 'weather_row_pad', return_value=''):
-                    seen.add(tuple(stub.build_today_weather_segments()))
-            self.assertEqual(len(seen), 1, color)  # the same markup on every tick
-            markup = ''.join(next(iter(seen)))
+            stub = self.Stub({'glyph': color, 'hilo': color, 'wind': color, 'rain': color})
+            stub.weather_data = {'temp': 12.0, 'weather_code': 71, 'today_max_temp': 14.0, 'today_min_temp': 6.0,
+                                 'wind': 10.0, 'today_max_wind': 40.0, 'today_rain_prob': 50.0, 'today_precip_sum': 2.0}
+            with mock.patch.object(rt.GLib, 'markup_escape_text', side_effect=lambda x: x), \
+                    mock.patch.object(rt, 'weather_row_pad', return_value=''):
+                markup = ''.join(stub.build_today_weather_segments())
             self.assertEqual(markup.count(f'foreground="{bright}"'), 4, color)  # the glyph, high/low, wind and rain
             self.assertNotIn(dim, markup, color)
 
@@ -292,20 +285,6 @@ class TestAlertSeverityAndTiming(unittest.TestCase):
             alerts = rt.fetch_meteoalarm_alerts('Northshire', 'Exampleland', now=now)
         self.assertEqual(len(alerts), 1)
         self.assertEqual(alerts[0]['severity_color'], 'orange')
-
-    def test_pulse_speed_ratios(self):
-        class Stub:
-            _pulse_on_for = rt.FluxTray._pulse_on_for
-        s = Stub()
-        def flips(color):
-            states = []
-            for i in range(16):
-                s._alert_pulse_counter = i
-                states.append(s._pulse_on_for(color))
-            return sum(1 for i in range(1, 16) if states[i] != states[i - 1])
-        self.assertEqual(flips('red'), 15)
-        self.assertIn(flips('orange'), (7, 8))
-        self.assertIn(flips('yellow'), (3, 4))
 
 
 if __name__ == '__main__':

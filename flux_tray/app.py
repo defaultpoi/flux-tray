@@ -78,8 +78,6 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LiveMixin, MediaMixin, 
         self.weather_view = 'today'
         self.active_alerts = []
         self.upcoming_alerts = []  # alerts that start in the next few days (see ui/weather.py)
-        self._alert_pulse_counter = 0
-        self._last_pulse_signature = None
         self.active_installs = 0
         self.install_status = {}  # pkgname -> 'Waiting…'/'Downloading…'/'Installing…'/'Done'/'Failed'
         self.orphan_status = None  # 'Removing…'/'Done'/'Failed' while the orphaned-packages row shows a result
@@ -130,7 +128,6 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LiveMixin, MediaMixin, 
         GLib.timeout_add(800, self.maybe_auto_show_startup)
         GLib.timeout_add_seconds(2, self.initial_weather_check)
         GLib.timeout_add_seconds(load_weather_refresh_interval(), self.periodic_weather_check)
-        GLib.timeout_add(ALERT_PULSE_INTERVAL_MS, self._alert_pulse_tick)
         GLib.timeout_add_seconds(3, self.initial_twitch_check)
         GLib.timeout_add_seconds(load_twitch_check_interval(), self.periodic_twitch_check)
         GLib.timeout_add_seconds(4, self.initial_youtube_check)
@@ -161,9 +158,6 @@ OFFLINE_PROBE_SECONDS = 10  # how often the popup's offline indicator re-probes 
 
 
 BREAKING_PULSE_MS = 700  # pulse period of highlighted ('breaking') news rows
-
-
-ALERT_PULSE_INTERVAL_MS = 600
 
 
 def _unix_signal_add(signum, callback):

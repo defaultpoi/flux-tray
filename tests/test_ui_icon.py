@@ -84,15 +84,14 @@ class TestAlertIconText(unittest.TestCase):
         has_pkg_update = rt.FluxTray.has_pkg_update
         has_active_alerts = rt.FluxTray.has_active_alerts
         _worst_alert_color = rt.FluxTray._worst_alert_color
-        _pulse_on_for = rt.FluxTray._pulse_on_for
 
-    def render(self, temp=24.6, color='red', unread=0, updates=0, pulse=0, alert=True):
+    # the Stub has no pulse counter: render_icon reading one would raise, so every test here shows nothing blinks
+    def render(self, temp=24.6, color='red', unread=0, updates=0, alert=True):
         stub = self.Stub()
         stub.schedule_warning = None
         stub._schedule_flash_on = False
         stub.weather_data = {'temp': temp} if temp is not None else None
         stub.active_alerts = [{'severity_color': color, 'hazard': 'Wind'}] if alert else []
-        stub._alert_pulse_counter = pulse
         stub.state = {'unread': [object()] * unread, 'available_updates': [object()] * updates}
         stub.lock = threading.RLock()
         ctx = FakeContext()
@@ -109,21 +108,17 @@ class TestAlertIconText(unittest.TestCase):
         self.assertEqual(self.texts(ctx), ['25'])
         self.assertEqual(len(ctx.drawn('stroke')), 1)  # the degree ring
 
-    def test_an_alert_with_nothing_unread_no_longer_alternates_with_the_hazard_icon(self):
-        # the same at every tick of the pulse, for every severity: the digits and their ring,
-        # nothing filled (the hazard icon was a fill)
+    def test_an_alert_with_nothing_unread_shows_only_the_temperature_whatever_the_severity(self):
+        # the digits and their ring, nothing filled (the hazard icon it alternated with was a fill)
         for color in ('red', 'orange', 'yellow'):
-            for pulse in range(8):
-                ctx = self.render(color=color, pulse=pulse)
-                self.assertEqual(ctx.drawn('fill'), [], (color, pulse))
-                self.assertEqual(self.texts(ctx), ['25'], (color, pulse))
-                self.assertEqual(len(ctx.drawn('arc')), 1, (color, pulse))  # only the degree ring is an arc
+            ctx = self.render(color=color)
+            self.assertEqual(ctx.drawn('fill'), [], color)
+            self.assertEqual(self.texts(ctx), ['25'], color)
+            self.assertEqual(len(ctx.drawn('arc')), 1, color)  # only the degree ring is an arc
 
-    def test_the_alerting_temperature_is_in_the_bright_colour_of_the_alert(self):
+    def test_the_alerting_temperature_is_in_the_colour_of_the_alert(self):
         for color in ('red', 'orange', 'yellow'):
-            bright, _dim = rt.ALERT_BADGE_COLORS[color]
-            for pulse in range(8):
-                self.assertEqual(self.render(color=color, pulse=pulse).drawn('rgba'), [bright], (color, pulse))
+            self.assertEqual(self.render(color=color).drawn('rgba'), [rt.ALERT_BADGE_COLORS[color]], color)
 
     def test_the_digits_and_the_degree_ring_share_the_colour(self):
         for alert in (True, False):
@@ -134,13 +129,12 @@ class TestAlertIconText(unittest.TestCase):
         stub.schedule_warning, stub._schedule_flash_on = None, False
         stub.weather_data = {'temp': 20}
         stub.active_alerts = [{'severity_color': 'yellow'}, {'severity_color': 'red'}, {'severity_color': 'orange'}]
-        stub._alert_pulse_counter = 0
         stub.state = {'unread': [], 'available_updates': []}
         stub.lock = threading.RLock()
         ctx = FakeContext()
         with mock.patch.object(rt, 'cairo', mock.Mock(Context=lambda _surface: ctx)), mock.patch.object(rt, 'Gdk', mock.Mock()):
             stub.render_icon(0)
-        self.assertEqual(ctx.drawn('rgba'), [rt.ALERT_BADGE_COLORS['red'][0]])
+        self.assertEqual(ctx.drawn('rgba'), [rt.ALERT_BADGE_COLORS['red']])
         self.assertEqual(ctx.drawn('fill'), [])
 
     def test_negative_temperatures_keep_their_sign(self):
@@ -172,20 +166,38 @@ class TestAlertIconText(unittest.TestCase):
         self.assertEqual(self.texts(alerting), ['25'])
         self.assertEqual(alerting.font_size, plain.font_size)
 
-    def test_with_unread_items_the_alert_still_pulses_the_disc_that_holds_their_count(self):
-        bright, dim = rt.ALERT_BADGE_COLORS['red']
-        self.assertEqual(self.render(unread=3, pulse=0).drawn('rgba')[0], bright)
-        self.assertEqual(self.render(unread=3, pulse=1).drawn('rgba')[0], dim)
-        self.assertEqual(len(self.render(unread=3).drawn('fill')), 1)
+    def test_with_unread_items_the_disc_that_holds_their_count_is_in_the_alert_colour(self):
+        for color in ('red', 'orange', 'yellow'):
+            ctx = self.render(unread=3, color=color)
+            self.assertEqual(ctx.drawn('rgba')[0], rt.ALERT_BADGE_COLORS[color], color)
+            self.assertEqual(len(ctx.drawn('fill')), 1, color)
 
-    def test_with_package_updates_the_alert_still_pulses_the_disc_that_holds_their_count(self):
-        self.assertEqual(len(self.render(updates=2).drawn('fill')), 1)
+    def test_with_package_updates_the_alert_colours_the_disc_not_the_updates_red(self):
+        ctx = self.render(updates=2, color='yellow')
+        self.assertEqual(len(ctx.drawn('fill')), 1)
+        self.assertEqual(ctx.drawn('rgba')[0], rt.ALERT_BADGE_COLORS['yellow'])
 
-    def test_without_a_temperature_the_alert_falls_back_to_the_pulsing_disc(self):
-        bright, dim = rt.ALERT_BADGE_COLORS['red']
-        self.assertEqual(self.render(temp=None, pulse=0).drawn('rgba')[0], bright)
-        self.assertEqual(self.render(temp=None, pulse=1).drawn('rgba')[0], dim)
-        self.assertEqual(len(self.render(temp=None).drawn('fill')), 1)
+    def test_without_a_temperature_the_alert_falls_back_to_the_disc_in_its_colour(self):
+        for color in ('red', 'orange', 'yellow'):
+            ctx = self.render(temp=None, color=color)
+            self.assertEqual(ctx.drawn('rgba')[0], rt.ALERT_BADGE_COLORS[color], color)
+            self.assertEqual(len(ctx.drawn('fill')), 1, color)
+
+    def test_unread_news_without_an_alert_is_a_green_disc_with_their_count(self):
+        ctx = self.render(alert=False, unread=3)
+        self.assertEqual(ctx.drawn('rgba')[0], (0.20, 0.65, 0.30, 1))
+        self.assertEqual(self.texts(ctx), ['3'])
+        self.assertEqual(len(ctx.drawn('fill')), 1)
+
+    def test_package_updates_without_an_alert_are_a_red_disc(self):
+        ctx = self.render(alert=False, updates=2)
+        self.assertEqual(ctx.drawn('rgba')[0], (0.82, 0.18, 0.18, 1))
+        self.assertEqual(self.texts(ctx), ['2'])
+
+    def test_nothing_unread_and_no_weather_yet_is_a_green_disc_with_a_zero(self):
+        ctx = self.render(alert=False, temp=None)
+        self.assertEqual(ctx.drawn('rgba')[0], (0.20, 0.65, 0.30, 1))
+        self.assertEqual(self.texts(ctx), ['0'])
 
 
 if __name__ == '__main__':

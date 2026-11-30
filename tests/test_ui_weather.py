@@ -39,52 +39,6 @@ class TestForecastSegments(unittest.TestCase):
         self.assertEqual(len(segs), 1)
 
 
-class TestPulseRedraws(unittest.TestCase):
-    class Stub:
-        _alert_pulse_tick = rt.FluxTray._alert_pulse_tick
-        _pulse_signature = rt.FluxTray._pulse_signature
-        _pulse_on_for = rt.FluxTray._pulse_on_for
-        has_active_alerts = rt.FluxTray.has_active_alerts
-
-        def __init__(self, colors):
-            self.active_alerts = [{'severity_color': c} for c in colors]
-            self._alert_pulse_counter = 0
-            self._last_pulse_signature = None
-            self.updates = 0
-            self.popup = None
-
-        def update_icon(self):
-            self.updates += 1
-
-    def test_yellow_redraws_only_when_its_phase_flips(self):
-        stub = self.Stub(['yellow'])
-        for _ in range(8):
-            stub._alert_pulse_tick()
-        self.assertEqual(stub.updates, 3)  # ticks 1, 4 and 8, not all eight
-
-    def test_red_flips_every_tick(self):
-        stub = self.Stub(['red'])
-        for _ in range(8):
-            stub._alert_pulse_tick()
-        self.assertEqual(stub.updates, 8)
-
-    def test_no_alerts_no_redraws(self):
-        stub = self.Stub([])
-        for _ in range(8):
-            stub._alert_pulse_tick()
-        self.assertEqual(stub.updates, 0)
-
-    def test_an_open_popups_weather_bar_is_not_rebuilt_by_the_pulse(self):
-        stub = self.Stub(['red'])
-        stub.popup = mock.Mock()
-        stub.popup.get_visible.return_value = True
-        stub.rebuild_weather_bar = mock.Mock()
-        for _ in range(8):
-            stub._alert_pulse_tick()
-        stub.rebuild_weather_bar.assert_not_called()  # its values keep the alert colour; only the tray icon pulses
-        self.assertEqual(stub.updates, 8)
-
-
 class TestMonoGlyph(unittest.TestCase):
     def test_markup(self):
         m = rt.mono_glyph_markup('\u2614')
@@ -255,15 +209,6 @@ class TestAlertsOnTheForecast(unittest.TestCase):
         now = self.alert('2026-11-03T08:00:00+00:00', '2026-11-04T08:00:00+00:00', 'orange', upcoming=False)
         segments = self.segments(self.stub(active=[now]))
         self.assertEqual(segments[0].alert_color, 'orange')
-
-    def test_the_colour_is_steady_not_pulsing(self):
-        stub = self.stub(upcoming=[self.tomorrow('red')])
-        stub._alert_pulse_counter = 0
-        first = self.segments(stub)
-        stub._alert_pulse_counter = 1
-        again = self.segments(stub)
-        self.assertEqual(again, first)
-        self.assertEqual([getattr(s, 'alert_color', None) for s in again], [getattr(s, 'alert_color', None) for s in first])
 
     def test_a_fetch_splits_alerts_into_in_force_and_upcoming_and_keeps_both_when_it_fails(self):
         stub = self.stub()
