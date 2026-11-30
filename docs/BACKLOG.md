@@ -12,6 +12,8 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 ## Found, not changed
 
 Behaviour:
+- [found] **Cancelling a download that is running stops every later download until the app restarts**: `_cleanup_partial_files` calls `episode_paths(..., files={})`, which raises `KeyError` inside the `except` branch, so the worker thread dies with `_media_worker_running` still True. Reached by Stop tracking, "Remove from list…" and the other callers of `_cancel_source_downloads`. Run, not guessed: `tools/bench_media.py cancel` prints `queue wedged: yes`; no test names the function. Stage 0 of [MEDIA-PLAN.md](MEDIA-PLAN.md).
+- [found] `sync_metadata_ids` re-keys a discovery entry and its dismissal but not the `watch` record, so a title chosen before its ids arrived could be in Track and in Seen at once (read, not run; chart titles come with IMDb ids, so rare). Stage 2 of the plan.
 - [found] Collapsing the Media accordion after the last news item was read leaves the empty popup open (it closes on the next right-click on an empty part, Escape or tray click, or the next rebuild that finds nothing unread).
 - [found] A film leaves Track as soon as a site is found for it, not when its first read or download works: until then it is in neither tab, and a source whose first read fails is shown nowhere.
 - [found] A series added by a click leaves Watch only through its right-click menu, "Remove from list, mark seen, delete files", which also trashes its files.
@@ -44,4 +46,4 @@ Cleanup:
 - [proposed] G1line through `https://r.jina.ai/` when the direct read fails (the way the imdb-charts plugin asks the proxy for IMDb): add it only if the owner's log shows g1line.ro turning the app's request away.
 - [proposed] `flux-tray --version` and `flux-tray --report`: print the commit, memory use, the number of live accordions, the counts in `media.json` and the last 50 log lines with URLs masked, so a bug report says what is running. Today the app prints no version.
 - [proposed] A nightly soak in CI: the app under xvfb with fake feeds and fast timers for about 30 minutes, failing if memory keeps climbing. The 100 MB to 1 GB leak showed only with a full list and hours of use.
-- [proposed] Split `ui/media.py`: plan in a chat of its own, then one extraction per commit with the golden and parity tests green after each.
+- [proposed] Split `ui/media.py`, and the rest of what reading and running the module found (popup rebuilds the hidden tabs, `config.conf` parsed 31 times per rebuild, dead code, charts read every hour): the plan is [MEDIA-PLAN.md](MEDIA-PLAN.md), awaiting the owner's word on its forks.
