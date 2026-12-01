@@ -1,0 +1,70 @@
+This signs in to TMDb (you approve in a browser), makes two lists called "flux probe ..." in your account, adds
+items to them, reads them back, reads your watchlist (never changes it), deletes the lists and revokes the token.
+Press Enter to start, Ctrl-C to stop.
+
+=== POST /4/auth/request_token -> HTTP 200
+Open this address, sign in, approve:
+  (approval address removed: its token carries the API key)
+Press Enter when you have approved it.
+
+=== POST /4/auth/access_token -> HTTP 200; got a user token: True; got an account id: True
+
+=== create a private list
+=== POST /4/list -> HTTP 201
+{
+ "success": true,
+ "status_code": 1,
+ "status_message": "Success.",
+ "id": 8722453
+}
+
+=== what the new list says about itself (user token)
+=== GET /4/list/8722453 -> HTTP 200
+it says public: True (asked for False)
+
+=== set it with an update
+=== PUT /4/list/8722453 -> HTTP 201
+
+=== what the list says now
+=== GET /4/list/8722453 -> HTTP 200
+it says public: False
+
+=== add an item to the private list
+=== POST /4/list/8722453/items -> HTTP 200
+{
+ "success": true,
+ "status_code": 1,
+ "status_message": "Success.",
+ "results": [
+  {
+   "media_id": 550,
+   "media_type": "movie",
+   "success": true
+  }
+ ]
+}
+
+=== read the PRIVATE list with the READ token
+=== GET /4/list/8722453?sort_by=original_order.asc -> HTTP 200
+items: ['movie:550']
+comments, whole: {"movie:550": null}
+
+=== read the private list with the USER token
+=== GET /4/list/8722453 -> HTTP 200
+
+=== delete the list 8722453
+=== DELETE /4/list/8722453 -> HTTP 200
+
+=== revoke the user token
+=== DELETE /4/auth/access_token -> HTTP 200
+
+=== summary
+HTTP 201  create a private list
+HTTP 200  what the new list says about itself (user token)
+HTTP 201  set it with an update
+HTTP 200  what the list says now
+HTTP 200  add an item to the private list
+HTTP 200  read the PRIVATE list with the READ token
+HTTP 200  read the private list with the USER token
+HTTP 200  delete the list 8722453
+HTTP 200  revoke the user token

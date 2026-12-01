@@ -5,7 +5,8 @@ the app's own token (the Read Access Token of `tmdb_key`), editing a comment, re
 be read with that token, and whether the watchlist can (it only reads it).
 
     python3 tools/tmdb_probe.py > tmdb-probe.txt    # it asks you to approve in a browser; then paste or attach the file
-    python3 tools/tmdb_probe.py --only private      # just the private-list part (a first run left it undecided)
+    python3 tools/tmdb_probe.py --only private      # just the private-list part
+    python3 tools/tmdb_probe.py --only direct       # no sign-in at all: can the Read Access Token write by itself?
 
 It makes two lists called "flux probe ..." and deletes them again, and the user token it gets is revoked at the end, in every
 case. Your watchlist is read, never changed. Neither token is printed. It only prints; no display is needed."""
@@ -16,6 +17,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
+import webbrowser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -72,18 +74,19 @@ class Probe:
             print(json.dumps(trim(payload), indent=1))
         return status, payload
 
-    def make_list(self, name, public):
-        status, payload = self.step(f'create a {"public" if public else "private"} list', 'POST', '/4/list', self.user,
+    def make_list(self, name, public, who=None, label=None):
+        who = who or self.user
+        status, payload = self.step(label or f'create a {"public" if public else "private"} list', 'POST', '/4/list', who,
                                     {'name': name, 'iso_639_1': 'en', 'iso_3166_1': 'US', 'public': public,
                                      'description': 'made by tools/tmdb_probe.py of flux-tray; it deletes itself'})
         list_id = payload.get('id')
         if list_id:
             self.made.append(list_id)
-            status, answer = self.step('what the new list says about itself (user token)', 'GET', f'/4/list/{list_id}', self.user, quiet=True)
+            status, answer = self.step('what the new list says about itself', 'GET', f'/4/list/{list_id}', who, quiet=True)
             print(f'it says public: {answer.get("public")} (asked for {public})')
             if status == 200 and bool(answer.get('public')) != public:
-                self.step('set it with an update', 'PUT', f'/4/list/{list_id}', self.user, {'name': name, 'public': public}, quiet=True)
-                _, answer = self.step('what the list says now', 'GET', f'/4/list/{list_id}', self.user, quiet=True)
+                self.step('set it with an update', 'PUT', f'/4/list/{list_id}', who, {'name': name, 'public': public}, quiet=True)
+                _, answer = self.step('what the list says now', 'GET', f'/4/list/{list_id}', who, quiet=True)
                 print(f'it says public: {answer.get("public")}')
         return list_id
 
@@ -93,6 +96,14 @@ class Probe:
             self.step('add an item to the private list', 'POST', f'/4/list/{private}/items', self.user, {'items': ITEMS[:1]})
             self.comments_of(private, 'read the PRIVATE list with the READ token')
             self.step('read the private list with the USER token', 'GET', f'/4/list/{private}', self.user, quiet=True)
+
+    def run_direct(self):
+        """Writes with the Read Access Token alone, no sign-in: a list is made, filled, commented, read back and deleted."""
+        list_id = self.make_list('flux probe (direct)', True, who=self.read, label='create a list with the READ token alone')
+        if list_id:
+            self.step('add two items with the READ token alone', 'POST', f'/4/list/{list_id}/items', self.read, {'items': ITEMS[:2]})
+            self.step('comment one with the READ token alone', 'PUT', f'/4/list/{list_id}/items', self.read, {'items': COMMENTS[:1]})
+            self.comments_of(list_id, 'read it back with the READ token')
 
     def run(self):
         self.step('your lists, with the user token', 'GET', f'/4/account/{self.account}/lists', self.user)
@@ -121,19 +132,30 @@ class Probe:
     def clean_up(self):
         for list_id in self.made:
             self.step(f'delete the list {list_id}', 'DELETE', f'/4/list/{list_id}', self.user, quiet=True)
-        self.step('revoke the user token', 'DELETE', '/4/auth/access_token', self.read, {'access_token': self.user}, quiet=True)
+        if self.user != self.read:
+            self.step('revoke the user token', 'DELETE', '/4/auth/access_token', self.read, {'access_token': self.user}, quiet=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--base', default=BASE, help='for the tests of this tool only')
-    parser.add_argument('--only', choices=['private'], help='only the private-list part (what is left to try after a first run)')
+    parser.add_argument('--only', choices=['private', 'direct'], help='only the private-list part (what is left to try after a first run)')
     parser.add_argument('--yes', action='store_true', help='do not wait for Enter (for the tests of this tool only)')
     args = parser.parse_args()
     read = tmdb_key()
     if not read:
         print('no tmdb_key in [media] of config.conf', file=sys.stderr)
         return 1
+    if args.only == 'direct':  # no sign-in: nothing to approve, nothing to revoke
+        probe = Probe(args.base, read, read, '')
+        try:
+            probe.run_direct()
+        finally:
+            probe.clean_up()
+        print('\n=== summary')
+        for label, status in probe.summary:
+            print(f'HTTP {status}  {label}')
+        return 0
     if not args.yes:
         print('This signs in to TMDb (you approve in a browser), makes two lists called "flux probe ..." in your account, adds\n'
               'items to them, reads them back, reads your watchlist (never changes it), deletes the lists and revokes the token.\n'
@@ -145,7 +167,16 @@ def main():
     if not request_token:
         print(json.dumps(trim(answer), indent=1))
         return 1
-    print(f'Open this address, sign in, approve:\n  {APPROVE}{request_token}', file=sys.stderr)
+    address = APPROVE + request_token
+    opened = False
+    if not args.yes:
+        try:
+            opened = webbrowser.open(address)
+        except webbrowser.Error:
+            pass
+    print(('Your browser was asked to open the approval page; sign in and approve.' if opened else
+           f'Open this address, sign in, approve:\n  {address}') +
+          '\nDo not paste this part anywhere: the address holds your API key.', file=sys.stderr)
     if not args.yes:
         print('Press Enter when you have approved it.', file=sys.stderr)
         input()
