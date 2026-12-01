@@ -16,8 +16,8 @@ implements it one stage at a time ([AGENTS.md](../AGENTS.md): over about 200 lin
 7. Music: stream public playlists, save a song locally when it is liked, and build from those a small local playlist for
    when there is no connection.
 8. Nothing appends to `config.conf` any more (the owner no longer uses the browser extension).
-9. The owner may fill the library from TMDb itself, with "add to list" and "add to watchlist"; a list's items have a
-   comment field.
+9. The owner may fill the library from TMDb itself, with "add to list" and "add to watchlist"; the comment of a list item
+   can carry keywords such as `track` or `seen`, which would help the app (2026-12-01).
 
 Taken as agreed because the owner did not object when it was proposed (section 11 lists them as forks): the plugin
 folder shrinks to site providers; `media.json` and its kin are set aside as `.v1`; the old stack keeps running until the
@@ -91,8 +91,14 @@ Worth using, in this order:
    `list:8721821 | Name | sort`. A list has its own order and no trend, so no ▲▼ for it.
 2. **Your own list as the queue, read only.** Titles added with TMDb's "add to list" on the website or the phone appear on
    Track; a public list needs no sign-in in the app.
-3. **An item's comment as a note** (optional, fork 9): the owner writes `from S02E05` on TMDb, the app reads it as the start
-   of that series (F53), or shows it on the Track row.
+3. **The queue list, with keywords in the comments** (fork 9). One public list, named in `queue=` of `[media]`, read every
+   time a catalog is read. The comment of an item is free text in which the app looks for words, in any case: `track`,
+   `seen`, `from S02E05`; every other word is the owner's note and is ignored. An item with no keyword counts as `track`
+   (being on the queue list says so). `seen` is a dismissal: the title leaves Discover, is in the Seen tab, and stays
+   dismissed when the app's data is wiped. A title that is not on the list is not touched. Without the sign-in the app only
+   reads, so what is clicked in the tray stays in the app, and where the two disagree the list wins for the titles it has;
+   with the sign-in (item 5) the tray writes the same comments back and the list is the one place. Worth doing before R5's
+   switch: put the titles tracked now on the list, and the Track list is not lost.
 4. **TMDb's watchlist** ("add to watchlist") belongs to the account and is not public: reading it needs the v4 user token
    (`GET /4/account/{id}/movie/watchlist` and `/tv/watchlist`; third-party clients' notes say the user token is required,
    not tried here). So it comes with the sign-in of item 5; until then a public list does the same.
@@ -205,8 +211,8 @@ rules in ARCHITECTURE.md. Owner sees nothing.
 **R2.** Podcasts: `podcasts.py`, `ui/podcasts.py`, `[podcasts]`, ETag reads, F52 rewritten; the old podcast code leaves
 `ui/media.py`. The smallest piece, to prove the shared parts and the way of working.
 **R3.** Music: `music.py`, `audio.py`, `ui/music.py`, saving songs, Saved, offline. New, so nothing to keep; golden files added.
-**R4.** `tmdb.py`, `omdb.py`, the Discover tab on the db (trending, list catalogs, ▲▼, hover, attribution), with the
-owner's samples as fixtures. Behind `engine=new`.
+**R4.** `tmdb.py`, `omdb.py`, the Discover tab on the db (trending, list catalogs, the queue list and its keywords, ▲▼,
+hover, attribution), with the owner's samples as fixtures. Behind `engine=new`.
 **R5.** Library: tracking, providers, episodes, downloads, watch and resume, movies and their grace, Start from, Seen;
 the Watch, Track and Seen tabs. Then the switch: `.v1`, the flag and the old modules go in separate commits.
 **R6.** README, FEATURES, ARCHITECTURE, STATUS, HISTORY; the XFCE-VALIDATION steps for each stage are written with it.
@@ -224,6 +230,6 @@ the Watch, Track and Seen tabs. Then the switch: `.v1`, the flag and the old mod
    for the sign-in, which is not planned until asked. **Default: read only.**
 8. One thing the owner has not said: a series that is not on any site's catalog but is a YouTube playlist or an RSS feed
    (a video source read oldest first) used to work from `[media]`; here it is a podcast, newest first. **Default: podcast.**
-9. An item's comment on a TMDb list read as a note, or as `from S02E05` for Start from (section 4, item 3). **Default: not
-   in the first version.**
+9. The queue list with keywords in its comments (section 4, item 3), read only for now. **Default: yes, in R4; without
+   `queue=` there is no such list and nothing changes.**
 10. Titles in trending that are not out yet are shown with their date and not looked for before it. **Default: shown.**
