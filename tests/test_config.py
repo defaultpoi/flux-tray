@@ -1,6 +1,7 @@
 import os
 import shutil
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -879,3 +880,107 @@ class TestRemoveMediaSources(TmpConfigCase):
             before = len(rt.load_media_sources())
             rt.remove_media_sources([url])
             self.assertEqual(len(rt.load_media_sources()), before - 1, url)
+
+
+class TestTheConfigIsParsedOncePerChange(TmpConfigCase):
+    """`_read_config_sections` keeps a snapshot: config.conf is parsed once per change of the file, not once per reader
+    (a rebuild of the popup asked for it 31 times)."""
+    TEXT = '[feeds]\nhttps://a.example/x\n[media]\npath=~/videos\n'
+
+    def old_file(self, text):
+        """The file, with a modification time an hour ago, so the snapshot of it can be trusted."""
+        self.conf(text)
+        st = os.stat(rt.CONFIG_FILE)
+        os.utime(rt.CONFIG_FILE, ns=(st.st_atime_ns, st.st_mtime_ns - 3600 * 10**9))
+
+    def counting(self):
+        return mock.patch.object(rt, '_parse_config_text', wraps=rt._parse_config_text)
+
+    def test_a_file_that_has_not_changed_is_read_and_parsed_once(self):
+        self.old_file(self.TEXT)
+        with self.counting() as parse, mock.patch('builtins.open', wraps=open) as opened:
+            for _ in range(5):
+                self.assertEqual(rt._read_config_sections()['feeds'], ['https://a.example/x'])
+        self.assertEqual(parse.call_count, 1)
+        self.assertEqual([c.args[0] for c in opened.call_args_list], [rt.CONFIG_FILE])
+
+    def test_an_edit_shows_at_the_next_read(self):
+        self.old_file(self.TEXT)
+        self.assertEqual(rt._read_config_sections()['feeds'], ['https://a.example/x'])
+        rt._edit_config_section('feeds', lambda lines: lines + ['https://b.example/y\n'])
+        self.assertEqual(rt._read_config_sections()['feeds'], ['https://a.example/x', 'https://b.example/y'])
+
+    def test_a_file_replaced_by_one_of_the_same_size_and_time_is_read_again(self):
+        self.old_file(self.TEXT)
+        rt._read_config_sections()
+        st = os.stat(rt.CONFIG_FILE)
+        other = rt.CONFIG_FILE + '.other'
+        with open(other, 'w') as f:
+            f.write(self.TEXT.replace('a.example', 'b.example'))  # the same length
+        os.utime(other, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.replace(other, rt.CONFIG_FILE)
+        self.assertEqual(rt._read_config_sections()['feeds'], ['https://b.example/x'])
+
+    def test_a_file_changed_a_moment_ago_is_checked_against_its_text_every_time(self):
+        """Two edits can carry the same timestamp, so the signature of a young file is not enough."""
+        self.conf('[feeds]\nhttps://a.example/x\n')
+        fixed = mock.Mock(st_ino=7, st_size=26, st_mtime_ns=time.time_ns(), st_ctime_ns=time.time_ns())
+        with mock.patch.object(rt.os, 'stat', return_value=fixed):
+            self.assertEqual(rt._read_config_sections()['feeds'], ['https://a.example/x'])
+            self.conf('[feeds]\nhttps://b.example/x\n')  # as long, and the stat says nothing changed
+            self.assertEqual(rt._read_config_sections()['feeds'], ['https://b.example/x'])
+
+    def test_a_file_changed_a_moment_ago_is_not_parsed_again_while_its_text_is_the_same(self):
+        self.conf(self.TEXT)
+        with self.counting() as parse:
+            for _ in range(4):
+                rt._read_config_sections()
+        self.assertEqual(parse.call_count, 1)
+
+    def test_an_old_file_is_not_read_again_while_its_signature_is_the_same(self):
+        self.old_file('[feeds]\nhttps://a.example/x\n')
+        fixed = mock.Mock(st_ino=7, st_size=26, st_mtime_ns=time.time_ns() - 3600 * 10**9, st_ctime_ns=time.time_ns() - 3600 * 10**9)
+        with mock.patch.object(rt.os, 'stat', return_value=fixed), mock.patch('builtins.open', wraps=open) as opened:
+            rt._read_config_sections()
+            self.conf('[feeds]\nhttps://b.example/x\n')
+            opened.reset_mock()
+            self.assertEqual(rt._read_config_sections()['feeds'], ['https://a.example/x'])
+        self.assertEqual(opened.call_count, 0)
+
+    def test_another_file_is_never_answered_with_the_snapshot_of_this_one(self):
+        self.old_file(self.TEXT)
+        other = os.path.join(self.dir, 'other.conf')
+        with open(other, 'w') as f:
+            f.write(self.TEXT.replace('a.example', 'z.example'))
+        fixed = mock.Mock(st_ino=7, st_size=len(self.TEXT), st_mtime_ns=time.time_ns() - 3600 * 10**9,
+                          st_ctime_ns=time.time_ns() - 3600 * 10**9)
+        with mock.patch.object(rt.os, 'stat', return_value=fixed):
+            self.assertEqual(rt._read_config_sections()['feeds'], ['https://a.example/x'])
+            with mock.patch.object(rt, 'CONFIG_FILE', other):
+                self.assertEqual(rt._read_config_sections()['feeds'], ['https://z.example/x'])
+
+    def test_what_a_caller_does_to_the_lists_is_not_kept(self):
+        self.old_file(self.TEXT)
+        rt._read_config_sections()['feeds'].append('https://mine.example/')  # the read that parsed the file
+        rt._read_config_sections()['feeds'].append('https://mine.example/')  # a read from the snapshot
+        self.assertEqual(rt._read_config_sections()['feeds'], ['https://a.example/x'])
+
+    def test_a_file_that_goes_away_reads_as_no_sections(self):
+        self.old_file(self.TEXT)
+        rt._read_config_sections()
+        os.remove(rt.CONFIG_FILE)
+        sections = rt._read_config_sections()
+        self.assertEqual(sections['feeds'], [])
+        self.assertEqual(sections['media'], [])
+
+    def test_only_a_newline_ends_a_line(self):
+        """U+2028 and U+0085 are part of a name, as they were when the file was read line by line."""
+        self.old_file('[feeds]\nhttps://a.example/x | Two\u2028Lines\n')
+        self.assertEqual(rt._read_config_sections()['feeds'], ['https://a.example/x | Two\u2028Lines'])
+
+    def test_every_section_is_there_and_an_unknown_one_is_not(self):
+        self.old_file('[feeds]\nhttps://a.example/x\n[nonsense]\nx\n')
+        sections = rt._read_config_sections()
+        self.assertEqual(sorted(sections), sorted(['feeds', 'mute', 'twitch', 'weather', 'timer', 'youtube', 'updates',
+                                                   'launcher', 'actions', 'schedule', 'network', 'highlight', 'media']))
+        self.assertNotIn('nonsense', sections)

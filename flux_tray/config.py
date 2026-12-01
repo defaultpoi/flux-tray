@@ -4,6 +4,7 @@ import os
 import re
 import shlex
 import threading
+import time
 
 from .constants import CONFIG_DIR, CONFIG_FILE, DEFAULT_HIGHLIGHT_WORDS
 from .fileutil import write_atomic
@@ -170,25 +171,57 @@ def ensure_config():
         )
 
 
-def _read_config_sections():
-    """Parses config.conf into {section: [lines]} for the known sections,
+_CONFIG_SECTIONS = ('feeds', 'mute', 'twitch', 'weather', 'timer', 'youtube', 'updates', 'launcher', 'actions',
+                    'schedule', 'network', 'highlight', 'media')
+_CONFIG_RACY_NS = 2 * 10**9  # a file changed less than this long ago may be changed again within the same timestamp
+_config_snapshot_lock = threading.Lock()
+_config_snapshot = {'path': None, 'sig': None, 'text': None, 'sections': None, 'trusted': False}
+
+
+def _parse_config_text(text):
+    """Parses the text of config.conf into {section: [lines]} for the known sections,
     each a list of raw non-comment, non-empty lines under that [section]."""
-    sections = {'feeds': [], 'mute': [], 'twitch': [], 'weather': [], 'timer': [], 'youtube': [],
-                'updates': [], 'launcher': [], 'actions': [], 'schedule': [], 'network': [], 'highlight': [],
-                'media': []}
+    sections = {name: [] for name in _CONFIG_SECTIONS}
     current = None
-    if os.path.exists(CONFIG_FILE):
-        with open(CONFIG_FILE, encoding='utf-8', errors='replace') as f:
-            for line in f:
-                line = line.strip()
-                if not line or line.startswith('#'):
-                    continue
-                if line.startswith('[') and line.endswith(']'):
-                    current = line[1:-1].strip().lower()
-                    continue
-                if current in sections:
-                    sections[current].append(line)
+    for line in text.split('\n'):  # not splitlines(): U+2028 and the like were never line ends here
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        if line.startswith('[') and line.endswith(']'):
+            current = line[1:-1].strip().lower()
+            continue
+        if current in sections:
+            sections[current].append(line)
     return sections
+
+
+def _read_config_sections():
+    """{section: [lines]} of config.conf for the known sections (see `_parse_config_text`), empty when
+    there is no file. The file is parsed once per change of it: a snapshot is kept, and reused while the
+    file's inode, size and times are the same. A file changed within the last two seconds is read again
+    each time, because another edit could carry the same timestamp, but it is parsed again only if its text
+    differs from the snapshot's. The lists returned are the caller's own."""
+    path = CONFIG_FILE
+    try:
+        st = os.stat(path)
+    except OSError:
+        return _parse_config_text('')
+    sig = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    with _config_snapshot_lock:
+        snap = _config_snapshot
+        if snap['trusted'] and snap['path'] == path and snap['sig'] == sig:
+            return {name: list(lines) for name, lines in snap['sections'].items()}
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            text = f.read()
+    except FileNotFoundError:  # gone since the stat
+        return _parse_config_text('')
+    with _config_snapshot_lock:
+        snap = _config_snapshot
+        sections = snap['sections'] if snap['path'] == path and snap['text'] == text else _parse_config_text(text)
+        snap.update(path=path, sig=sig, text=text, sections=sections,
+                    trusted=st.st_mtime_ns < time.time_ns() - _CONFIG_RACY_NS)
+        return {name: list(lines) for name, lines in sections.items()}
 
 
 def load_feeds():

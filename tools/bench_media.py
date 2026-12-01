@@ -75,12 +75,16 @@ def child(mode):
     import flux_tray.config as config
     from flux_tray.gi_env import GLib, Gtk
     parses = collections.Counter()
-    real_parse = config._read_config_sections
+    real_read, real_parse = config._read_config_sections, config._parse_config_text
 
-    def counted():
+    def counted_read():
+        parses['reads'] += 1
+        return real_read()
+
+    def counted_parse(text):
         parses['n'] += 1
-        return real_parse()
-    config._read_config_sections = counted
+        return real_parse(text)
+    config._read_config_sections, config._parse_config_text = counted_read, counted_parse  # (a reader that imported the name keeps the real one: `reads` undercounts, `n` does not)
     GLib.timeout_add_seconds = GLib.timeout_add = lambda *a, **k: 0  # no check of anything starts by itself
     from flux_tray.app import FluxTray
 
@@ -108,7 +112,8 @@ def child(mode):
         for _ in range(n):
             fn()
             pump()
-        print(f'{label:58s} {(time.perf_counter() - start) / n * 1000:8.1f} ms   config.conf parses per run: {parses["n"] / n:4.1f}')
+        print(f'{label:58s} {(time.perf_counter() - start) / n * 1000:8.1f} ms   config.conf reads per run: '
+              f'{parses["reads"] / n:4.1f}, parses: {parses["n"] / n:4.1f}')
 
     if mode in ('popup', 'big'):
         app.show_popup()
