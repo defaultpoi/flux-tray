@@ -1,0 +1,309 @@
+=== POST /4/auth/request_token -> HTTP 200
+=== POST /4/auth/access_token -> HTTP 200; got a user token: True; got an account id: True
+
+=== your lists, with the user token
+=== GET /4/account/{account}/lists -> HTTP 200
+{
+ "page": 1,
+ "results": [
+  {
+   "account_object_id": "6ad61f1ddf0dc5b3543dc92b",
+   "adult": 0,
+   "average_rating": 8.3,
+   "backdrop_path": null,
+   "created_at": "2026-11-30 15:56:02 UTC",
+   "description": "",
+   "featured": 0,
+   "id": 8721821,
+   "iso_3166_1": "US",
+   "iso_639_1": "en",
+   "name": "test",
+   "number_of_items": 1,
+   "poster_path": null,
+   "public": 1,
+   "revenue": 0,
+   "runtime": "0",
+   "sort_by": 4,
+   "updated_at": "2026-11-30 16:01:13 UTC"
+  }
+ ],
+ "total_pages": 1,
+ "total_results": 1
+}
+
+=== create a public list
+=== POST /4/list -> HTTP 201
+{
+ "success": true,
+ "status_code": 1,
+ "status_message": "Success.",
+ "id": 8722387
+}
+
+=== add four items, three with a comment
+=== POST /4/list/8722387/items -> HTTP 200
+{
+ "success": true,
+ "status_code": 1,
+ "status_message": "Success.",
+ "results": [
+  {
+   "media_id": 550,
+   "media_type": "movie",
+   "success": true
+  },
+  {
+   "media_id": 1399,
+   "media_type": "tv",
+   "success": true
+  },
+  "... 2 more"
+ ]
+}
+
+=== read the public list with the READ token (what the app does)
+=== GET /4/list/8722387?sort_by=original_order.asc -> HTTP 200
+items: ['movie:550', 'tv:1399', 'tv:42009', 'movie:603']
+comments, whole: {"movie:550": null, "tv:1399": null, "tv:42009": null, "movie:603": null}
+
+=== edit a comment: movie 550 from track to seen
+=== PUT /4/list/8722387/items -> HTTP 200
+{
+ "success": true,
+ "status_code": 1,
+ "status_message": "Success.",
+ "results": [
+  {
+   "media_id": 550,
+   "media_type": "movie",
+   "success": true
+  }
+ ]
+}
+
+=== read it again with the READ token
+=== GET /4/list/8722387?sort_by=original_order.asc -> HTTP 200
+items: ['movie:550', 'tv:1399', 'tv:42009', 'movie:603']
+comments, whole: {"movie:550": "seen", "tv:1399": null, "tv:42009": null, "movie:603": null}
+
+=== is movie 550 on the list?
+=== GET /4/list/8722387/item_status?media_id=550&media_type=movie -> HTTP 200
+{
+ "success": true,
+ "status_code": 1,
+ "status_message": "Success.",
+ "id": 8722387,
+ "media_id": 550,
+ "media_type": "movie"
+}
+
+=== remove movie 603
+=== DELETE /4/list/8722387/items -> HTTP 200
+{
+ "success": true,
+ "status_code": 1,
+ "status_message": "Success.",
+ "results": [
+  {
+   "media_id": 603,
+   "media_type": "movie",
+   "success": true
+  }
+ ]
+}
+
+=== read it once more: 603 should be gone
+=== GET /4/list/8722387?sort_by=original_order.asc -> HTTP 200
+items: ['movie:550', 'tv:1399', 'tv:42009']
+comments, whole: {"movie:550": "seen", "tv:1399": null, "tv:42009": null}
+
+=== create a private list
+=== POST /4/list -> HTTP 201
+{
+ "success": true,
+ "status_code": 1,
+ "status_message": "Success.",
+ "id": 8722388
+}
+
+=== add an item to the private list
+=== POST /4/list/8722388/items -> HTTP 200
+{
+ "success": true,
+ "status_code": 1,
+ "status_message": "Success.",
+ "results": [
+  {
+   "media_id": 550,
+   "media_type": "movie",
+   "success": true
+  }
+ ]
+}
+
+=== read the PRIVATE list with the READ token
+=== GET /4/list/8722388?sort_by=original_order.asc -> HTTP 200
+items: ['movie:550']
+comments, whole: {"movie:550": null}
+
+=== read the private list with the USER token
+=== GET /4/list/8722388 -> HTTP 200
+{
+ "average_rating": 0.0,
+ "backdrop_path": null,
+ "results": [
+  {
+   "adult": false,
+   "backdrop_path": "/c6OLXfKAk5BKeR6broC8pYiCquX.jpg",
+   "genre_ids": [
+    18,
+    53
+   ],
+   "id": 550,
+   "title": "Fight Club",
+   "original_language": "en",
+   "original_title": "Fight Club",
+   "overview": "A ticking-time-bomb insomniac and a slippery soap salesman c...",
+   "popularity": 37.4863,
+   "poster_path": "/jSziioSwPVrOy9Yow3XhWIBDjq1.jpg",
+   "release_date": "1999-10-15",
+   "softcore": false,
+   "video": false,
+   "vote_average": 8.437,
+   "vote_count": 33486,
+   "media_type": "movie"
+  }
+ ],
+ "comments": {
+  "movie:550": null
+ },
+ "created_by": {
+  "avatar_path": null,
+  "gravatar_hash": "(removed)",
+  "id": "6ad61f1ddf0dc5b3543dc92b",
+  "name": "",
+  "username": "defaultpoi"
+ },
+ "description": "made by tools/tmdb_probe.py of flux-tray; it deletes itself",
+ "id": 8722388,
+ "iso_3166_1": "US",
+ "iso_639_1": "en",
+ "item_count": 1,
+ "name": "flux probe (private)",
+ "object_ids": {},
+ "page": 1,
+ "poster_path": null,
+ "public": true,
+ "revenue": 0,
+ "runtime": 0,
+ "sort_by": "original_order.asc",
+ "total_pages": 1,
+ "total_results": 1
+}
+
+=== your tv watchlist with the USER token (read only)
+=== GET /4/account/{account}/tv/watchlist -> HTTP 200
+{
+ "page": 1,
+ "results": [
+  {
+   "adult": false,
+   "backdrop_path": "/dg3OindVAGZBjlT3xYKqIAdukPL.jpg",
+   "id": 42009,
+   "name": "Black Mirror",
+   "original_name": "Black Mirror",
+   "overview": "Twisted tales run wild in this mind-bending anthology series...",
+   "poster_path": "/seN6rRfN0I6n8iDXjlSMk1QjNcq.jpg",
+   "media_type": "tv",
+   "original_language": "en",
+   "genre_ids": [
+    10765,
+    18,
+    "... 1 more"
+   ],
+   "popularity": 673.7376,
+   "first_air_date": "2011-12-04",
+   "softcore": false,
+   "vote_average": 8.294,
+   "vote_count": 6759,
+   "origin_country": [
+    "GB"
+   ]
+  }
+ ],
+ "total_pages": 1,
+ "total_results": 1
+}
+
+=== your movie watchlist with the USER token (read only)
+=== GET /4/account/{account}/movie/watchlist -> HTTP 200
+{
+ "page": 1,
+ "results": [],
+ "total_pages": 0,
+ "total_results": 0
+}
+
+=== your tv watchlist with the READ token
+=== GET /4/account/{account}/tv/watchlist -> HTTP 200
+{
+ "page": 1,
+ "results": [
+  {
+   "adult": false,
+   "backdrop_path": "/dg3OindVAGZBjlT3xYKqIAdukPL.jpg",
+   "id": 42009,
+   "name": "Black Mirror",
+   "original_name": "Black Mirror",
+   "overview": "Twisted tales run wild in this mind-bending anthology series...",
+   "poster_path": "/seN6rRfN0I6n8iDXjlSMk1QjNcq.jpg",
+   "media_type": "tv",
+   "original_language": "en",
+   "genre_ids": [
+    10765,
+    18,
+    "... 1 more"
+   ],
+   "popularity": 673.7376,
+   "first_air_date": "2011-12-04",
+   "softcore": false,
+   "vote_average": 8.294,
+   "vote_count": 6759,
+   "origin_country": [
+    "GB"
+   ]
+  }
+ ],
+ "total_pages": 1,
+ "total_results": 1
+}
+
+=== delete the list 8722387
+=== DELETE /4/list/8722387 -> HTTP 200
+
+=== delete the list 8722388
+=== DELETE /4/list/8722388 -> HTTP 200
+
+=== revoke the user token
+=== DELETE /4/auth/access_token -> HTTP 200
+
+=== summary
+HTTP 200  your lists, with the user token
+HTTP 201  create a public list
+HTTP 200  add four items, three with a comment
+HTTP 200  read the public list with the READ token (what the app does)
+HTTP 200  edit a comment: movie 550 from track to seen
+HTTP 200  read it again with the READ token
+HTTP 200  is movie 550 on the list?
+HTTP 200  remove movie 603
+HTTP 200  read it once more: 603 should be gone
+HTTP 201  create a private list
+HTTP 200  add an item to the private list
+HTTP 200  read the PRIVATE list with the READ token
+HTTP 200  read the private list with the USER token
+HTTP 200  your tv watchlist with the USER token (read only)
+HTTP 200  your movie watchlist with the USER token (read only)
+HTTP 200  your tv watchlist with the READ token
+HTTP 200  delete the list 8722387
+HTTP 200  delete the list 8722388
+HTTP 200  revoke the user token

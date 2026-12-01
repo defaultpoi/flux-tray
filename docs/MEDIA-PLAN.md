@@ -77,35 +77,53 @@ endpoint is not needed for that: its answer carries `crew` and `guest_stars` for
 **Files.** Same folders and names as today (`<Title>/<Title> - S01E05 - <name>.<ext>`, under `path=`). The rewrite finds
 what is already on disk by that name, so the downloaded episodes of a title that is tracked again are not fetched again.
 
-## 4. Lists
+## 4. Lists, the watchlist and the sign-in
 
-**Seen** (the owner's public list 8721821, read with the Read Access Token, so the token works on v4 for a public list):
-`GET /4/list/{id}?sort_by=vote_average.desc` answers with the list (`name`, `public`, `item_count`, `page`, `total_pages`,
-`sort_by`, `average_rating`) and `results`: items with `media_type`, `id`, `name` or `title`, `first_air_date` or
-`release_date`, `poster_path`, `genre_ids`, `overview`, `vote_average`; and a `comments` object keyed `tv:42009`, the same
-form as this plan's title key, whose value is the item's comment or null.
+**Seen**, in the owner's samples ([tmdb-2026-12-01.txt](samples/tmdb-2026-12-01.txt), [tmdb-probe-2026-12-01.txt](samples/tmdb-probe-2026-12-01.txt),
+run with the owner's own token and account on 2026-12-01):
 
-Worth using, in this order:
+- `GET /4/list/{id}?sort_by=…&page=n` with the **Read Access Token** answers with the list (`name`, `public`, `item_count`,
+  `page`, `total_pages`, `sort_by`, `created_by` with the account's object id) and `results`: items with `media_type`, `id`,
+  `name` or `title`, `first_air_date` or `release_date`, `poster_path`, `genre_ids`, `overview`, `vote_average`; and a
+  `comments` object keyed `movie:550` or `tv:42009`, the plan's own key form, whose value is the comment or null.
+- **A comment is set with `PUT /4/list/{id}/items`, not with the add.** `POST .../items` with a `comment` per item added the
+  items and left every comment null; the `PUT` with `{items:[{media_type, media_id, comment}]}` (several items in one call)
+  set them, and the Read Access Token then read them back. So a tray that writes does two calls: add, then put.
+- **The watchlist is readable with the Read Access Token alone**: `GET /4/account/{id}/tv/watchlist` and `/movie/watchlist`
+  answered 200 with the same results as with the user token. The account's object id is in every list it made
+  (`created_by.id`, and `account_object_id` in the account's list of lists), so the app can take it from the queue list and
+  needs no new setting. Seen for the owner's own account only; that it works the same for any account is inferred, and it
+  means the owner's watchlist is not private to someone who knows the id.
+- **The sign-in works**: `POST /4/auth/request_token`, approval at themoviedb.org, `POST /4/auth/access_token` gave a user token
+  and an account id (HTTP 200 each); creating a list (201), adding, editing, `item_status`, removing items, deleting a list
+  and revoking the token (`DELETE /4/auth/access_token`) all answered 200.
+- **Not decided**: whether a private list can be read with the Read Access Token. The probe asked for a private list with
+  `public: false` and TMDb made it public (`"public": true` when read back), so the read said nothing. The probe now sets it
+  with an update when that happens; `python3 tools/tmdb_probe.py --only private` settles it.
 
-1. **A public list as a catalog**, now. The items fill Discover without more calls. A catalog line:
-   `list:8721821 | Name | sort`. A list has its own order and no trend, so no ▲▼ for it.
-2. **Your own list as the queue, read only.** Titles added with TMDb's "add to list" on the website or the phone appear on
-   Track; a public list needs no sign-in in the app.
-3. **The queue list, with keywords in the comments** (fork 9). One public list, named in `queue=` of `[media]`, read every
-   time a catalog is read. The comment of an item is free text in which the app looks for words, in any case: `track`,
-   `seen`, `from S02E05`; every other word is the owner's note and is ignored. An item with no keyword counts as `track`
-   (being on the queue list says so). `seen` is a dismissal: the title leaves Discover, is in the Seen tab, and stays
-   dismissed when the app's data is wiped. A title that is not on the list is not touched. Without the sign-in the app only
-   reads, so what is clicked in the tray stays in the app, and where the two disagree the list wins for the titles it has;
-   with the sign-in (item 5) the tray writes the same comments back and the list is the one place. Worth doing before R5's
-   switch: put the titles tracked now on the list, and the Track list is not lost.
-4. **TMDb's watchlist** ("add to watchlist") belongs to the account and is not public: reading it needs the v4 user token
-   (`GET /4/account/{id}/movie/watchlist` and `/tv/watchlist`; third-party clients' notes say the user token is required,
-   not tried here). So it comes with the sign-in of item 5; until then a public list does the same.
-5. **Writing back (later, optional).** Adding a title to a list from the tray, and removing it, needs the v4 user token:
-   `POST /4/auth/request_token`, the owner approves in the browser, `POST /4/auth/access_token`. It would keep the queue on
-   TMDb, so wiping the app's data would cost nothing. The token can write to the account, so it is its own decision.
+What the app does with it, in this order:
+
+1. **A public list as a catalog.** The items fill Discover without more calls. A catalog line: `list:8721821 | Name | sort`.
+   A list has its own order and no trend, so no ▲▼ for it.
+2. **The watchlist is Track** (fork 11). Read at every catalog read, for the account of the queue list (or `account=` of
+   `[media]` if there is no queue list): a title on the watchlist is tracked, a film as today, a show until it is taken off.
+   "Add to watchlist" on TMDb's website or phone is then how a title is chosen, with no sign-in in the app.
+3. **The queue list, with keywords in the comments** (fork 9). One public list, named in `queue=` of `[media]`, read with the
+   catalogs. The comment is free text in which the app looks for words, in any case: `track`, `seen`, `from S02E05`; every
+   other word is the owner's note. An item with no keyword counts as `track`. `seen` is a dismissal: the title leaves
+   Discover, is in the Seen tab, and stays dismissed when the app's data is wiped. The owner edits comments on TMDb's website
+   (confirmed by the owner).
+4. **How the two sides meet** (without a sign-in the app only reads): the app keeps the set it saw at the last read, and only
+   a *change* since then is an event: a title that appears on the watchlist or the queue list is "track", one that goes is
+   "stop tracking", a `seen` that appears is "dismiss". The tray's own clicks are events too, and the last event wins. So
+   Stop tracking in the tray holds while the title stays on the watchlist, and the first read after a wipe takes everything
+   that is there as new. `seen` beats `track` when both arrive at once.
+5. **Writing back (later, optional).** The tray adding a title to the watchlist or the queue list, removing it, setting a
+   comment (add, then `PUT`), with the sign-in above; the user token is kept in a file of its own that only the owner can
+   read, and `Sign out` revokes it. The token can write to the account, so it is its own decision.
 6. `discover` queries (a genre, a language, a vote floor) would be a catalog kind too, if the owner wants tastes saved as queries.
+
+Worth doing before R5's switch: put the titles tracked now on the watchlist, and the Track list is not lost.
 
 ## 5. Podcasts
 
@@ -168,15 +186,15 @@ on developer.themoviedb.org; **memory** is what I know, the least reliable.
 | `/3/find/{imdb_id}?external_source=imdb_id` | a site's title to a key | **seen**: `movie_results`, `tv_results` (and person, episode, season results), each item with `media_type` |
 | `/3/tv/{id}/season/{n}` | episode names and air dates | **seen**: `episodes[]` with `episode_number`, `name`, `air_date`, `runtime`, plus `crew` and `guest_stars` for each (large) |
 | `/4/list/{id}?sort_by=&page=` | list catalogs | **seen**, section 4 |
-| `/4/auth/request_token`, `/4/auth/access_token`, `DELETE /4/auth/access_token` | the sign-in (optional) | **docs** (official): a request token (valid 15 minutes) is approved by the owner at `https://www.themoviedb.org/auth/access?request_token=…`, then exchanged for an access token and an account id; the read token is the bearer for both calls. Unseen |
-| `POST`, `PUT`, `DELETE /4/list/{id}/items`, `POST /4/list`, `GET /4/list/{id}/item_status` | the queue list written from the tray (optional) | **docs** (official: v4 lists take a `comment` per item and may mix movies and shows; update items is a `PUT`) and a userscript that posts `{items:[{media_type, media_id, comment}]}`. Unseen |
-| `GET /4/account/{id}/{movie,tv}/watchlist` | the watchlist (optional) | docs and third-party clients' notes (user token). Unseen |
+| `/4/auth/request_token`, `/4/auth/access_token`, `DELETE /4/auth/access_token` | the sign-in (optional) | **seen** (the probe): 200 for each; the read token is the bearer; a request token lasts 15 minutes and is approved at `https://www.themoviedb.org/auth/access?request_token=…` |
+| `POST /4/list`, `POST`, `PUT`, `DELETE /4/list/{id}/items`, `GET /4/list/{id}/item_status`, `DELETE /4/list/{id}` | the queue list written from the tray (optional) | **seen**: 201, 200 for the rest. The add ignores `comment`; the `PUT` sets it. A new list is public whatever `public` the create asks for (`PUT /4/list/{id}` with `public` to change it: tried by the revised probe, unseen) |
+| `GET /4/account/{id}/{movie,tv}/watchlist` | Track from the watchlist | **seen** with the Read Access Token alone (and with the user token): `results` as in a list, with `media_type` |
+| `GET /4/account/{id}/lists` | finding the owner's lists | **seen** with the user token (`id`, `name`, `number_of_items`, `public` as 1, `account_object_id`); with the read token: asked by the revised probe, unseen |
 
-**`tools/tmdb_probe.py`** (added 2026-12-01) tries all of the three optional rows on the owner's account: the sign-in, a public
-and a private list made and deleted, items added with comments, a comment edited, an item removed, both lists read with the
-Read Access Token (does a private list need the user token?), the watchlist read with the user token and with the Read Access
-Token, and the user token revoked at the end. Its logic was checked against a fake TMDb server (flow, clean-up when a step
-fails, no token in the output), not against TMDb: the owner's run is what decides section 4, items 3 to 5.
+**`tools/tmdb_probe.py`** (2026-12-01) is what produced those rows. Its first run is in
+[docs/samples/tmdb-probe-2026-12-01.txt](samples/tmdb-probe-2026-12-01.txt); the revision (comments through the `PUT`, a private
+list that is really private, the account's lists with the read token) was checked against a fake TMDb server that behaves as the
+real one did (create ignores `public`, add ignores `comment`), not against TMDb.
 
 Terms (docs): free for non-commercial use with attribution ("This product uses the TMDB API but is not endorsed or
 certified by TMDB", with their logo, where their data is shown: the hover's footer), about 40 requests a second, no
@@ -219,8 +237,8 @@ rules in ARCHITECTURE.md. Owner sees nothing.
 **R2.** Podcasts: `podcasts.py`, `ui/podcasts.py`, `[podcasts]`, ETag reads, F52 rewritten; the old podcast code leaves
 `ui/media.py`. The smallest piece, to prove the shared parts and the way of working.
 **R3.** Music: `music.py`, `audio.py`, `ui/music.py`, saving songs, Saved, offline. New, so nothing to keep; golden files added.
-**R4.** `tmdb.py`, `omdb.py`, the Discover tab on the db (trending, list catalogs, the queue list and its keywords, ▲▼,
-hover, attribution), with the owner's samples as fixtures. Behind `engine=new`.
+**R4.** `tmdb.py`, `omdb.py`, the Discover tab on the db (trending, list catalogs, the queue list and its keywords, the
+watchlist as Track and the way the two sides meet (section 4), ▲▼, hover, attribution), with the owner's samples as fixtures. Behind `engine=new`.
 **R5.** Library: tracking, providers, episodes, downloads, watch and resume, movies and their grace, Start from, Seen;
 the Watch, Track and Seen tabs. Then the switch: `.v1`, the flag and the old modules go in separate commits.
 **R6.** README, FEATURES, ARCHITECTURE, STATUS, HISTORY; the XFCE-VALIDATION steps for each stage are written with it.
@@ -234,10 +252,13 @@ the Watch, Track and Seen tabs. Then the switch: `.v1`, the flag and the old mod
 4. Providers move to `addons/providers/` with the smaller contract. **Default: yes.**
 5. `engine=new` while it is built, then removed. **Default: yes.**
 6. A title TMDb does not know is not added. **Default: not added.**
-7. Lists: public lists as catalogs and your own public list as the queue, read only; the watchlist and writing back wait
-   for the sign-in, which is not planned until asked. **Default: read only.**
+7. Lists: public lists as catalogs, the queue list and the watchlist read with the Read Access Token; writing back waits for
+   the sign-in, which works but is not planned until asked. **Default: read only.**
 8. One thing the owner has not said: a series that is not on any site's catalog but is a YouTube playlist or an RSS feed
    (a video source read oldest first) used to work from `[media]`; here it is a podcast, newest first. **Default: podcast.**
 9. The queue list with keywords in its comments (section 4, item 3), read only for now. **Default: yes, in R4; without
-   `queue=` there is no such list and nothing changes.**
+   `queue=` there is no such list.**
 10. Titles in trending that are not out yet are shown with their date and not looked for before it. **Default: shown.**
+11. The watchlist is Track (section 4, item 2), and the two sides meet by changes since the last read (item 4). **Default:
+    yes, in R4; with no queue list and no `account=` there is no watchlist to read.**
+12. Whether the queue list must be public: unknown until `tools/tmdb_probe.py --only private` has run. **Default: public.**

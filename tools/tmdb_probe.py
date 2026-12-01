@@ -5,6 +5,7 @@ the app's own token (the Read Access Token of `tmdb_key`), editing a comment, re
 be read with that token, and whether the watchlist can (it only reads it).
 
     python3 tools/tmdb_probe.py > tmdb-probe.txt    # it asks you to approve in a browser; then paste or attach the file
+    python3 tools/tmdb_probe.py --only private      # just the private-list part (a first run left it undecided)
 
 It makes two lists called "flux probe ..." and deletes them again, and the user token it gets is revoked at the end, in every
 case. Your watchlist is read, never changed. Neither token is printed. It only prints; no display is needed."""
@@ -22,10 +23,10 @@ from tmdb_samples import BASE, trim  # noqa: E402
 from flux_tray.config import tmdb_key  # noqa: E402
 
 APPROVE = 'https://www.themoviedb.org/auth/access?request_token='
-ITEMS = [{'media_type': 'movie', 'media_id': 550, 'comment': 'track'},
-         {'media_type': 'tv', 'media_id': 1399, 'comment': 'seen'},
-         {'media_type': 'tv', 'media_id': 42009, 'comment': 'Track from S02E05, watch with a friend'},
-         {'media_type': 'movie', 'media_id': 603}]
+ITEMS = [{'media_type': 'movie', 'media_id': 550}, {'media_type': 'tv', 'media_id': 1399},
+         {'media_type': 'tv', 'media_id': 42009}, {'media_type': 'movie', 'media_id': 603}]
+COMMENTS = [{'media_type': 'movie', 'media_id': 550, 'comment': 'track'},
+            {'media_type': 'tv', 'media_id': 42009, 'comment': 'Track from S02E05, watch with a friend'}]
 
 
 def call(base, method, path, token, body=None):
@@ -78,13 +79,28 @@ class Probe:
         list_id = payload.get('id')
         if list_id:
             self.made.append(list_id)
+            status, answer = self.step('what the new list says about itself (user token)', 'GET', f'/4/list/{list_id}', self.user, quiet=True)
+            print(f'it says public: {answer.get("public")} (asked for {public})')
+            if status == 200 and bool(answer.get('public')) != public:
+                self.step('set it with an update', 'PUT', f'/4/list/{list_id}', self.user, {'name': name, 'public': public}, quiet=True)
+                _, answer = self.step('what the list says now', 'GET', f'/4/list/{list_id}', self.user, quiet=True)
+                print(f'it says public: {answer.get("public")}')
         return list_id
+
+    def run_private(self):
+        private = self.make_list('flux probe (private)', False)
+        if private:
+            self.step('add an item to the private list', 'POST', f'/4/list/{private}/items', self.user, {'items': ITEMS[:1]})
+            self.comments_of(private, 'read the PRIVATE list with the READ token')
+            self.step('read the private list with the USER token', 'GET', f'/4/list/{private}', self.user, quiet=True)
 
     def run(self):
         self.step('your lists, with the user token', 'GET', f'/4/account/{self.account}/lists', self.user)
+        self.step('your lists, with the READ token', 'GET', f'/4/account/{self.account}/lists', self.read)
         public = self.make_list('flux probe (public)', True)
         if public:
-            self.step('add four items, three with a comment', 'POST', f'/4/list/{public}/items', self.user, {'items': ITEMS})
+            self.step('add four items, no comment', 'POST', f'/4/list/{public}/items', self.user, {'items': ITEMS})
+            self.step('give two of them a comment, in one call', 'PUT', f'/4/list/{public}/items', self.user, {'items': COMMENTS})
             self.comments_of(public, 'read the public list with the READ token (what the app does)')
             status, _ = self.step('edit a comment: movie 550 from track to seen', 'PUT', f'/4/list/{public}/items', self.user,
                                   {'items': [{'media_type': 'movie', 'media_id': 550, 'comment': 'seen'}]})
@@ -96,12 +112,7 @@ class Probe:
             self.step('remove movie 603', 'DELETE', f'/4/list/{public}/items', self.user,
                       {'items': [{'media_type': 'movie', 'media_id': 603}]})
             self.comments_of(public, 'read it once more: 603 should be gone')
-        private = self.make_list('flux probe (private)', False)
-        if private:
-            self.step('add an item to the private list', 'POST', f'/4/list/{private}/items', self.user,
-                      {'items': [{'media_type': 'movie', 'media_id': 550, 'comment': 'track'}]})
-            self.comments_of(private, 'read the PRIVATE list with the READ token')
-            self.step('read the private list with the USER token', 'GET', f'/4/list/{private}', self.user)
+        self.run_private()
         for kind in ('tv', 'movie'):
             self.step(f'your {kind} watchlist with the USER token (read only)', 'GET', f'/4/account/{self.account}/{kind}/watchlist',
                       self.user)
@@ -116,6 +127,7 @@ class Probe:
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--base', default=BASE, help='for the tests of this tool only')
+    parser.add_argument('--only', choices=['private'], help='only the private-list part (what is left to try after a first run)')
     parser.add_argument('--yes', action='store_true', help='do not wait for Enter (for the tests of this tool only)')
     args = parser.parse_args()
     read = tmdb_key()
@@ -145,7 +157,7 @@ def main():
         return 1
     probe = Probe(args.base, read, user, account)
     try:
-        probe.run()
+        probe.run_private() if args.only == 'private' else probe.run()
     finally:
         probe.clean_up()
     print('\n=== summary')
