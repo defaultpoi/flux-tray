@@ -30,8 +30,8 @@ CALLS = [
 
 
 def trim(value):
-    if isinstance(value, dict):
-        return {k: trim(v) for k, v in value.items()}
+    if isinstance(value, dict):  # a gravatar hash is a hash of an email address: not for a public repository
+        return {k: '(removed)' if k == 'gravatar_hash' else trim(v) for k, v in value.items()}
     if isinstance(value, list):
         return [trim(v) for v in value[:2]] + ([f'... {len(value) - 2} more'] if len(value) > 2 else [])
     if isinstance(value, str) and len(value) > 60:
