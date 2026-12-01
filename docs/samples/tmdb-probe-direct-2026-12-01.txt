@@ -1,0 +1,11 @@
+=== create a list with the READ token alone
+=== POST /4/list -> HTTP 401
+{
+ "success": false,
+ "failure": true,
+ "status_code": 36,
+ "status_message": "This token hasn't been granted write permission by the user."
+}
+
+=== summary
+HTTP 401  create a list with the READ token alone

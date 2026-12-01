@@ -107,8 +107,10 @@ run with the owner's own token and account on 2026-12-01):
   explicitly revoked"; TMDb's own page only says that a request token expires after 15 minutes, and a long-term test has not
   been made). The probe revokes its token at the end on purpose, which is why it asked for approval each run. The app would
   ask once.
-- **Not decided**: whether the Read Access Token can write by itself (create a list, add, comment) with no sign-in at all;
-  `python3 tools/tmdb_probe.py --only direct` tries it and needs no approval.
+- **The Read Access Token cannot write**: `POST /4/list` with it alone answered HTTP 401, `status_code` 36, "This token
+  hasn't been granted write permission by the user"
+  ([tmdb-probe-direct-2026-12-01.txt](samples/tmdb-probe-direct-2026-12-01.txt)). Any write from the tray needs the sign-in
+  (item 4); reading, as above, needs none.
 
 What the app does with it, in this order:
 
@@ -129,8 +131,9 @@ What the app does with it, in this order:
 4. **Writing back (later, optional), approved once.** The tray adding a title to the queue list, removing it, setting a
    comment (the add, then the `PUT`), with the sign-in above: the owner approves in the browser **once**, the user token is
    kept in a file of its own that only the owner can read (not in `config.conf`), every later write uses it, and `Sign out`
-   revokes it. The token can write to the account, so it is its own decision. If `--only direct` shows that the Read
-   Access Token can write, there is no sign-in at all.
+   revokes it. The token can write to the account, so it is its own decision. The owner creates the list on TMDb's website and
+   sets it private there if he likes (the list's settings); the app never creates a list or changes its privacy, so the
+   `PUT /4/list/{id}` of the probe is not something the app does.
 5. `discover` queries (a genre, a language, a vote floor) would be a catalog kind too, if the owner wants tastes saved as queries.
 
 Worth doing before R5's switch: put the titles tracked now on the queue list, and the Track list is not lost.
@@ -205,8 +208,8 @@ on developer.themoviedb.org; **memory** is what I know, the least reliable.
 **`tools/tmdb_probe.py`** (2026-12-01) is what produced those rows: the full run in
 [docs/samples/tmdb-probe-2026-12-01.txt](samples/tmdb-probe-2026-12-01.txt), the private-list run in
 [docs/samples/tmdb-probe-private-2026-12-01.txt](samples/tmdb-probe-private-2026-12-01.txt) (its approval address taken out: the
-token in it carries the API key). `--only direct` (the Read Access Token writing with no sign-in) was checked against a fake
-TMDb server in both outcomes, not against TMDb, and has not been run.
+token in it carries the API key), and the answer to `--only direct` (the Read Access Token writing with no sign-in: refused) in
+[docs/samples/tmdb-probe-direct-2026-12-01.txt](samples/tmdb-probe-direct-2026-12-01.txt).
 
 Terms (docs): free for non-commercial use with attribution ("This product uses the TMDB API but is not endorsed or
 certified by TMDB", with their logo, where their data is shown: the hover's footer), about 40 requests a second, no
@@ -272,5 +275,5 @@ the Watch, Track and Seen tabs. Then the switch: `.v1`, the flag and the old mod
    private. **Default: yes, in R4; without `queue=` there is no such list.**
 10. Titles in trending that are not out yet are shown with their date and not looked for before it. **Default: shown.**
 11. TMDb's watchlist is not read, because it has no comments; the queue list does its job. **Default: not read.**
-12. Writing back, if ever: one approval, the token in its own file (section 4, item 4). **Default: not built until asked;
-    `--only direct` may make it unnecessary.**
+12. Writing back, if ever: one approval, the token in its own file (section 4, item 4); the Read Access Token cannot write.
+    **Default: not built until asked.**
