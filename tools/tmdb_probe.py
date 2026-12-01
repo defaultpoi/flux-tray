@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Tries, on your machine and in your TMDb account, what the media rewrite wants to do with lists, so the plan rests on
+answers and not on documentation: the v4 sign-in, creating a list, adding items with a comment, reading the list back with
+the app's own token (the Read Access Token of `tmdb_key`), editing a comment, removing an item, whether a private list can
+be read with that token, and whether the watchlist can (it only reads it).
+
+    python3 tools/tmdb_probe.py > tmdb-probe.txt    # it asks you to approve in a browser; then paste or attach the file
+
+It makes two lists called "flux probe ..." and deletes them again, and the user token it gets is revoked at the end, in every
+case. Your watchlist is read, never changed. Neither token is printed. It only prints; no display is needed."""
+
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tmdb_samples import BASE, trim  # noqa: E402
+from flux_tray.config import tmdb_key  # noqa: E402
+
+APPROVE = 'https://www.themoviedb.org/auth/access?request_token='
+ITEMS = [{'media_type': 'movie', 'media_id': 550, 'comment': 'track'},
+         {'media_type': 'tv', 'media_id': 1399, 'comment': 'seen'},
+         {'media_type': 'tv', 'media_id': 42009, 'comment': 'Track from S02E05, watch with a friend'},
+         {'media_type': 'movie', 'media_id': 603}]
+
+
+def call(base, method, path, token, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/json', 'User-Agent': 'flux-tray-probe'}
+    if data is not None:
+        headers['Content-Type'] = 'application/json;charset=utf-8'
+    request = urllib.request.Request(base + path, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            raw = response.read()
+            return response.status, (json.loads(raw) if raw.strip() else {})
+    except urllib.error.HTTPError as error:
+        try:
+            return error.code, json.loads(error.read() or b'{}')
+        except ValueError:
+            return error.code, {}
+    except (OSError, ValueError) as error:
+        return None, {'error': type(error).__name__}
+
+
+class Probe:
+    def __init__(self, base, read, user, account):
+        self.base, self.read, self.user, self.account = base, read, user, account
+        self.summary, self.made = [], []
+
+    def step(self, label, method, path, token, body=None, quiet=False):
+        status, payload = call(self.base, method, path, token, body)
+        shown = path.replace(self.account, '{account}') if self.account else path
+        print(f'\n=== {label}\n=== {method} {shown} -> HTTP {status}')
+        if not quiet:
+            print(json.dumps(trim(payload), indent=1, ensure_ascii=False))
+        self.summary.append((label, status))
+        return status, payload
+
+    def comments_of(self, list_id, label):
+        """What the app would read: the list, with the Read Access Token."""
+        status, payload = self.step(label, 'GET', f'/4/list/{list_id}?sort_by=original_order.asc', self.read, quiet=True)
+        if status == 200:
+            print('items:', [f"{i.get('media_type')}:{i.get('id')}" for i in payload.get('results', [])])
+            print('comments, whole:', json.dumps(payload.get('comments'), ensure_ascii=False))
+        else:
+            print(json.dumps(trim(payload), indent=1))
+        return status, payload
+
+    def make_list(self, name, public):
+        status, payload = self.step(f'create a {"public" if public else "private"} list', 'POST', '/4/list', self.user,
+                                    {'name': name, 'iso_639_1': 'en', 'iso_3166_1': 'US', 'public': public,
+                                     'description': 'made by tools/tmdb_probe.py of flux-tray; it deletes itself'})
+        list_id = payload.get('id')
+        if list_id:
+            self.made.append(list_id)
+        return list_id
+
+    def run(self):
+        self.step('your lists, with the user token', 'GET', f'/4/account/{self.account}/lists', self.user)
+        public = self.make_list('flux probe (public)', True)
+        if public:
+            self.step('add four items, three with a comment', 'POST', f'/4/list/{public}/items', self.user, {'items': ITEMS})
+            self.comments_of(public, 'read the public list with the READ token (what the app does)')
+            status, _ = self.step('edit a comment: movie 550 from track to seen', 'PUT', f'/4/list/{public}/items', self.user,
+                                  {'items': [{'media_type': 'movie', 'media_id': 550, 'comment': 'seen'}]})
+            if status is None or status >= 300:
+                self.step('edit a comment, second try with POST', 'POST', f'/4/list/{public}/items', self.user,
+                          {'items': [{'media_type': 'movie', 'media_id': 550, 'comment': 'seen'}]})
+            self.comments_of(public, 'read it again with the READ token')
+            self.step('is movie 550 on the list?', 'GET', f'/4/list/{public}/item_status?media_id=550&media_type=movie', self.user)
+            self.step('remove movie 603', 'DELETE', f'/4/list/{public}/items', self.user,
+                      {'items': [{'media_type': 'movie', 'media_id': 603}]})
+            self.comments_of(public, 'read it once more: 603 should be gone')
+        private = self.make_list('flux probe (private)', False)
+        if private:
+            self.step('add an item to the private list', 'POST', f'/4/list/{private}/items', self.user,
+                      {'items': [{'media_type': 'movie', 'media_id': 550, 'comment': 'track'}]})
+            self.comments_of(private, 'read the PRIVATE list with the READ token')
+            self.step('read the private list with the USER token', 'GET', f'/4/list/{private}', self.user)
+        for kind in ('tv', 'movie'):
+            self.step(f'your {kind} watchlist with the USER token (read only)', 'GET', f'/4/account/{self.account}/{kind}/watchlist',
+                      self.user)
+        self.step('your tv watchlist with the READ token', 'GET', f'/4/account/{self.account}/tv/watchlist', self.read)
+
+    def clean_up(self):
+        for list_id in self.made:
+            self.step(f'delete the list {list_id}', 'DELETE', f'/4/list/{list_id}', self.user, quiet=True)
+        self.step('revoke the user token', 'DELETE', '/4/auth/access_token', self.read, {'access_token': self.user}, quiet=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser.add_argument('--base', default=BASE, help='for the tests of this tool only')
+    parser.add_argument('--yes', action='store_true', help='do not wait for Enter (for the tests of this tool only)')
+    args = parser.parse_args()
+    read = tmdb_key()
+    if not read:
+        print('no tmdb_key in [media] of config.conf', file=sys.stderr)
+        return 1
+    if not args.yes:
+        print('This signs in to TMDb (you approve in a browser), makes two lists called "flux probe ..." in your account, adds\n'
+              'items to them, reads them back, reads your watchlist (never changes it), deletes the lists and revokes the token.\n'
+              'Press Enter to start, Ctrl-C to stop.', file=sys.stderr)
+        input()
+    status, answer = call(args.base, 'POST', '/4/auth/request_token', read, {})
+    request_token = answer.get('request_token')
+    print(f'=== POST /4/auth/request_token -> HTTP {status}')
+    if not request_token:
+        print(json.dumps(trim(answer), indent=1))
+        return 1
+    print(f'Open this address, sign in, approve:\n  {APPROVE}{request_token}', file=sys.stderr)
+    if not args.yes:
+        print('Press Enter when you have approved it.', file=sys.stderr)
+        input()
+    status, answer = call(args.base, 'POST', '/4/auth/access_token', read, {'request_token': request_token})
+    user, account = answer.get('access_token'), answer.get('account_id')
+    print(f'=== POST /4/auth/access_token -> HTTP {status}; got a user token: {bool(user)}; got an account id: {bool(account)}')
+    if not (user and account):
+        print(json.dumps(trim(answer), indent=1))
+        return 1
+    probe = Probe(args.base, read, user, account)
+    try:
+        probe.run()
+    finally:
+        probe.clean_up()
+    print('\n=== summary')
+    for label, status in probe.summary:
+        print(f'HTTP {status}  {label}')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -168,7 +168,15 @@ on developer.themoviedb.org; **memory** is what I know, the least reliable.
 | `/3/find/{imdb_id}?external_source=imdb_id` | a site's title to a key | **seen**: `movie_results`, `tv_results` (and person, episode, season results), each item with `media_type` |
 | `/3/tv/{id}/season/{n}` | episode names and air dates | **seen**: `episodes[]` with `episode_number`, `name`, `air_date`, `runtime`, plus `crew` and `guest_stars` for each (large) |
 | `/4/list/{id}?sort_by=&page=` | list catalogs | **seen**, section 4 |
-| `/4/auth/request_token`, `/4/auth/access_token`, the account watchlist | writing back, the watchlist (optional) | docs and third-party clients' notes. Unseen |
+| `/4/auth/request_token`, `/4/auth/access_token`, `DELETE /4/auth/access_token` | the sign-in (optional) | **docs** (official): a request token (valid 15 minutes) is approved by the owner at `https://www.themoviedb.org/auth/access?request_token=…`, then exchanged for an access token and an account id; the read token is the bearer for both calls. Unseen |
+| `POST`, `PUT`, `DELETE /4/list/{id}/items`, `POST /4/list`, `GET /4/list/{id}/item_status` | the queue list written from the tray (optional) | **docs** (official: v4 lists take a `comment` per item and may mix movies and shows; update items is a `PUT`) and a userscript that posts `{items:[{media_type, media_id, comment}]}`. Unseen |
+| `GET /4/account/{id}/{movie,tv}/watchlist` | the watchlist (optional) | docs and third-party clients' notes (user token). Unseen |
+
+**`tools/tmdb_probe.py`** (added 2026-12-01) tries all of the three optional rows on the owner's account: the sign-in, a public
+and a private list made and deleted, items added with comments, a comment edited, an item removed, both lists read with the
+Read Access Token (does a private list need the user token?), the watchlist read with the user token and with the Read Access
+Token, and the user token revoked at the end. Its logic was checked against a fake TMDb server (flow, clean-up when a step
+fails, no token in the output), not against TMDb: the owner's run is what decides section 4, items 3 to 5.
 
 Terms (docs): free for non-commercial use with attribution ("This product uses the TMDB API but is not endorsed or
 certified by TMDB", with their logo, where their data is shown: the hover's footer), about 40 requests a second, no

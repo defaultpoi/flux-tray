@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from flux_tray.config import tmdb_key  # noqa: E402
 
 BASE = 'https://api.themoviedb.org'
+SECRET = {'gravatar_hash', 'access_token', 'request_token'}  # never printed: a hash of an email address, the tokens
 # (what it is for, path): the calls the rewrite plans to make
 CALLS = [
     ('trending, movies and shows together (and people?)', '/3/trending/all/day'),
@@ -30,8 +31,8 @@ CALLS = [
 
 
 def trim(value):
-    if isinstance(value, dict):  # a gravatar hash is a hash of an email address: not for a public repository
-        return {k: '(removed)' if k == 'gravatar_hash' else trim(v) for k, v in value.items()}
+    if isinstance(value, dict):
+        return {k: '(removed)' if k in SECRET else trim(v) for k, v in value.items()}
     if isinstance(value, list):
         return [trim(v) for v in value[:2]] + ([f'... {len(value) - 2} more'] if len(value) > 2 else [])
     if isinstance(value, str) and len(value) > 60:
