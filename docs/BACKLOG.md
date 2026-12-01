@@ -12,7 +12,6 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 ## Found, not changed
 
 Behaviour:
-- [found] **Cancelling a download that is running stops every later download until the app restarts**: `_cleanup_partial_files` calls `episode_paths(..., files={})`, which raises `KeyError` inside the `except` branch, so the worker thread dies with `_media_worker_running` still True. Reached by Stop tracking, "Remove from list…" and the other callers of `_cancel_source_downloads`. Run, not guessed: `tools/bench_media.py cancel` prints `queue wedged: yes`; no test names the function. R0 of [MEDIA-PLAN.md](MEDIA-PLAN.md).
 - [found] `sync_metadata_ids` re-keys a discovery entry and its dismissal but not the `watch` record, so a title chosen before its ids arrived could be in Track and in Seen at once (read, not run; chart titles come with IMDb ids, so rare). The rewrite ends it: a title's key is never changed ([MEDIA-PLAN.md](MEDIA-PLAN.md) section 3).
 - [found] Collapsing the Media accordion after the last news item was read leaves the empty popup open (it closes on the next right-click on an empty part, Escape or tray click, or the next rebuild that finds nothing unread).
 - [found] A film leaves Track as soon as a site is found for it, not when its first read or download works: until then it is in neither tab, and a source whose first read fails is shown nowhere.

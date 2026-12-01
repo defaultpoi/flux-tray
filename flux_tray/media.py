@@ -350,6 +350,22 @@ def episode_basepath(root, source_title, episode, taken=(), names=()):
     return base
 
 
+PARTIAL_SUFFIXES = ('.part', '.ytdl')
+
+
+def partial_files(base):
+    """What an unfinished download of the episode at `base` (no extension) leaves in its folder: `base.<ext>.part`,
+    yt-dlp's `.ytdl` and `.part-Frag<n>` pieces, a subtitle's `.part`. Only names that go on with a dot after `base`, so
+    another episode whose name begins the same (`... - Title (2)`) is not touched, and nothing that is finished."""
+    directory, stem = os.path.split(base)
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return []
+    return sorted(os.path.join(directory, name) for name in names
+                  if name.startswith(stem + '.') and (name.endswith(PARTIAL_SUFFIXES) or '.part-Frag' in name))
+
+
 def episode_paths(root, source_title, episode, files, taken=(), names=()):
     """Where an episode's files go: {'video': path, 'subs': [path...]}."""
     base = episode_basepath(root, source_title, episode, taken, names)

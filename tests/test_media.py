@@ -566,6 +566,44 @@ class TestFilenames(unittest.TestCase):
         self.assertEqual(paths, {'video': '/v/S/S - T (3).mp4', 'subs': ['/v/S/S - T (3).en.srt']})
 
 
+class TestPartialFiles(unittest.TestCase):
+    """What a download that is cut off leaves behind, found by the name its episode would have."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        self.folder = os.path.join(self.dir, 'Show')
+        os.makedirs(self.folder)
+        self.base = os.path.join(self.folder, 'Show - S01E01 - Pilot')
+
+    def touch(self, name):
+        path = os.path.join(self.folder, name)
+        with open(path, 'w') as f:
+            f.write('x')
+        return path
+
+    def test_the_unfinished_files_of_the_episode_are_found_whatever_the_extension(self):
+        found = [self.touch('Show - S01E01 - Pilot.mkv.part'), self.touch('Show - S01E01 - Pilot.mp4.part'),
+                 self.touch('Show - S01E01 - Pilot.en.srt.part'), self.touch('Show - S01E01 - Pilot.f137.mp4.ytdl'),
+                 self.touch('Show - S01E01 - Pilot.f137.mp4.part-Frag12')]
+        self.assertEqual(rt.partial_files(self.base), sorted(found))
+
+    def test_a_finished_file_is_not_one(self):
+        self.touch('Show - S01E01 - Pilot.mkv')
+        self.touch('Show - S01E01 - Pilot.en.srt')
+        self.assertEqual(rt.partial_files(self.base), [])
+
+    def test_another_episode_whose_name_begins_the_same_is_left_alone(self):
+        self.touch('Show - S01E01 - Pilot (2).mkv.part')
+        self.touch('Show - S01E01 - Pilot Part Two.mkv.part')
+        self.touch('Show - S01E02 - Next.mkv.part')
+        self.assertEqual(rt.partial_files(self.base), [])
+        self.assertEqual(rt.partial_files(self.base + ' (2)'), [os.path.join(self.folder, 'Show - S01E01 - Pilot (2).mkv.part')])
+
+    def test_a_folder_that_is_not_there_has_none(self):
+        self.assertEqual(rt.partial_files(os.path.join(self.dir, 'Nowhere', 'Show - S01E01 - Pilot')), [])
+
+
 class TestDownloads(SiteCase):
     BODY = bytes(range(256)) * 400  # 102400 bytes
 

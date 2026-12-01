@@ -23,6 +23,7 @@ from ..media import (
     episode_paths,
     merge_episodes,
     new_unwatched,
+    partial_files,
     resolve_files,
     unwatched_count,
     upcoming,
@@ -999,15 +1000,27 @@ class MediaMixin:
             GLib.idle_add(self._refresh_media_rows)
 
     def _media_worker(self):
-        while True:
-            with self._media_queue_lock:
-                if not self._media_queue:
+        finished = False
+        try:
+            while True:
+                with self._media_queue_lock:
+                    if not self._media_queue:
+                        self._media_worker_running = False  # in the same hold as the look at the queue: nothing is queued unseen
+                        self._media_current = None
+                        finished = True
+                        return
+                    key = self._media_queue.pop(0)
+                    self._media_current = key
+                try:
+                    self._download_media_episode(*key)
+                except Exception as error:  # whatever one download raises ends that download, never the queue behind it
+                    self.media_status[key] = {'state': 'failed', 'error': describe_media_error(error)}
+                    GLib.idle_add(self._refresh_media_rows)
+        finally:
+            if not finished:  # the thread is going without having emptied the queue: the next click must be able to start another
+                with self._media_queue_lock:
                     self._media_worker_running = False
                     self._media_current = None
-                    return
-                key = self._media_queue.pop(0)
-                self._media_current = key
-            self._download_media_episode(*key)
 
     @staticmethod
     def _file_size(path):
@@ -1021,36 +1034,17 @@ class MediaMixin:
         return configured or entry.get('title') or url
 
     def _cleanup_partial_files(self, url, episode_id, name, taken, title):
-        """Delete partial/unfinished download files for an episode."""
-        import os
-        root = load_media_settings()['path']
+        """What a cancelled download left behind: its unfinished files. (A failed one keeps them, so the next try carries on.)"""
         entry = self.media['sources'].get(url)
-        if not entry:
-            return
-        episode = next((e for e in entry['episodes'] if e['id'] == episode_id), None)
+        episode = next((e for e in entry['episodes'] if e['id'] == episode_id), None) if entry else None
         if not episode:
             return
-        paths = episode_paths(root, name or entry.get('title') or url, episode, files={}, taken=taken, names=(entry.get('title'),))
-        # Check for .part files and the actual file if it exists but is incomplete
-        for file_key in ('video', 'subs'):
-            if file_key == 'subs':
-                # For subs, paths is a dict of lists
-                for path in paths.get('subs', []):
-                    part_path = path + '.part'
-                    for p in (part_path, path):
-                        try:
-                            if os.path.exists(p):
-                                os.remove(p)
-                        except OSError:
-                            pass
-            else:
-                part_path = paths.get('video', '') + '.part'
-                for p in (part_path, paths.get('video', '')):
-                    try:
-                        if os.path.exists(p):
-                            os.remove(p)
-                    except OSError:
-                        pass
+        base = episode_basepath(load_media_settings()['path'], name or title or url, episode, taken, names=(title,))
+        for path in partial_files(base):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
 
     def _download_media_episode(self, url, episode_id):
         key = (url, episode_id)

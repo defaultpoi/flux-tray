@@ -7,7 +7,8 @@ The numbers in docs/MEDIA-PLAN.md come from here. It needs a display and the GTK
 popup   a popup with 230 Discover rows, 100 Seen, 20 Track, 8 sources: what a rebuild costs, how often config.conf is
         parsed, the memory left behind by 20 rebuilds
 big     the same with 1000 episodes in each source: the cost of a download tick and of saving media.json
-cancel  a download is cancelled while it runs: does the queue still work afterwards? (prints `queue wedged: yes/no`)
+cancel  a download is cancelled while it runs: does the queue still work afterwards, and is the unfinished file gone?
+        (prints `queue wedged: yes/no` and `partial file left: yes/no`; exit status 1 if either is bad)
 """
 
 import json
@@ -143,8 +144,17 @@ def child(mode):
         from flux_tray.mediasources import Driver
         from flux_tray.state import new_media_entry
         started = threading.Event()
+        part = []
 
-        def slow(episode, base, progress, cancelled):
+        def download(episode, base, progress, cancelled):
+            os.makedirs(os.path.dirname(base), exist_ok=True)
+            if episode['id'] == 'e2':  # the one queued after the cancelled one: it works, at once
+                with open(base + '.mp4', 'wb') as f:
+                    f.write(b'x')
+                return {'video': base + '.mp4', 'subs': []}
+            with open(base + '.mp4.part', 'wb') as f:  # e1: what a download that is cut off leaves
+                f.write(b'x' * 100)
+            part.append(base + '.mp4.part')
             started.set()
             for i in range(1000):
                 if cancelled():
@@ -153,13 +163,7 @@ def child(mode):
                 time.sleep(0.01)
             raise RuntimeError('was never cancelled')
 
-        def quick(episode, base, progress, cancelled):
-            os.makedirs(os.path.dirname(base), exist_ok=True)
-            with open(base + '.mp4', 'wb') as f:
-                f.write(b'x')
-            return {'video': base + '.mp4', 'subs': []}
-
-        fake = types.SimpleNamespace(NAME='fake', ORDER='oldest', matches=lambda s: False, list_episodes=lambda s: ('F', []), download=slow)
+        fake = types.SimpleNamespace(NAME='fake', ORDER='oldest', matches=lambda s: False, list_episodes=lambda s: ('F', []), download=download)
         app.media_registry._builtins.insert(0, Driver('fake', fake))
         url = 'fake:series-one'
         entry = app.media['sources'].setdefault(url, new_media_entry())
@@ -173,14 +177,15 @@ def child(mode):
         canceller.start()
         canceller.join(8)
         pump(0.5)
-        fake.download = quick
         app._enqueue_media([(url, 'e2')])  # a download that would work, queued after the cancelled one
         pump(2.0)
         wedged = 'e2' not in app.media['sources'][url]['files']
         print(f'after the cancel: worker_running={app._media_worker_running}, current={app._media_current}, '
               f'status of the next episode={app.media_status.get((url, "e2"))}')
+        left = bool(part) and os.path.exists(part[0])
         print(f'queue wedged: {"yes" if wedged else "no"}')
-        return 1 if wedged else 0
+        print(f'partial file left: {"yes" if left else "no"}')
+        return 1 if wedged or left else 0
     return 0
 
 

@@ -88,6 +88,7 @@ class Stub:
     _plan_media_downloads = rt.FluxTray._plan_media_downloads
     _enqueue_media = rt.FluxTray._enqueue_media
     _media_worker = rt.FluxTray._media_worker
+    _cleanup_partial_files = rt.FluxTray._cleanup_partial_files
     _media_display_name = rt.FluxTray._media_display_name
     _download_media_episode = rt.FluxTray._download_media_episode
     _media_source_order = rt.FluxTray._media_source_order
@@ -1248,6 +1249,110 @@ class TestDownloading(MediaCase):
         self.sources = [(URL, None, None)]
         self.assertEqual(stub._media_display_name(URL, {'title': 'Theirs'}), 'Theirs')
         self.assertEqual(stub._media_display_name(URL, {'title': ''}), URL)
+
+
+class TestCancellingADownload(MediaCase):
+    """A download that is cancelled while it runs (Stop tracking, Remove, a start that skips it) takes its unfinished files
+    with it, and whatever one download raises never stops the queue behind it."""
+
+    def stub(self, download):
+        stub = Stub()
+        stub.media['sources'][URL] = entry_with(dict(ep('a', 1, title='Show S01E01 Pilot'), driver='archive'),
+                                                dict(ep('b', 2, title='Show S01E02 Next'), driver='archive'))
+        stub.media_registry.by_source[URL].download = download
+        folder = os.path.join(self.dir, 'Show')
+        os.makedirs(folder, exist_ok=True)
+        self.folder = folder
+        return stub
+
+    def part(self, name):
+        path = os.path.join(self.folder, name)
+        with open(path, 'w') as f:
+            f.write('x')
+        return path
+
+    def test_a_cancelled_download_removes_its_unfinished_files_and_is_not_a_failure(self):
+        made = []
+
+        def download(episode, base, progress, cancelled):
+            made.extend([self.part('Show - S01E01 - Pilot.mkv.part'), self.part('Show - S01E01 - Pilot.en.srt.part')])
+            raise rt.DownloadCancelled()
+        stub = self.stub(download)
+        other = self.part('Show - S01E02 - Next.mkv.part')  # another episode's, still wanted
+        stub._download_media_episode(URL, 'a')
+        self.assertEqual(len(made), 2)
+        self.assertEqual([p for p in made if os.path.exists(p)], [])
+        self.assertTrue(os.path.exists(other))
+        self.assertNotIn((URL, 'a'), stub.media_status)  # not 'failed'
+        self.assertNotIn('a', stub.media['sources'][URL]['files'])
+
+    def test_a_download_that_fails_keeps_its_unfinished_files_for_the_next_try(self):
+        def download(episode, base, progress, cancelled):
+            self.part('Show - S01E01 - Pilot.mkv.part')
+            raise OSError('the connection went')
+        stub = self.stub(download)
+        stub._download_media_episode(URL, 'a')
+        self.assertEqual(stub.media_status[(URL, 'a')]['state'], 'failed')
+        self.assertTrue(os.path.exists(os.path.join(self.folder, 'Show - S01E01 - Pilot.mkv.part')))
+
+    def test_a_download_that_raises_ends_only_itself(self):
+        stub = Stub()
+        stub._media_queue = [(URL, 'a'), (URL, 'b')]
+        stub._media_worker_running = True
+        done = []
+
+        def download(url, episode_id):
+            done.append(episode_id)
+            if episode_id == 'a':
+                raise KeyError('video')
+        stub._download_media_episode = download
+        stub._media_worker()
+        self.assertEqual(done, ['a', 'b'])
+        self.assertEqual(stub.media_status[(URL, 'a')]['state'], 'failed')
+        self.assertFalse(stub._media_worker_running)
+        self.assertIsNone(stub._media_current)
+
+    def test_a_worker_that_is_ended_from_outside_lets_the_next_click_start_another(self):
+        class Gone(BaseException):
+            pass
+        stub = Stub()
+        stub._media_queue = [(URL, 'a'), (URL, 'b')]
+        stub._media_worker_running = True
+        stub._download_media_episode = mock.Mock(side_effect=Gone())
+        with self.assertRaises(Gone):
+            stub._media_worker()
+        self.assertFalse(stub._media_worker_running)
+        self.assertIsNone(stub._media_current)
+        self.assertEqual(stub._media_queue, [(URL, 'b')])  # still queued, and the next _enqueue_media starts a worker for it
+
+    def test_the_queue_still_works_after_a_cancel_through_the_real_worker_thread(self):
+        running, finished = threading.Event(), threading.Event()
+        folder = []
+
+        def download(episode, base, progress, cancelled):
+            if episode['id'] == 'b':  # queued after the cancelled one
+                finished.set()
+                return {'video': self.part('Show - S01E02 - Next.mkv'), 'subs': []}
+            folder.append(self.part('Show - S01E01 - Pilot.mkv.part'))
+            running.set()
+            for _ in range(500):
+                if cancelled():
+                    raise rt.DownloadCancelled()
+                threading.Event().wait(0.01)
+            raise AssertionError('the cancel never reached the download')
+        stub = self.stub(download)
+        stub._enqueue_media([(URL, 'a')])
+        self.assertTrue(running.wait(5))
+        stub._cancel_source_downloads(URL)  # as Stop tracking does, on a thread of its own
+        self.assertFalse(os.path.exists(folder[0]))
+        stub._enqueue_media([(URL, 'b')])
+        self.assertTrue(finished.wait(5), 'the download queued after the cancelled one never started')
+        for _ in range(100):  # the worker clears its flag when it has run out of work
+            if not stub._media_worker_running:
+                break
+            threading.Event().wait(0.02)
+        self.assertFalse(stub._media_worker_running)
+        self.assertIn('b', stub.media['sources'][URL]['files'])
 
 
 class TestPlaying(MediaCase):
