@@ -221,7 +221,9 @@ monthly cap, cached copies allowed up to 6 months.
   inside the `except` branch); every later download stays queued until a restart. Run: `queue wedged: yes`. **Fixed in R0**
   (2026-12-01, commit `c61e0a7`): `queue wedged: no`, `partial file left: no`.
 - A popup rebuild with the Media accordion collapsed builds 230 Discover and 100 Seen rows: 261 to 313 ms. `config.conf`
-  is parsed 31 times per rebuild. With 1000 episodes a source, `media.json` is 1.8 MB, a save 77 ms, a download tick 7 ms.
+  is parsed 31 times per rebuild (**fixed in R1**, `ac2446f`: still read 31 times, each an `os.stat`, and parsed 0 times; the
+  rebuild's time did not change measurably, 178 ms before and 169 ms after, one run each: the parse was never the larger
+  cost). With 1000 episodes a source, `media.json` is 1.8 MB, a save 77 ms, a download tick 7 ms.
 - Read: charts every hour (2.4 MB a page through a proxy, about 115 MB a day), feeds read whole, every source read at every
   check, `_podcast_set` and four more places deciding what a source is, a title in three stores, 113 lines of dead code.
 - Targets for the rewrite, to be measured with the same tool: a rebuild with the accordion collapsed 40 ms or less;
@@ -247,8 +249,9 @@ nobody has dealt with blocks R6. The first draft of that table, from the row tit
 
 **R0. Done** (`c61e0a7`). The defect of section 9, in a commit of its own, with a test through the real worker thread and
 `mutate.py`.
-**R1.** `db.py` and `dlqueue.py` with their tests, the config snapshot (one parse per change of the file), the amended
-rules in ARCHITECTURE.md. Owner sees nothing.
+**R1. Done** (`ac2446f` the config snapshot, `2dc9b10` `db.py` and the amended rules, `7db1ace` `dlqueue.py`). `db.py` and
+`dlqueue.py` with their tests, the config snapshot (one parse per change of the file), the amended rules in ARCHITECTURE.md.
+Owner sees nothing: the app does not use the db or the queue yet.
 **R2.** Podcasts: `podcasts.py`, `ui/podcasts.py`, `[podcasts]`, ETag reads, F52 rewritten; the old podcast code leaves
 `ui/media.py`. The smallest piece, to prove the shared parts and the way of working.
 **R3.** Music: `music.py`, `audio.py`, `ui/music.py`, saving songs, Saved, offline. New, so nothing to keep; golden files added.
