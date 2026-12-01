@@ -7,16 +7,16 @@ number of named locks, each next to the data it guards (see `FluxTray.__init__`)
 
 ## Layers
 
-- **Mostly pure logic** (top-level modules): `config`, `state`, `rules`, `windows`, `schedule`, `network`, `updates`, `live`, `weather`, `media`, `mediasources`, `ytdlp`, `hls`, `links`, `fileutil`, `proc`, `playback`, `desktop`. They take values and return values and the tests call them directly; `app.py` and everything under `ui/` is where GTK lives.
+- **Mostly pure logic** (top-level modules): `config`, `state`, `db`, `rules`, `windows`, `schedule`, `network`, `updates`, `live`, `weather`, `media`, `mediasources`, `ytdlp`, `hls`, `links`, `fileutil`, `proc`, `playback`, `desktop`. They take values and return values and the tests call them directly; `app.py` and everything under `ui/` is where GTK lives.
 - **Widgets** (`ui/`): `popup` builds the window and the list; `feeds`, `live`, `media`, `updates`, `weather`, `timer`, `icon` and `connectivity` are mixins that `app.FluxTray` is assembled from. Each owns the widgets and the state of its part of the popup.
 - **Entry**: `flux-tray` (launcher), `flux_tray/app.py` (`FluxTray`, signals, `main`).
 
 ## Rules the structure keeps
 
-1. A file is replaced whole or not at all: `fileutil.write_atomic` writes through a temp file of its own and renames it (`state.json`, `media.json`, `config.conf`). `config.conf` has one writer (`config._edit_config_section`); edits take turns under one lock.
+1. A file is replaced whole or not at all: `fileutil.write_atomic` writes through a temp file of its own and renames it (`state.json`, `media.json`, `config.conf`). `config.conf` has one writer (`config._edit_config_section`); edits take turns under one lock. The one exception is `media.db` (`db.py`, from R1 of [MEDIA-PLAN.md](MEDIA-PLAN.md)): a SQLite file in WAL mode, one connection behind one lock, short transactions, so a change writes the rows it touches and not a whole file. Its tables are made by numbered migrations (`db.MIGRATIONS`, counted in `user_version`), never edited once released. Nothing else writes to it, and a file the app cannot use is set aside as `media.db.corrupt`, as `state.json` is.
 2. Anything from outside is checked before use: links from feeds go through `links.open_link`, playlist addresses through `hls._fetch_text`.
 3. Package scans and installs (xbps, topgrade, sudo) run in their own process group with a timeout and are ended as a group (`proc._kill_process_group`). Downloads (`yt-dlp`, `ffmpeg`) are not yet: see STATUS.md.
-4. The file formats, `config.conf` syntax, the media plugin contract and the files in `~/.config/flux-tray` do not change, because whatever appends lines to `config.conf` (a browser extension, say) and the plugins in `addons/media-plugins` depend on them. (The one change made to this: the app stopped reading plugins from `~/.config/flux-tray/media-plugins`, at the owner's request, see STATUS.md.)
+4. The `config.conf` syntax and the media plugin contract do not change without a migration and a test, because the plugins in `addons/media-plugins` depend on them. The files in `~/.config/flux-tray` do not change either, with one exception, the media rewrite: `media.db` is added, and `media.json`, `media_cache.json` and `metadata_cache.json` are renamed `*.v1` and never read again when the new engine first starts (MEDIA-PLAN.md section 7); `state.json` and the lines of `config.conf` stay as they are. This rule used to give another reason, that whatever appends lines to `config.conf` (a browser extension, say) depends on them; the owner no longer uses that extension (2026-12-01), so nothing but the app writes to `config.conf`, and the owner allowed the rewrite and the loss of the media JSON files in these words: "I want it done right" (2026-11-30). (An earlier change to this rule: the app stopped reading plugins from `~/.config/flux-tray/media-plugins`, at the owner's request, see STATUS.md.)
 
 ## Where this came from
 
