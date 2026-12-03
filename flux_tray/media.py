@@ -277,12 +277,8 @@ def _enclosure_extension(href, mime):
     return _MIME_EXTENSIONS.get((mime or '').lower(), '.mp4' if (mime or '').startswith('video') else '.mp3')
 
 
-def list_feed(url):
-    """(title, episodes) from an RSS/Atom feed: its entries with an audio or
-    video enclosure. Raises ValueError for a feed that could not be read."""
-    parsed = feedparser.parse(url, agent=USER_AGENT)
-    if not parsed.entries and getattr(parsed, 'bozo', False):
-        raise ValueError(f'could not read {url}')
+def feed_episodes(parsed):
+    """The episodes of a feed that feedparser has read: its entries with an audio or video enclosure."""
     episodes = []
     for entry in parsed.entries:
         enclosure = next((e for e in entry.get('enclosures', [])
@@ -296,7 +292,16 @@ def list_feed(url):
         episodes.append({'id': entry.get('id') or enclosure['href'], 'title': entry.get('title') or enclosure['href'],
                          'date': date, 'kind': 'feed', 'ref': enclosure['href'], 'url': enclosure['href'],
                          'ext': _enclosure_extension(enclosure['href'], enclosure.get('type')), 'subs': []})
-    return (parsed.feed.get('title') or url), episodes
+    return episodes
+
+
+def list_feed(url):
+    """(title, episodes) from an RSS/Atom feed: its entries with an audio or
+    video enclosure. Raises ValueError for a feed that could not be read."""
+    parsed = feedparser.parse(url, agent=USER_AGENT)
+    if not parsed.entries and getattr(parsed, 'bozo', False):
+        raise ValueError(f'could not read {url}')
+    return (parsed.feed.get('title') or url), feed_episodes(parsed)
 
 
 def list_episodes(url):

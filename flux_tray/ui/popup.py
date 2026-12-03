@@ -19,7 +19,8 @@ from ..playback import open_twitch_stream, open_youtube_stream
 from ..rules import group_unread_by_feed, item_detail_text, item_is_highlighted, item_summary
 from ..updates import format_change
 from .timer import TIMER_RESERVED_HEIGHT_PX, format_timer_countdown
-from .media import MediaAccordion, PodcastAccordion
+from .media import MediaAccordion
+from .podcasts import PodcastAccordion
 
 
 MAX_LIST_ITEMS = 40
@@ -584,7 +585,7 @@ class PopupMixin:
 
         any_live = bool(live_channels or live_youtube_channels)
         media_urls = self.media_source_urls()
-        podcast_urls = self.podcast_source_urls()
+        podcast_urls = self.podcast_source_urls() or bool(self.podcast_notice())  # the notice fills a popup opened by hand too
         discovery_urls = self.discovery_source_urls()
         track_count = self.track_item_count()
         # Only news and package updates keep a popup open. Live channels, media, podcasts and the Discover and Track

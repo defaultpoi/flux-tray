@@ -40,9 +40,11 @@ Cleanup:
 
 ## Proposed
 
-- [proposed] The podcast sound (`ui/media.py`) and the timer's two sounds still play over a fullscreen mpv; only the single sound of `on_new_items` (news and package updates) is quiet there. Quiet the podcast sound too?
+- [proposed] The podcast sound (`ui/podcasts.py`) and the timer's two sounds still play over a fullscreen mpv; only the single sound of `on_new_items` (news and package updates) is quiet there. Quiet the podcast sound too?
 - [proposed] Ask TMDb first for a title (it has no daily cap; OMDb has 1000): today a title with an IMDb id is asked of OMDb alone while OMDb answers, so TMDb's cast, runtime, tagline, seasons and status reach only the titles OMDb does not know. Find a TMDb id from an IMDb id with `/find/<tt id>?external_source=imdb_id`, then take the details, and keep OMDb for the IMDb rating, Metascore and Rotten Tomatoes that TMDb lacks.
 - [proposed] G1line through `https://r.jina.ai/` when the direct read fails (the way the imdb-charts plugin asks the proxy for IMDb): add it only if the owner's log shows g1line.ro turning the app's request away.
 - [proposed] `flux-tray --version` and `flux-tray --report`: print the commit, memory use, the number of live accordions, the counts in `media.json` and the last 50 log lines with URLs masked, so a bug report says what is running. Today the app prints no version.
 - [proposed] A nightly soak in CI: the app under xvfb with fake feeds and fast timers for about 30 minutes, failing if memory keeps climbing. The 100 MB to 1 GB leak showed only with a full list and hours of use.
 - [proposed] Rewrite the media module (library on TMDb, podcasts and music beside it, one db): the plan is [MEDIA-PLAN.md](MEDIA-PLAN.md), forks in its section 11, awaiting the owner's word and his TMDb samples (`tools/tmdb_samples.py`).
+- [found] `ui/podcasts.py` still borrows from `ui/media.py` until R5 removes it: `describe_media_error`, `MEDIA_MARKER_COLORS`, `MEDIA_CONFIG_DEBOUNCE_MS`, `_destroy_rows`, and, through `self`, `_trash_episode_files`, `_media_rows_removed`, `_show_row_menu` and `_leftover_podcast_lines`. R5 moves them where the library's code and the podcasts' both find them.
+- [found] A podcast's downloads run on a download queue of their own (`ui/podcasts.py`), beside the old worker of `ui/media.py`, so a podcast and a series can download at the same time until R5 puts both on one queue.

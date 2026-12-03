@@ -8,6 +8,7 @@ REPO_DIR = os.path.dirname(os.path.dirname(__file__))  # flux-tray/ root
 
 
 CONFIG_FILE = os.path.join(CONFIG_DIR, 'config.conf')
+MEDIA_DB_FILE = os.path.join(CONFIG_DIR, 'media.db')  # what the media code keeps in SQLite (see db.py)
 
 
 # Python files here add sources to the Media section (see "Media plugins" in the README).

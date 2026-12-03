@@ -89,12 +89,13 @@ def ensure_config():
             "# installed as dependencies that nothing needs any more, `xbps-query -O`).\n"
             "\n"
             "[media]\n"
-            "# Podcasts, series and movies: the app checks these sources, keeps the next\n"
-            "# unwatched episodes downloaded (with subtitles) and plays them in mpv.\n"
+            "# Series and movies (podcasts are in [podcasts], below): the app checks these\n"
+            "# sources, keeps the next unwatched episodes downloaded (with subtitles) and plays\n"
+            "# them in mpv.\n"
             "# path=<folder> downloads go to (default ~/videos)\n"
             "# interval=<minutes> between checks (default 60, minimum 10)\n"
-            "# ahead=<n> unwatched episodes kept downloaded per source (default 2; 0 downloads\n"
-            "# only when you click)\n"
+            "# ahead=<n> unwatched episodes kept downloaded per source and per podcast (default 2;\n"
+            "# 0 downloads only when you click)\n"
             "# screen=<width>x<height> the video size to download: the best that fits it, or the\n"
             "# smallest there is when none does (default: the monitor's own size)\n"
             "# ytdlp=<arguments> added to every yt-dlp run, e.g. -S res:720 --cookies-from-browser firefox\n"
@@ -109,13 +110,24 @@ def ensure_config():
             "# omdb_daily_limit=<n> requests to OMDb a day (default 1000, the free key's)\n"
             "# One source per line: url|display name (optional)|order (optional)\n"
             "#   url: an archive.org collection or item (https://archive.org/details/...),\n"
-            "#        a YouTube channel, playlist or video, or any podcast / video RSS or Atom feed.\n"
+            "#        a YouTube channel, playlist or video, or the RSS or Atom feed of a series (with\n"
+            "#        |oldest: a feed that starts at its latest episode is a podcast, see [podcasts]).\n"
             "#        yt-dlp:<url> reads any other site yt-dlp supports, and a plugin in\n"
             "#        addons/media-plugins of the checkout can add more (see the README)\n"
             "#   order: oldest (a series, from its first episode; the default for archive.org)\n"
-            "#          or newest (a podcast, from the latest; the default for feeds)\n"
+            "#          A source that starts at its latest episode (newest, the default for feeds) was a\n"
+            "#          podcast: those are read from [podcasts] now, and such a line here is not read.\n"
             "# https://archive.org/details/some-collection|Some Series\n"
-            "# https://example.com/podcast.xml|Some Podcast|newest\n"
+            "\n"
+            "[podcasts]\n"
+            "# Podcasts, audio or video: one per line, url|display name (optional)|options (optional).\n"
+            "#   url: an RSS or Atom feed, a YouTube channel or playlist, or yt-dlp:<url> for any other\n"
+            "#        site yt-dlp supports. The newest episode that is not watched comes first; the first\n"
+            "#        time a podcast is read only its latest episode waits, the older ones count as watched.\n"
+            "#   options: keep=<n> unwatched episodes kept downloaded for this podcast (default: ahead= of\n"
+            "#        [media]; 0 downloads only when you click). Files go to path= of [media].\n"
+            "# https://example.com/podcast.xml|Some Podcast\n"
+            "# https://www.youtube.com/@SomeChannel|Some Channel|keep=1\n"
             "\n"
             "[highlight]\n"
             "# News items whose title or categories contain one of these words pulse in\n"
@@ -172,7 +184,7 @@ def ensure_config():
 
 
 _CONFIG_SECTIONS = ('feeds', 'mute', 'twitch', 'weather', 'timer', 'youtube', 'updates', 'launcher', 'actions',
-                    'schedule', 'network', 'highlight', 'media')
+                    'schedule', 'network', 'highlight', 'media', 'podcasts')
 _CONFIG_RACY_NS = 2 * 10**9  # a file changed less than this long ago may be changed again within the same timestamp
 _config_snapshot_lock = threading.Lock()
 _config_snapshot = {'path': None, 'sig': None, 'text': None, 'sections': None, 'trusted': False}
@@ -788,3 +800,52 @@ def remove_media_sources(urls):
         return [line for line in lines if not is_wanted(line)]
 
     _edit_config_section('media', transform)
+
+
+DEFAULT_PODCAST_KEEP = None  # a podcast without keep= follows ahead= of [media]
+MAX_PODCAST_KEEP = MAX_MEDIA_AHEAD
+
+
+def _podcast_source_line(line):
+    """(source, display name or None, keep or None) when a line of [podcasts] names a podcast, None for anything
+    else. The options (the third column, words separated by spaces or commas) are `keep=<n>`: how many unwatched
+    episodes stay downloaded; anything else in it is ignored, as is a keep that is not a whole number."""
+    parts = [p.strip() for p in line.split('|', 2)]
+    url = parts[0]
+    if not _MEDIA_SOURCE_RE.match(url):
+        return None
+    name = parts[1] if len(parts) > 1 and parts[1] else None
+    keep = DEFAULT_PODCAST_KEEP
+    for word in re.split(r'[\s,]+', parts[2] if len(parts) > 2 else ''):
+        key, sep, value = word.partition('=')
+        if sep and key.lower() == 'keep' and value.isdigit():
+            keep = min(MAX_PODCAST_KEEP, int(value))
+    return url, name, keep
+
+
+def load_podcast_sources():
+    """[(source, display name or None, keep or None)] from [podcasts], de-duplicated (first line wins)."""
+    sources, seen = [], set()
+    for line in _read_config_sections()['podcasts']:
+        parsed = _podcast_source_line(line)
+        if parsed is None or parsed[0] in seen:
+            continue
+        seen.add(parsed[0])
+        sources.append(parsed)
+    return sources
+
+
+def remove_podcast_sources(urls):
+    """Takes every line of the given podcasts out of [podcasts]; the comments, the blank lines and the other
+    podcasts stay as they were."""
+    wanted = set(urls)
+    if not wanted & {url for url, _name, _keep in load_podcast_sources()}:
+        return  # nothing to take out; do not touch the file (or add an empty [podcasts])
+
+    def transform(lines):
+        def is_wanted(line):
+            parsed = None if line.lstrip().startswith('#') else _podcast_source_line(line.strip())
+            return parsed is not None and parsed[0] in wanted
+        return [line for line in lines if not is_wanted(line)]
+
+    _edit_config_section('podcasts', transform)

@@ -12,7 +12,10 @@ from .config import (
     load_weather_refresh_interval,
     load_youtube_check_interval,
 )
-from .constants import DEFAULT_HIGHLIGHT_WORDS, MEDIA_PLUGIN_DIR
+from .constants import DEFAULT_HIGHLIGHT_WORDS, MEDIA_DB_FILE, MEDIA_PLUGIN_DIR
+from .db import Db, MIGRATIONS, open_db
+from .log import _log
+from .podcasts import PODCAST_MIGRATIONS, PodcastStore
 from .state import load_media, load_state
 from .ui.connectivity import ConnectivityMixin
 from .ui.feeds import FeedsMixin
@@ -20,13 +23,15 @@ from .ui.icon import IconMixin
 from .mediasources import MediaSources
 from .ui.live import LiveMixin
 from .ui.media import MediaMixin
+from .ui.podcasts import PodcastsMixin
 from .ui.popup import PopupMixin, WINDOW_WIDTH
 from .ui.timer import TimerMixin
 from .ui.updates import UpdatesMixin
 from .ui.weather import WeatherMixin
 
 
-class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LiveMixin, MediaMixin, PopupMixin, TimerMixin, UpdatesMixin, WeatherMixin):
+class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LiveMixin, MediaMixin, PodcastsMixin, PopupMixin, TimerMixin, UpdatesMixin,
+               WeatherMixin):
     def __init__(self):
         ensure_config()
         self.state = load_state()
@@ -55,6 +60,7 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LiveMixin, MediaMixin, 
         self._media_current = None
         self._media_worker_running = False
         self._media_cancel = set()  # set of (url, episode_id) to cancel
+        self.init_podcasts(PodcastStore(_open_media_db()))
         self.popup = None
         self.popup_width = WINDOW_WIDTH  # WINDOW_WIDTH, or wider when the weather bar needs it (see _fit_popup_width)
         self.listbox = None
@@ -134,11 +140,14 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LiveMixin, MediaMixin, 
         GLib.timeout_add_seconds(load_youtube_check_interval(), self.periodic_youtube_check)
         GLib.timeout_add_seconds(5, self.initial_media_check)
         GLib.timeout_add_seconds(load_media_settings()['interval'], self.periodic_media_check)
+        GLib.timeout_add_seconds(5, self.initial_podcast_check)
+        GLib.timeout_add_seconds(load_media_settings()['interval'], self.periodic_podcast_check)
         # Discovery feed: periodic (uses media interval) and on manual refresh
         GLib.timeout_add_seconds(load_media_settings()['interval'], self.periodic_discovery_check)
         # Initial discovery check after 6 seconds (lets other checks run first)
         GLib.timeout_add_seconds(6, self.initial_discovery_check)
         self.watch_media_config()
+        self.watch_podcast_config()
         self._measure_screen()
         GLib.timeout_add_seconds(1, self._timer_tick)
         GLib.timeout_add_seconds(1, lambda: self.probe_connectivity() and False)
@@ -146,6 +155,19 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LiveMixin, MediaMixin, 
         GLib.timeout_add(BREAKING_PULSE_MS, self._breaking_pulse_tick)
         self._scheduled_active = self._current_scheduled_active()
         GLib.timeout_add_seconds(60, self._live_schedule_tick)
+
+
+def _open_media_db():
+    """media.db, with the tables of every part of the media code: the order of these tuples is the order the migrations were
+    released in, so a later part is added at the end and none is ever moved. A file that cannot be opened (locked, made by
+    a later version of the app, no room on the disk) is a reason to go on without keeping anything between runs, not
+    to stay out of the tray."""
+    migrations = MIGRATIONS + PODCAST_MIGRATIONS
+    try:
+        return open_db(MEDIA_DB_FILE, migrations)
+    except Exception as error:
+        _log(f'media.db could not be opened ({error!r}); what the media code keeps is not saved this time')
+        return Db(':memory:', migrations)
 
 
 socket.setdefaulttimeout(15)  # avoid feed fetches hanging indefinitely on slow/broken servers

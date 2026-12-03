@@ -97,10 +97,9 @@ class Stub:
     _follow_media_playback = rt.FluxTray._follow_media_playback
     mark_media_watched = rt.FluxTray.mark_media_watched
     media_source_urls = rt.FluxTray.media_source_urls
-    podcast_source_urls = rt.FluxTray.podcast_source_urls
     _shown_media_urls = rt.FluxTray._shown_media_urls
     _podcast_set = rt.FluxTray._podcast_set
-    _on_podcasts_new = rt.FluxTray._on_podcasts_new
+    _leftover_podcast_lines = rt.FluxTray._leftover_podcast_lines
     _refresh_media_accordions = rt.FluxTray._refresh_media_accordions
     build_media_row = rt.FluxTray.build_media_row
     _update_media_row = rt.FluxTray._update_media_row
@@ -376,13 +375,17 @@ class TestChecking(MediaCase):
         self.save_media.assert_called_with(stub.media)
         self.assertEqual(stub.media_registry.refreshed, 1)  # plugins are looked at before every check
 
-    def test_a_feed_is_a_podcast_and_starts_at_its_latest(self):
+    def test_a_podcast_line_left_in_media_is_not_read_any_more(self):
+        """The podcasts moved to [podcasts] (flux_tray/podcasts.py): a feed in [media] with no order, or `newest`, was a
+        podcast, and is left alone, not read as a series."""
         self.sources = [(POD, 'Pod', None)]
         stub = Stub()
         stub._plan_media_downloads = mock.Mock()
         stub.media_registry.listing(POD, ('Pod', [ep('a', 1), ep('b', 2), ep('c', 3)]))
         stub._check_media()
-        self.assertEqual(sorted(stub.media['sources'][POD]['watched']), ['a', 'b'])
+        stub.media_registry.by_source[POD].list_episodes.assert_not_called()
+        self.assertNotIn(POD, stub.media['sources'])
+        self.assertEqual(stub.media_errors, {})
 
     def test_the_configured_order_wins_over_the_drivers(self):
         self.sources = [(POD, 'Pod', 'oldest')]
@@ -403,30 +406,17 @@ class TestChecking(MediaCase):
         self.run_idle().assert_not_called()
         stub.on_new_items.assert_not_called()  # which is what plays the sound and opens the popup
 
-    def test_a_new_podcast_episode_is_announced_by_a_sound_alone(self):
-        self.sources = [(POD, 'Pod', None)]
-        stub = Stub()
-        stub._plan_media_downloads = mock.Mock()
-        stub.media['sources'][POD] = entry_with(ep('a', 1))
-        stub.media_registry.listing(POD, ('Pod', [ep('a', 1), ep('b', 2)]))
-        stub._check_media()
-        self.assertEqual(stub.media['sources'][POD]['new'], ['b'])
-        self.assertEqual(len(self.queued(stub, '_on_podcasts_new')), 1)
-        self.assertEqual(self.queued(stub, '_refresh_media_rows'), [])
-        self.run_idle().assert_called_once_with()
-        stub.on_new_items.assert_not_called()  # a podcast never opens the popup
-
-    def test_a_series_episode_stays_silent_when_a_podcast_has_one_too(self):
+    def test_a_podcast_line_left_in_media_does_not_stop_the_series_from_being_read(self):
         self.sources = [(URL, None, None), (POD, 'Pod', None)]
         stub = Stub()
         stub._plan_media_downloads = mock.Mock()
         stub.media['sources'][URL] = entry_with(ep('a', 1))
-        stub.media['sources'][POD] = entry_with(ep('a', 1))
         stub.media_registry.listing(URL, ('Show', [ep('a', 1), ep('b', 2)]))
         stub.media_registry.listing(POD, ('Pod', [ep('a', 1), ep('b', 2)]))
         stub._check_media()
-        self.assertEqual(len(self.queued(stub, '_on_podcasts_new')), 1)
-        self.run_idle().assert_called_once_with()  # the podcast's sound, once; the series adds none
+        self.assertEqual(stub.media['sources'][URL]['new'], ['b'])
+        self.assertEqual(list(stub.media['sources']), [URL])
+        self.run_idle().assert_not_called()  # no sound: the series is quiet and the podcast is not read here
         stub.on_new_items.assert_not_called()
 
     ADDED = 'fsonline_one:https://fsonline.one/film/show-2024'
@@ -506,7 +496,7 @@ class TestChecking(MediaCase):
         self.assertNotIn('discovery:imdb:tt1', stub.media_errors)
 
     def test_a_source_that_cannot_be_read_keeps_what_is_known_and_the_others_go_on(self):
-        self.sources = [(URL, None, None), (POD, None, None)]
+        self.sources = [(URL, None, None), (POD, None, 'oldest')]
         stub = Stub()
         stub._plan_media_downloads = mock.Mock()
         old = entry_with(ep('a', 1))
@@ -641,7 +631,7 @@ class TestChecking(MediaCase):
         thread.return_value.start.assert_called_once_with()
 
     def test_only_the_asked_for_sources_are_read(self):
-        self.sources = [(URL, None, None), (POD, None, None)]
+        self.sources = [(URL, None, None), (POD, None, 'oldest')]
         stub = Stub()
         stub._plan_media_downloads = mock.Mock()
         stub.media_registry.listing(URL, ('Show', [ep('a', 1)]))
@@ -650,25 +640,6 @@ class TestChecking(MediaCase):
         stub.media_registry.by_source[URL].list_episodes.assert_not_called()
         self.assertEqual(list(stub.media['sources']), [POD])
         stub._plan_media_downloads.assert_called_once_with()
-
-    def test_a_new_podcast_episode_plays_the_sound_and_does_not_open_a_closed_popup(self):
-        stub = Stub()
-        stub._refresh_media_rows = mock.Mock()
-        with mock.patch.object(rt, 'play_notification_sound') as sound:
-            self.assertFalse(stub._on_podcasts_new())
-        sound.assert_called_once_with()
-        stub.on_new_items.assert_not_called()
-        stub._refresh_media_rows.assert_not_called()
-
-    def test_with_the_popup_open_a_podcast_episode_sounds_and_the_rows_update(self):
-        stub = Stub()
-        stub.popup.get_visible.return_value = True
-        stub._refresh_media_rows = mock.Mock()
-        with mock.patch.object(rt, 'play_notification_sound') as sound:
-            stub._on_podcasts_new()
-        sound.assert_called_once_with()
-        stub._refresh_media_rows.assert_called_once_with()
-        stub.on_new_items.assert_not_called()
 
 
 class TestDescribeError(unittest.TestCase):
@@ -980,11 +951,11 @@ class TestPlanning(MediaCase):
         stub._plan_media_downloads()
         stub._enqueue_media.assert_called_once_with([])
 
-    def test_a_podcast_wants_its_newest_unwatched_first(self):
+    def test_a_podcast_line_left_in_media_downloads_nothing_more(self):
         self.sources = [(POD, 'Pod', None)]
         stub = self.stub(entry_with(ep('a', 1), ep('b', 2), ep('c', 3), watched=['c']), url=POD)
         stub._plan_media_downloads()
-        stub._enqueue_media.assert_called_once_with([(POD, 'b'), (POD, 'a')])
+        stub._enqueue_media.assert_called_once_with([])
 
     def test_sources_not_read_yet_or_no_longer_configured_are_ignored(self):
         self.sources = [(URL, None, None), (POD, None, None)]
@@ -1822,9 +1793,9 @@ class TestRows(MediaCase):
         stub.media['sources'][URL] = entry_with(ep('a', 1))
         stub.media['sources']['https://c.example/x'] = entry_with()  # read, but nothing in it yet
         stub.media['sources']['https://removed.example/'] = entry_with(ep('a', 1))
-        # Dynamic sources (from discovery clicks) prepended, then config sources in config order; the podcast has its own list
+        # Dynamic sources (from discovery clicks) prepended, then config sources in config order; a podcast line left in
+        # [media] is not a row of this list
         self.assertEqual(stub.media_source_urls(), ['https://removed.example/', URL])
-        self.assertEqual(stub.podcast_source_urls(), [POD])
 
     def test_a_source_that_could_not_be_read_is_listed_too(self):
         self.sources = [(URL, None, None), (POD, None, None)]
@@ -1855,30 +1826,19 @@ class TestRows(MediaCase):
         stub.media_errors[nobody] = 'no source handler for x'
         self.assertEqual(stub._podcast_set([nobody]), set())
         self.assertEqual(stub.media_source_urls(), [nobody])
-        self.assertEqual(stub.podcast_source_urls(), [])
+        self.assertEqual(stub._leftover_podcast_lines(), [])
 
-    def test_the_podcasts_list_has_the_podcasts_with_something_to_watch_only(self):
+    def test_the_lines_left_in_media_that_were_podcasts_are_named_in_config_order(self):
+        self.sources = [(POD, 'Pod', None), (URL, None, None), (POD2, None, 'newest')]
+        stub = Stub()
+        stub.media_registry.by_source[POD2] = FakeDriver('feed', 'oldest')
+        self.assertEqual(stub._leftover_podcast_lines(), [(POD, 'Pod'), (POD2, None)])  # the configured order wins over the driver's
+
+    def test_a_podcast_line_left_in_media_is_not_a_row_of_the_media_list(self):
         self.sources = [(POD, None, None)]
         stub = Stub()
-        stub.media['sources'][POD] = entry_with(ep('a', 1), watched=['a'])
-        self.assertEqual(stub.podcast_source_urls(), [])  # all watched: no Podcasts accordion
         stub.media['sources'][POD] = entry_with(ep('a', 1), ep('b', 2), watched=['a'])
-        self.assertEqual(stub.podcast_source_urls(), [POD])
-        self.assertEqual(stub.media_source_urls(), [])  # and nothing of it is left in Media
-
-    def test_a_podcast_that_cannot_be_read_does_not_show_the_accordion_by_itself(self):
-        self.sources = [(POD, None, None)]
-        stub = Stub()
-        stub.media_errors[POD] = 'timed out'
-        self.assertEqual(stub.podcast_source_urls(), [])
-
-    def test_a_podcast_that_cannot_be_read_is_listed_with_one_that_has_something_new(self):
-        self.sources = [(POD, None, None), (POD2, None, None)]
-        stub = Stub()
-        stub.media_registry.by_source[POD2] = FakeDriver('feed', 'newest')
-        stub.media_errors[POD] = 'timed out'
-        stub.media['sources'][POD2] = entry_with(ep('a', 1), ep('b', 2), watched=['a'])
-        self.assertEqual(stub.podcast_source_urls(), [POD, POD2])  # so the failure can be retried
+        self.assertEqual(stub.media_source_urls(), [])
 
     def test_a_row_for_a_source_that_never_read_shows_its_error(self):
         stub = Stub()

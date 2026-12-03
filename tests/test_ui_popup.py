@@ -390,6 +390,8 @@ class TestRefreshListOrphans(unittest.TestCase):
             self.media_source_urls = lambda: list(self.media_urls)
             self.podcast_urls = []
             self.podcast_source_urls = lambda: list(self.podcast_urls)
+            self.podcast_notice_text = ''  # what the Podcasts accordion says about podcast lines left in [media]
+            self.podcast_notice = lambda: self.podcast_notice_text
             self.media_discovery_urls = []
             self.discovery_source_urls = lambda: list(self.media_discovery_urls)
             self.build_media_row = mock.Mock(return_value=mock.MagicMock())
@@ -468,6 +470,19 @@ class TestRefreshListOrphans(unittest.TestCase):
         stub.podcast_urls = ['https://example.com/pod.xml']
         self.refresh(stub)
         stub.popup.hide.assert_called()
+
+    def test_the_notice_about_podcast_lines_left_in_media_never_holds_an_open_popup(self):
+        stub = self.Stub({}, popup_visible=True)
+        stub.podcast_notice_text = '1 podcast is still in [media]'
+        self.refresh(stub)
+        stub.popup.hide.assert_called()
+
+    def test_a_popup_opened_by_hand_shows_the_notice_so_that_it_is_seen(self):
+        stub = self.Stub({})  # not showing yet: the hand-opened case
+        stub.podcast_notice_text = '1 podcast is still in [media]'
+        self.refresh(stub)
+        stub.popup.hide.assert_not_called()
+        stub._podcast_accordion.refresh.assert_called()
 
     def test_unread_news_still_holds_the_popup_whatever_else_is_ready(self):
         stub = self.Stub({'unread': self.unread()}, popup_visible=True)

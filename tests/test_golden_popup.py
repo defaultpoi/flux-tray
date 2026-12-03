@@ -58,6 +58,9 @@ class TestPopupAppearance(unittest.TestCase):
     def test_removing_the_watched_sources_through_the_menu_end_to_end(self):
         self.check('media_removed')
 
+    def test_a_podcast_line_left_in_media_is_named_in_the_podcasts_accordion(self):
+        self.check('podcast_notice')
+
     def test_the_weather_bar_with_alerts_ahead_in_both_slides_and_the_colours_gtk_computes(self):
         self.check('weather_alerts')
 

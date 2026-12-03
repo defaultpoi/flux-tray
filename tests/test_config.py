@@ -982,5 +982,97 @@ class TestTheConfigIsParsedOncePerChange(TmpConfigCase):
         self.old_file('[feeds]\nhttps://a.example/x\n[nonsense]\nx\n')
         sections = rt._read_config_sections()
         self.assertEqual(sorted(sections), sorted(['feeds', 'mute', 'twitch', 'weather', 'timer', 'youtube', 'updates',
-                                                   'launcher', 'actions', 'schedule', 'network', 'highlight', 'media']))
+                                                   'launcher', 'actions', 'schedule', 'network', 'highlight', 'media', 'podcasts']))
         self.assertNotIn('nonsense', sections)
+
+
+class TestPodcastSources(TmpConfigCase):
+    def test_a_podcast_is_a_url_a_name_and_options(self):
+        self.conf('[podcasts]\nhttps://example.com/pod.xml|A Podcast|keep=3\nhttps://example.com/other.xml\n'
+                  'https://example.com/named.xml|Named\nhttps://example.com/opts.xml||keep=1\n')
+        self.assertEqual(rt.load_podcast_sources(), [
+            ('https://example.com/pod.xml', 'A Podcast', 3),
+            ('https://example.com/other.xml', None, None),
+            ('https://example.com/named.xml', 'Named', None),
+            ('https://example.com/opts.xml', None, 1)])
+
+    def test_keep_zero_is_allowed_and_means_download_only_on_a_click(self):
+        self.conf('[podcasts]\nhttps://example.com/pod.xml|P|keep=0\n')
+        self.assertEqual(rt.load_podcast_sources(), [('https://example.com/pod.xml', 'P', 0)])
+
+    def test_a_keep_that_is_not_a_whole_number_is_ignored_and_a_big_one_is_cut(self):
+        self.conf('[podcasts]\nhttps://a.example/x|A|keep=many\nhttps://b.example/x|B|keep=-2\nhttps://c.example/x|C|keep=500\n'
+                  'https://d.example/x|D|keep=\n')
+        self.assertEqual([k for _u, _n, k in rt.load_podcast_sources()], [None, None, rt.MAX_PODCAST_KEEP, None])
+
+    def test_options_are_separated_by_spaces_or_commas_and_the_unknown_ones_are_ignored(self):
+        self.conf('[podcasts]\nhttps://a.example/x|A|loud, keep=2 shiny\nhttps://b.example/x|B|KEEP=4\n')
+        self.assertEqual([k for _u, _n, k in rt.load_podcast_sources()], [2, 4])
+
+    def test_a_youtube_channel_and_a_yt_dlp_line_are_podcasts_too(self):
+        self.conf('[podcasts]\nhttps://www.youtube.com/@SomeChannel|Some Channel|keep=1\nyt-dlp:https://vimeo.com/channels/x|Staff\n')
+        self.assertEqual([u for u, _n, _k in rt.load_podcast_sources()],
+                         ['https://www.youtube.com/@SomeChannel', 'yt-dlp:https://vimeo.com/channels/x'])
+
+    def test_duplicates_and_lines_that_are_not_podcasts_are_skipped(self):
+        self.conf('[podcasts]\nhttps://a.example/x|First\nhttps://a.example/x|Second\nnot a url\njust text\nkeep=3\n# https://c.example/x\n')
+        self.assertEqual(rt.load_podcast_sources(), [('https://a.example/x', 'First', None)])
+
+    def test_the_lines_of_media_are_not_podcasts(self):
+        self.conf('[media]\nhttps://example.com/pod.xml|A Podcast|newest\n')
+        self.assertEqual(rt.load_podcast_sources(), [])
+
+    def test_the_lines_of_podcasts_are_not_media_sources(self):
+        self.conf('[podcasts]\nhttps://example.com/pod.xml|A Podcast\n')
+        self.assertEqual(rt.load_media_sources(), [])
+
+    def test_there_is_no_section_and_there_is_no_file(self):
+        self.conf('[media]\nahead=1\n')
+        self.assertEqual(rt.load_podcast_sources(), [])
+        os.remove(rt.CONFIG_FILE)
+        self.assertEqual(rt.load_podcast_sources(), [])
+
+    def test_the_template_documents_the_podcasts(self):
+        rt.ensure_config()
+        with open(rt.CONFIG_FILE) as f:
+            text = f.read()
+        self.assertIn('\n[podcasts]\n', text)
+        self.assertIn('keep=<n>', text)
+        self.assertEqual(rt.load_podcast_sources(), [])  # the examples are comments
+
+
+class TestRemovePodcastSources(TmpConfigCase):
+    CONFIG = ('# my config\n[media]\nahead=1\nhttps://archive.org/details/film|The Film|oldest\n\n[podcasts]\n# the podcasts\n'
+              'https://example.com/pod.xml|Podcast|keep=2\nhttps://example.com/other.xml\n# https://example.com/old.xml|Old\n\n'
+              '[twitch]\nsomechannel\n')
+
+    def text(self):
+        with open(rt.CONFIG_FILE) as f:
+            return f.read()
+
+    def test_the_line_of_a_podcast_goes_and_everything_else_stays_as_it_was(self):
+        self.conf(self.CONFIG)
+        rt.remove_podcast_sources(['https://example.com/pod.xml'])
+        self.assertEqual(self.text(), self.CONFIG.replace('https://example.com/pod.xml|Podcast|keep=2\n', ''))
+
+    def test_several_podcasts_at_once_and_a_podcast_written_twice(self):
+        self.conf('[podcasts]\nhttps://a.example/x|One\nhttps://b.example/x\nhttps://a.example/x|Two\nhttps://c.example/x\n')
+        rt.remove_podcast_sources(['https://a.example/x', 'https://c.example/x'])
+        self.assertEqual(self.text(), '[podcasts]\nhttps://b.example/x\n')
+
+    def test_a_comment_that_mentions_a_podcast_is_not_a_podcast(self):
+        self.conf(self.CONFIG)
+        rt.remove_podcast_sources(['https://example.com/old.xml'])
+        self.assertEqual(self.text(), self.CONFIG)
+
+    def test_a_podcast_line_in_media_is_not_touched(self):
+        self.conf('[media]\nhttps://example.com/pod.xml|In media\n[podcasts]\nhttps://example.com/pod.xml|In podcasts\n')
+        rt.remove_podcast_sources(['https://example.com/pod.xml'])
+        self.assertEqual(self.text(), '[media]\nhttps://example.com/pod.xml|In media\n[podcasts]\n')
+
+    def test_nothing_to_take_out_leaves_the_file_alone_and_adds_no_section(self):
+        self.conf('[media]\nahead=1\n')
+        before = os.stat(rt.CONFIG_FILE).st_mtime_ns
+        rt.remove_podcast_sources(['https://example.com/pod.xml'])
+        self.assertEqual(self.text(), '[media]\nahead=1\n')
+        self.assertEqual(os.stat(rt.CONFIG_FILE).st_mtime_ns, before)

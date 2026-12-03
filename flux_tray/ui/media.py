@@ -11,7 +11,7 @@ import unicodedata
 from ..gi_env import GLib, Gdk, GdkPixbuf, Gio, Gtk, Pango
 from ..config import load_media_movies, load_media_settings, load_media_sources, remove_media_sources
 from ..constants import CONFIG_FILE
-from ..desktop import move_to_trash, play_notification_sound, primary_monitor_size
+from ..desktop import move_to_trash, primary_monitor_size
 from ..fileutil import remove_empty_dirs
 from ..hls import DownloadCancelled, is_hls
 from ..media import (
@@ -807,6 +807,14 @@ class MediaMixin:
                 found.add(url)
         return found
 
+    def _leftover_podcast_lines(self):
+        """[(source, display name or None)] of the lines of [media] that were podcasts before the podcasts moved to
+        [podcasts] (see `_podcast_set`), in config order: nothing reads them now, and the Podcasts accordion names them.
+        Takes the media lock: call it without."""
+        lines = load_media_sources()
+        podcasts = self._podcast_set([url for url, _name, _order in lines])
+        return [(url, name) for url, name, _order in lines if url in podcasts]
+
     def _movie_sources(self):
         """Every source that is a film (a set). Takes the media lock: call it without."""
         with self._media_data_lock:
@@ -848,7 +856,7 @@ class MediaMixin:
         """Reads every configured source and every source added by a click (or those in `only`),
         remembers what is new, then queues the downloads. A source that cannot be read keeps what is
         known of it. A full check also looks for the titles on the watch list."""
-        new_total = new_podcasts = 0
+        new_total = 0
         self.media_registry.refresh()  # picks up plugins that were added or edited
         if only is None:
             self._release_lost_sources()  # before the sources are listed: a title whose plugin is gone is not read
@@ -858,6 +866,7 @@ class MediaMixin:
             sources += [(url, None) for url, entry in self.media['sources'].items()
                         if url not in configured_urls and not url.startswith('discovery:') and not entry.get('paused')]
         podcasts = self._podcast_set([url for url, _configured in sources])  # outside the media lock: it takes it
+        sources = [(url, configured) for url, configured in sources if url not in podcasts]  # [podcasts] reads those now
         if only is None:
             self._search_watched()  # a title found now is read below, with the rest
         for url, configured in sources:
@@ -874,14 +883,10 @@ class MediaMixin:
             self.media_errors.pop(url, None)
             with self._media_data_lock:
                 entry = self.media['sources'].setdefault(url, new_media_entry())
-                new_count = len(merge_episodes(entry, title, episodes, configured or driver.order))
-                if url in podcasts:
-                    new_podcasts += new_count  # a podcast's new episode only sounds; a series' or a film's makes no sound at all
-                else:
-                    new_total += new_count
+                new_total += len(merge_episodes(entry, title, episodes, configured or driver.order))
                 save_media(self.media)
 
-        GLib.idle_add(self._on_podcasts_new if new_podcasts else self._refresh_media_rows)
+        GLib.idle_add(self._refresh_media_rows)
         self._plan_media_downloads()
         # Trigger background metadata cache refresh only when new episodes found
         if new_total > 0:
@@ -927,12 +932,6 @@ class MediaMixin:
             self._refresh_media_rows()
         return False
 
-    def _on_podcasts_new(self):
-        play_notification_sound()  # only the sound: a podcast never opens the popup by itself
-        if self.popup and self.popup.get_visible():
-            self._refresh_media_rows()
-        return False
-
     # ---- downloads -----------------------------------------------------------
 
     @staticmethod
@@ -958,11 +957,12 @@ class MediaMixin:
                 elif hasattr(self.media_registry, 'by_source'):
                     # Test FakeRegistry has by_source dict
                     plugin_names = set(d.name for d in self.media_registry.by_source.values())
+            leftover = self._podcast_set(list(config_sources))  # outside the media lock: it takes it
             with self._media_data_lock:
                 # Configured sources
                 for url, _name, order in load_media_sources():
                     entry = self.media['sources'].get(url)
-                    if entry:
+                    if entry and url not in leftover:
                         for episode in upcoming(entry['episodes'], entry['watched'], self._effective_order(url, order), ahead):
                             if not self._media_file_ready(entry, episode['id']):
                                 wanted.append((url, episode['id']))
@@ -1595,6 +1595,10 @@ class MediaMixin:
 
     def _show_media_menu(self, row, event):
         """Popover on a media row (right-click), placed the way the feed menu is."""
+        self._show_row_menu(row, event, lambda popover: self._media_menu_content(row.media_source, popover))
+
+    def _show_row_menu(self, row, event, content):
+        """A popover on a row of the media or podcast lists, holding what `content(popover)` builds."""
         popover = Gtk.Popover.new(row)
         allocation = row.get_allocation()
         rect = Gdk.Rectangle()
@@ -1606,7 +1610,7 @@ class MediaMixin:
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.set_propagate_natural_height(True)
         scroller.set_max_content_height(max_height)
-        scroller.add(self._media_menu_content(row.media_source, popover))
+        scroller.add(content(popover))
         popover.add(scroller)
         popover.connect('closed', self.on_launcher_closed)
         self._launcher_open = True  # the guard the Launch list and the feed menu use: the popup stays under it
@@ -1625,16 +1629,6 @@ class MediaMixin:
         urls = self._shown_media_urls()
         podcasts = self._podcast_set(urls)
         return [u for u in urls if u not in podcasts]
-
-    def podcast_source_urls(self):
-        """The rows of the Podcasts accordion: the podcasts with an episode to watch or one being
-        downloaded and, once there is one, those that cannot be read (so a failure can be retried).
-        Empty when nothing is new: the accordion is then not shown at all."""
-        shown = self._shown_media_urls()
-        podcasts = self._podcast_set(shown)
-        if not any(u in podcasts for u in self._shown_media_urls(errors=False)):
-            return []
-        return [u for u in shown if u in podcasts]
 
     def _shown_media_urls(self, errors=True):
         """The configured sources that have been read at least once, or that could not
@@ -2169,9 +2163,6 @@ class MediaMixin:
             accordion = getattr(self, '_media_accordion', None)
             if accordion is not None and getattr(accordion, 'watch_listbox', None) is not None:
                 lists.append(accordion.watch_listbox)  # the media rows live in the Watch tab, not in the news list
-            podcasts = getattr(self, '_podcast_accordion', None)
-            if podcasts is not None and getattr(podcasts, 'listbox', None) is not None:
-                lists.append(podcasts.listbox)
             for listbox in lists:
                 for row in listbox.get_children():
                     if hasattr(row, 'media_source'):
@@ -2760,113 +2751,3 @@ class MediaAccordion:
     def collapse(self):
         if self.revealer.get_reveal_child():
             self.revealer.set_reveal_child(False)
-
-
-# ===== PodcastAccordion: the podcasts with something to watch ================
-
-class PodcastAccordion:
-    """A slide-up accordion like MediaAccordion, with one list: the podcasts that have episodes to
-    watch. It is not shown at all while there are none, so it appears only when something is new."""
-
-    def __init__(self, parent):
-        self.parent = parent  # The PopupMixin instance
-        self.revealer = None
-        self.header_button = None
-        self.header_label = None
-        self.scroller = None
-        self.listbox = None
-        self._hovered_row = None
-
-    def build(self):
-        """The header button and the revealer under it; both hidden until `refresh` finds a podcast."""
-        self.header_button = Gtk.Button()
-        self.header_button.set_relief(Gtk.ReliefStyle.NONE)
-        self.header_button.get_style_context().add_class('media-accordion-header')
-        self.header_button.connect('clicked', self._on_header_clicked)
-        header_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        header_box.set_margin_start(6)
-        header_box.set_margin_end(6)
-        header_box.set_margin_top(4)
-        header_box.set_margin_bottom(4)
-        header_box.set_halign(Gtk.Align.CENTER)
-        header_box.set_hexpand(True)
-        self.header_label = Gtk.Label(label='Podcasts')
-        self.header_label.set_xalign(0.5)
-        self.header_label.set_hexpand(True)
-        header_box.pack_start(self.header_label, True, True, 0)
-        self.header_button.add(header_box)
-
-        self.revealer = Gtk.Revealer()
-        self.revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_UP)
-        self.revealer.set_transition_duration(200)
-        self.revealer.set_reveal_child(False)  # collapsed by default
-
-        self.listbox = Gtk.ListBox()
-        self.listbox.set_selection_mode(Gtk.SelectionMode.NONE)
-        self.listbox.connect('row-activated', self._on_row_activated)
-        self.listbox.connect('button-press-event', self._on_button_press)
-        self.listbox.connect('motion-notify-event', self._on_listbox_motion)
-        self.listbox.connect('leave-notify-event', self._on_listbox_leave)
-        self.listbox.set_events(self.listbox.get_events() | Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
-        self.scroller = Gtk.ScrolledWindow()
-        self.scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self.scroller.set_propagate_natural_height(True)  # as tall as its rows, up to...
-        try:
-            display = Gdk.Display.get_default()
-            monitor = display.get_primary_monitor() or display.get_monitor(0)
-            screen_height = monitor.get_geometry().height
-        except Exception:
-            screen_height = 1080
-        self.scroller.set_max_content_height(int(screen_height * 0.3))  # ...a third of the screen, then it scrolls
-        self.scroller.add(self.listbox)
-        self.revealer.add(self.scroller)
-
-        # show_all() on the popup must not reveal them: they show only while there is a podcast. The children
-        # are shown one by one first, because no_show_all also stops show_all() on the widget that has it.
-        header_box.show_all()
-        self.scroller.show_all()
-        for widget in (self.header_button, self.revealer):
-            widget.set_no_show_all(True)
-            widget.hide()
-        return self.header_button, self.revealer
-
-    # the same behaviour as in MediaAccordion: toggling, and the metadata popover under the pointer
-    _on_header_clicked = MediaAccordion._on_header_clicked
-    _on_listbox_motion = MediaAccordion._on_listbox_motion
-    _on_listbox_leave = MediaAccordion._on_listbox_leave
-
-    def dispose(self):
-        """As MediaAccordion.dispose."""
-        _destroy_rows(self.listbox)
-        self._hovered_row = None
-
-    def refresh(self):
-        """Rebuilds the rows. With no podcast to show the header and the list are hidden."""
-        for child in self.listbox.get_children():
-            self.listbox.remove(child)
-        for url in self.parent.podcast_source_urls():
-            row = self.parent.build_media_row(url)
-            if row:
-                self.listbox.add(row)
-        count = len(self.listbox.get_children())
-        if count:
-            self.header_label.set_markup(f'<b>Podcasts</b> <span size="small">({count})</span>')
-            self.listbox.show_all()
-            self.header_button.show()
-            self.revealer.show()
-        else:
-            self.revealer.set_reveal_child(False)
-            self.header_button.hide()
-            self.revealer.hide()
-
-    def _on_row_activated(self, _listbox, row):
-        if hasattr(row, 'media_source'):
-            self.parent.on_media_row_clicked(row.media_source)
-
-    def _on_button_press(self, _listbox, event):
-        if event.button == 3:  # right-click
-            row = self.listbox.get_row_at_y(int(event.y))
-            if row and hasattr(row, 'media_source'):
-                self.parent._show_media_menu(row, event)
-                return True
-        return False

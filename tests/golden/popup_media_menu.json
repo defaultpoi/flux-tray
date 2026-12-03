@@ -36,29 +36,6 @@
      "tooltip": "1 unwatched episode left",
      "type": "Button",
      "visible": false
-    },
-    {
-     "children": [
-      {
-       "ellipsize": "none",
-       "markup": false,
-       "sensitive": true,
-       "text": "Remove all 2 fully watched",
-       "type": "Label",
-       "visible": true,
-       "wrap": false,
-       "xalign": 0.5
-      }
-     ],
-     "classes": [
-      "text-button"
-     ],
-     "sensitive": true,
-     "text": "Remove all 2 fully watched",
-     "tooltip": "Takes these out of [media]: Example Series, Example Film. Downloaded files stay on disk; a movie's file goes to the Trash.",
-     "tooltip_markup": "Takes these out of [media]: Example Series, Example Film. Downloaded files stay on disk; a movie&apos;s file goes to the Trash.",
-     "type": "Button",
-     "visible": false
     }
    ],
    "classes": [

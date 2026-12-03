@@ -1486,7 +1486,7 @@
              {
               "activatable": true,
               "attrs": {
-               "media_source": "https://media.example/feed.xml"
+               "podcast_source": "https://media.example/feed.xml"
               },
               "children": [
                {

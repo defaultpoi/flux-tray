@@ -1,9 +1,11 @@
 """Builds the real popup from fixed data and prints its widget tree as JSON.
 
-Usage: render_popup.py full|quiet|media_menu|media_removed|weather_alerts. `full` shows every
+Usage: render_popup.py full|quiet|media_menu|media_removed|podcast_notice|weather_alerts. `full` shows every
 section; `quiet` has only a saved item, so the popup says there is nothing unread;
 `media_menu` has a podcast with an episode left, a series and a film that are all
-watched, and prints the right-click menu of each of their rows; `media_removed`
+watched, and prints the right-click menu of each of their rows; `podcast_notice`
+has a podcast line left in [media], where nothing reads it any more, and shows
+the notice the Podcasts accordion puts at its top; `media_removed`
 presses "Remove all 2 fully watched" in the series' menu and prints what is left
 (the popup, config.conf, the sources in media.json); `weather_alerts` has a forecast
 with alerts for some of its days, and prints the weather bar in both views, with the
@@ -56,8 +58,10 @@ examplechan|Example Channel
 path=~/videos
 interval=60
 ahead=0
-https://media.example/feed.xml|Example Podcast|newest
 https://media.example/series.xml|Example Series|oldest
+
+[podcasts]
+https://media.example/feed.xml|Example Podcast
 """
 
 STATE = {
@@ -84,12 +88,8 @@ def episode(number, title, date):
     return {'id': f'ep{number}', 'title': title, 'date': date, 'season': 1, 'episode': number}
 
 
+PODCAST = 'https://media.example/feed.xml'  # in [podcasts]: its episodes are in media.db, seeded by seed_podcasts()
 MEDIA = {'sources': {
-    'https://media.example/feed.xml': {
-        'title': 'Example Podcast', 'baselined': True,
-        'episodes': [episode(1, 'Example Podcast S01E01 First', '2026-10-01'), episode(2, 'Example Podcast S01E02 Second', '2026-10-08')],
-        'known': ['ep1', 'ep2'], 'new': ['ep2'], 'watched': ['ep1'], 'files': {}, 'last_watched': None,
-    },
     'https://media.example/series.xml': {
         'title': 'Example Series', 'baselined': True,
         'episodes': [episode(1, 'Example Series S01E01 Pilot', '2026-09-01'), episode(2, 'Example Series S01E02 Next', '2026-09-08')],
@@ -103,7 +103,8 @@ if SCENARIO == 'quiet':
     MEDIA = {'sources': {}}
 elif SCENARIO in ('media_menu', 'media_removed'):
     import copy
-    CONFIG += 'https://media.example/film.xml|Example Film|movie\n'
+    CONFIG = CONFIG.replace('https://media.example/series.xml|Example Series|oldest\n',
+                            'https://media.example/series.xml|Example Series|oldest\nhttps://media.example/film.xml|Example Film|movie\n')
     STATE = {'seen': {}, 'unread': [], 'read_later': STATE['read_later']}
     MEDIA = copy.deepcopy(MEDIA)
     MEDIA['sources']['https://media.example/series.xml']['watched'] = ['ep1', 'ep2']
@@ -116,6 +117,12 @@ elif SCENARIO in ('media_menu', 'media_removed'):
         'title': 'Example Film', 'baselined': True, 'episodes': [episode(1, 'Example Film', '2026-08-01')],
         'known': ['ep1'], 'new': [], 'watched': ['ep1'], 'files': {'ep1': {'video': str(film_file), 'subs': []}},
         'last_watched': {'id': 'ep1', 'title': 'Example Film', 'at': NOW - 3600}, 'remove_at': NOW + 5 * 3600}
+elif SCENARIO == 'podcast_notice':
+    CONFIG = CONFIG.replace('\n[podcasts]\n' + PODCAST + '|Example Podcast\n', '').replace(
+        'https://media.example/series.xml|Example Series|oldest\n',
+        'https://media.example/series.xml|Example Series|oldest\nhttps://media.example/old-feed.xml|Old Podcast|newest\n')
+    STATE = {'seen': {}, 'unread': [], 'read_later': STATE['read_later']}
+    MEDIA = {'sources': {}}
 elif SCENARIO == 'weather_alerts':
     STATE = {'seen': {}, 'unread': [], 'read_later': STATE['read_later']}
     MEDIA = {'sources': {}}
@@ -136,7 +143,7 @@ import flux_tray.app as app_module  # noqa: E402
 
 GLib.timeout_add = lambda *a, **k: 0
 GLib.timeout_add_seconds = lambda *a, **k: 0
-for name in ('probe_connectivity', 'check_orphans_if_due', 'watch_media_config', '_measure_screen'):
+for name in ('probe_connectivity', 'check_orphans_if_due', 'watch_media_config', 'watch_podcast_config', '_measure_screen'):
     setattr(app_module.FluxTray, name, lambda self, *a, **k: None)
 
 SIMPLE = (str, int, float, bool)
@@ -205,10 +212,28 @@ def walk(widget):
             yield from walk(child)
 
 
+def seed_podcasts():
+    """What media.db holds of the podcast: read once (its first episode waited), then a second episode came, and the first
+    counted as watched."""
+    from flux_tray.constants import MEDIA_DB_FILE
+    from flux_tray.db import MIGRATIONS, open_db
+    from flux_tray.podcasts import PODCAST_MIGRATIONS, PodcastStore
+    db = open_db(MEDIA_DB_FILE, MIGRATIONS + PODCAST_MIGRATIONS)
+    store = PodcastStore(db)
+    first = {'id': 'ep1', 'title': 'Example Podcast S01E01 First', 'date': '2026-10-01', 'url': 'https://media.example/ep1.mp3', 'ext': '.mp3'}
+    second = {'id': 'ep2', 'title': 'Example Podcast S01E02 Second', 'date': '2026-10-08', 'url': 'https://media.example/ep2.mp3', 'ext': '.mp3'}
+    store.merge(PODCAST, 'Example Podcast', [first])
+    store.merge(PODCAST, 'Example Podcast', [second, first])
+    store.mark_watched(PODCAST, 'ep1', 0.0)  # watched, but not by playing it: nothing to take back
+    db.close()
+
+
 def media_scenario(tray):
     series = 'https://media.example/series.xml'
     if SCENARIO == 'media_menu':
-        return {'menus': {url: describe(tray._media_menu_content(url, Gtk.Popover())) for url in MEDIA['sources']}}
+        menus = {url: describe(tray._media_menu_content(url, Gtk.Popover())) for url in MEDIA['sources']}
+        menus[PODCAST] = describe(tray._podcast_menu_content(PODCAST, Gtk.Popover()))
+        return {'menus': menus}
     menu = tray._media_menu_content(series, Gtk.Popover())
     button = next(w for w in walk(menu) if isinstance(w, Gtk.Button) and (w.get_label() or '').startswith('Remove all'))
     before = set(threading.enumerate())
@@ -286,6 +311,8 @@ def weather_scenario(tray):
 
 def main():
     from flux_tray.ui.popup import POPUP_CSS
+    if SCENARIO in ('full', 'media_menu', 'media_removed'):
+        seed_podcasts()
     tray = app_module.FluxTray()
     tray.show_popup()
     pump()
