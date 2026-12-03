@@ -252,7 +252,7 @@ nobody has dealt with blocks R6. The first draft of that table, from the row tit
 **R1. Done** (`ac2446f` the config snapshot, `2dc9b10` `db.py` and the amended rules, `7db1ace` `dlqueue.py`). `db.py` and
 `dlqueue.py` with their tests, the config snapshot (one parse per change of the file), the amended rules in ARCHITECTURE.md.
 Owner sees nothing: the app does not use the db or the queue yet.
-**R2.** Podcasts: `podcasts.py`, `ui/podcasts.py`, `[podcasts]`, ETag
+**R2. Done** (`ec2ac39`). Podcasts: `podcasts.py`, `ui/podcasts.py`, `[podcasts]`, ETag
 reads, F52 rewritten and F62 added; the old podcast code leaves `ui/media.py`. The smallest piece, to prove the shared parts
 and the way of working. The owner sees: podcasts are read from `[podcasts]` and live at once (no `engine=new`); the
 podcast lines still in `[media]` are not read and are named in a notice at the top of the Podcasts accordion, to be moved by
