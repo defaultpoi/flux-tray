@@ -163,14 +163,15 @@ def stream_window_title(site, channel, title=None):
     return ' \u00b7 '.join(p for p in (site, channel, title) if p)
 
 
-def _mpv_ipc(commands, timeout=2.0):
+def _mpv_ipc(commands, timeout=2.0, socket_path=None):
     """Sends mpv JSON-IPC commands (each a list, e.g. ['loadfile', url,
     'replace']) and waits for one reply per command. True only if mpv is
-    reachable and every command answered 'success'."""
+    reachable and every command answered 'success'. `socket_path` is the socket
+    of another mpv (the audio one, see audio.py); the shared video mpv by default."""
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     sock.settimeout(timeout)
     try:
-        sock.connect(MPV_IPC_SOCKET)
+        sock.connect(socket_path or MPV_IPC_SOCKET)
         for command in commands:
             sock.sendall((json.dumps({'command': command}) + '\n').encode())
         pending = len(commands)
@@ -245,10 +246,18 @@ def _mpv_loadfile_has_index():
     return version is None or version >= (0, 38)
 
 
+VIDEO_START_HOOKS = []  # called, with no arguments, before anything is played in the shared video mpv (the music pauses)
+
+
 def _load_in_mpv(stream_url, title, start=None):
     """Plays stream_url in the shared mpv window (replacing what's there), from
     `start` seconds in if given. If mpv does not take the start (a form of the command
     it does not know), the file is played from the beginning rather than not at all."""
+    for hook in VIDEO_START_HOOKS:
+        try:
+            hook()
+        except Exception as error:  # a hook is never a reason not to play
+            _log(f'a hook before playing failed: {error!r}')
     plain = ['loadfile', stream_url, 'replace']
     load = plain
     if start:
@@ -272,13 +281,14 @@ def mpv_append_playlist(path, title):
     return _mpv_ipc([['loadfile', path, 'append-play'], ['set_property', 'force-media-title', title]])
 
 
-def _mpv_get_properties(names, timeout=2.0):
+def _mpv_get_properties(names, timeout=2.0, socket_path=None):
     """{name: value} for mpv properties over the IPC socket; a property mpv cannot
-    give right now (nothing loaded yet) is None. None when mpv is not reachable."""
+    give right now (nothing loaded yet) is None. None when mpv is not reachable.
+    `socket_path` is the socket of another mpv (see `_mpv_ipc`)."""
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     sock.settimeout(timeout)
     try:
-        sock.connect(MPV_IPC_SOCKET)
+        sock.connect(socket_path or MPV_IPC_SOCKET)
         for number, name in enumerate(names, 1):
             sock.sendall((json.dumps({'command': ['get_property', name], 'request_id': number}) + '\n').encode())
         values, buf = {}, b''

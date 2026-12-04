@@ -982,7 +982,7 @@ class TestTheConfigIsParsedOncePerChange(TmpConfigCase):
         self.old_file('[feeds]\nhttps://a.example/x\n[nonsense]\nx\n')
         sections = rt._read_config_sections()
         self.assertEqual(sorted(sections), sorted(['feeds', 'mute', 'twitch', 'weather', 'timer', 'youtube', 'updates',
-                                                   'launcher', 'actions', 'schedule', 'network', 'highlight', 'media', 'podcasts']))
+                                                   'launcher', 'actions', 'schedule', 'network', 'highlight', 'media', 'podcasts', 'music']))
         self.assertNotIn('nonsense', sections)
 
 

@@ -1,0 +1,401 @@
+import os
+import shutil
+import tempfile
+import unittest
+from unittest import mock
+
+from facade import rt
+from helpers import TmpConfigCase
+from test_ytdlp import FakeCase, video
+
+
+MIX = 'https://www.youtube.com/playlist?list=PLmix'
+
+
+def track(ident, title=None, artist='', site='youtube', duration=None, url=None):
+    return {'id': ident, 'site': site, 'title': title or f'Song {ident}', 'artist': artist, 'duration': duration,
+            'url': url or f'https://media.example/{ident}'}
+
+
+class TestTheConfig(TmpConfigCase):
+    def test_a_playlist_is_an_address_a_name_and_options_in_any_column_from_the_third(self):
+        self.conf('[music]\n' + MIX + '|My Mix|shuffle|loop\nhttps://a.example/set||shuffle loop\nhttps://b.example/x|B|loop\n'
+                  'https://c.example/y\nhttps://d.example/z|D|Shuffle, LOOP\n')
+        self.assertEqual(rt.load_music_sources(), [
+            (MIX, 'My Mix', True, True), ('https://a.example/set', None, True, True), ('https://b.example/x', 'B', False, True),
+            ('https://c.example/y', None, False, False), ('https://d.example/z', 'D', True, True)])
+
+    def test_a_folder_a_file_and_the_prefixes_are_playlists_too(self):
+        self.conf('[music]\n~/Music/albums|Albums\n/srv/radio.m3u\nfile:///srv/more\nyt-dlp:https://x.example/a\nstream:http://r.example:8000/live\n')
+        self.assertEqual([s[0] for s in rt.load_music_sources()], [
+            '~/Music/albums', '/srv/radio.m3u', 'file:///srv/more', 'yt-dlp:https://x.example/a', 'stream:http://r.example:8000/live'])
+
+    def test_a_setting_a_word_and_a_relative_name_are_not_playlists(self):
+        self.conf('[music]\npath=~/Music/\nnot a playlist\nrelative/folder\nftp://x.example/a\n' + MIX + '\n')
+        self.assertEqual([s[0] for s in rt.load_music_sources()], [MIX])
+
+    def test_the_first_line_of_a_playlist_wins(self):
+        self.conf('[music]\n' + MIX + '|First\n' + MIX + '|Second|shuffle\n')
+        self.assertEqual(rt.load_music_sources(), [(MIX, 'First', False, False)])
+
+    def test_nothing_is_a_playlist_before_there_is_a_music_section(self):
+        self.conf('[podcasts]\nhttps://example.com/pod.xml\n')
+        self.assertEqual(rt.load_music_sources(), [])
+
+    def test_the_folder_of_the_saved_songs_is_music_with_the_home_expanded_unless_path_says_otherwise(self):
+        self.assertEqual(rt.load_music_settings(), {'path': os.path.expanduser('~/Music/')})
+        self.conf('[music]\npath=~/Songs/flux  # where they go\n')
+        self.assertEqual(rt.load_music_settings(), {'path': os.path.expanduser('~/Songs/flux')})
+        self.conf('[music]\npath=\n')
+        self.assertEqual(rt.load_music_settings(), {'path': os.path.expanduser('~/Music/')})
+
+
+class TestSources(unittest.TestCase):
+    def test_what_a_source_is(self):
+        for source, kind in ((MIX, 'ytdlp'), ('https://soundcloud.com/a/sets/b', 'ytdlp'), ('yt-dlp:https://x.example/a', 'ytdlp'),
+                             ('https://r.example/live.m3u', 'stream'), ('https://r.example/live.PLS?x=1', 'stream'),
+                             ('https://r.example/track.mp3', 'stream'), ('stream:http://r.example:8000/live', 'stream'),
+                             ('~/Music', 'local'), ('/srv/list.m3u', 'local'), ('file:///srv/a', 'local'),
+                             ('ftp://x.example/a', None), ('relative', None)):
+            with self.subTest(source=source):
+                self.assertEqual(rt.music_source_kind(source), kind)
+
+    def test_what_the_reader_and_the_player_are_given(self):
+        self.assertEqual(rt.music_source_target('yt-dlp:https://x.example/a'), 'https://x.example/a')
+        self.assertEqual(rt.music_source_target('stream:http://r.example:8000/live'), 'http://r.example:8000/live')
+        self.assertEqual(rt.music_source_target(MIX), MIX)
+        self.assertEqual(rt.music_source_target('~/Music'), os.path.expanduser('~/Music'))
+        self.assertEqual(rt.music_source_target('file:///srv/my%20songs'), '/srv/my songs')
+
+    def test_only_what_is_on_this_computer_does_without_a_connection(self):
+        self.assertFalse(rt.needs_network('~/Music'))
+        self.assertFalse(rt.needs_network('/srv/list.m3u'))
+        self.assertTrue(rt.needs_network(MIX))
+        self.assertTrue(rt.needs_network('stream:http://r.example/live'))
+
+
+class TestWhatATrackSays(unittest.TestCase):
+    def test_a_length(self):
+        self.assertEqual([rt.track_length_text(s) for s in (215, 59.6, 3725, None, 0, -3, 'x')], ['3:35', '1:00', '1:02:05', '', '', '', ''])
+
+    def test_the_artist_comes_from_the_name_when_there_is_none_or_is_cut_from_it_when_the_name_begins_with_it(self):
+        self.assertEqual(rt.split_artist_title('Some Band - Second Song'), ('Some Band', 'Second Song'))
+        self.assertEqual(rt.split_artist_title('Some Band - Second Song', 'Some Band'), ('Some Band', 'Second Song'))
+        self.assertEqual(rt.split_artist_title('Second Song', 'Some Band'), ('Some Band', 'Second Song'))
+        self.assertEqual(rt.split_artist_title('Just a title'), ('', 'Just a title'))
+        self.assertEqual(rt.split_artist_title(' - odd'), ('', '- odd'))
+        self.assertEqual(rt.split_artist_title('Some Band - ', 'Some Band'), ('Some Band', 'Some Band -'))
+
+    def test_the_label_of_a_track(self):
+        self.assertEqual(rt.track_label(track('a', 'First', 'Some Band')), 'Some Band - First')
+        self.assertEqual(rt.track_label(track('a', 'First')), 'First')
+
+
+class TestReadingWhatIsOnThisComputer(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+
+    def touch(self, *parts):
+        path = os.path.join(self.dir, *parts)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, 'wb').write(b'x')
+        return path
+
+    def test_a_folder_gives_its_songs_by_path_with_the_folders_in_it_and_without_what_is_not_music_or_hidden(self):
+        b = self.touch('Album', '02 Beta.mp3')
+        a = self.touch('Album', 'Some Band - 01 Alpha.flac')
+        self.touch('Album', 'cover.jpg')
+        self.touch('.hidden', 'x.mp3')
+        self.touch('Album', '.secret.mp3')
+        c = self.touch('Zed', 'z.opus')
+        title, tracks = rt.read_local(self.dir)
+        self.assertEqual(title, os.path.basename(self.dir))
+        self.assertEqual([t['id'] for t in tracks], [b, a, c])
+        self.assertEqual([(t['site'], t['url']) for t in tracks], [('local', b), ('local', a), ('local', c)])
+        self.assertEqual((tracks[1]['artist'], tracks[1]['title']), ('Some Band', '01 Alpha'))
+
+    def test_an_m3u_gives_the_titles_and_lengths_of_extinf_and_resolves_relative_paths_from_its_folder(self):
+        song = self.touch('songs', 'one.mp3')
+        playlist = os.path.join(self.dir, 'list.m3u')
+        open(playlist, 'w').write('#EXTM3U\n#EXTINF:215,Some Band - One\nsongs/one.mp3\n# a comment\n\n#EXTINF:-1,\nhttp://r.example/live\n'
+                                  '/abs/two.mp3\n#EXTINF:abc,Three\nfile:///abs/th%20ree.mp3\n')
+        title, tracks = rt.read_local(playlist)
+        self.assertEqual(title, 'list')
+        self.assertEqual([t['url'] for t in tracks], [song, 'http://r.example/live', '/abs/two.mp3', '/abs/th ree.mp3'])
+        self.assertEqual((tracks[0]['artist'], tracks[0]['title'], tracks[0]['duration']), ('Some Band', 'One', 215.0))
+        self.assertIsNone(tracks[1]['duration'])
+        self.assertEqual(tracks[3]['title'], 'Three')
+
+    def test_a_pls_gives_its_files_in_the_order_of_their_numbers(self):
+        playlist = os.path.join(self.dir, 'radio.pls')
+        open(playlist, 'w').write('[playlist]\nNumberOfEntries=2\nFile2=http://r.example/two\nTitle2=Two\nLength2=-1\n'
+                                  'File1=http://r.example/one\nTitle1=Some Band - One\nLength1=90\nFile3=\nVersion=2\n')
+        _title, tracks = rt.read_local(playlist)
+        self.assertEqual([t['url'] for t in tracks], ['http://r.example/one', 'http://r.example/two'])
+        self.assertEqual((tracks[0]['artist'], tracks[0]['title'], tracks[0]['duration']), ('Some Band', 'One', 90.0))
+        self.assertIsNone(tracks[1]['duration'])
+
+    def test_one_song_is_a_playlist_of_one(self):
+        path = self.touch('Lone Song.mp3')
+        self.assertEqual([t['url'] for t in rt.read_local(path)[1]], [path])
+
+    def test_what_is_not_there_or_not_music_is_an_error(self):
+        for path in (os.path.join(self.dir, 'missing'), self.touch('notes.txt')):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                rt.read_local(path)
+
+    def test_a_radio_is_one_track_that_is_its_address_and_a_source_nobody_knows_is_an_error(self):
+        read = rt.read_playlist('stream:http://r.example:8000/live')
+        self.assertEqual(read['tracks'], [{'id': 'http://r.example:8000/live', 'site': 'stream', 'title': 'http://r.example:8000/live',
+                                           'artist': '', 'duration': None, 'url': 'http://r.example:8000/live'}])
+        with self.assertRaises(ValueError):
+            rt.read_playlist('relative/path')
+
+    def test_a_folder_is_read_through_the_same_door_with_tracks_made_safe(self):
+        self.touch('a.mp3')
+        read = rt.read_playlist(self.dir)
+        self.assertEqual([t['title'] for t in read['tracks']], ['a'])
+
+    def test_what_yt_dlp_lists_is_read_with_the_arguments_of_the_config(self):
+        with mock.patch.object(rt, 'list_ytdlp_tracks', return_value=('Mix', [track('a')])) as listing:
+            read = rt.read_playlist(MIX, ['-S', 'x'])
+        listing.assert_called_once_with(MIX, ['-S', 'x'])
+        self.assertEqual((read['title'], [t['id'] for t in read['tracks']]), ('Mix', ['a']))
+
+
+class MusicCase(unittest.TestCase):
+    def setUp(self):
+        self.db = rt.Db(':memory:', rt.MIGRATIONS + rt.PODCAST_MIGRATIONS + rt.MUSIC_MIGRATIONS)
+        self.addCleanup(self.db.close)
+        self.store = rt.MusicStore(self.db)
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+
+
+class TestTheStore(MusicCase):
+    def test_a_playlist_is_kept_with_its_tracks_in_their_order(self):
+        self.assertIsNone(self.store.info(MIX))
+        self.store.merge(MIX, 'Mix', [track('b'), track('a', 'A', 'Band', duration=60)], 1000.0)
+        self.assertEqual(self.store.info(MIX), {'title': 'Mix', 'read': 1000.0})
+        self.assertEqual([t['id'] for t in self.store.tracks(MIX)], ['b', 'a'])
+        self.assertEqual(self.store.track(MIX, 'a'), {'id': 'a', 'site': 'youtube', 'title': 'A', 'artist': 'Band', 'duration': 60.0,
+                                                      'url': 'https://media.example/a'})
+        self.assertEqual(self.store.track_count(MIX), 2)
+        self.assertIsNone(self.store.track(MIX, 'zzz'))
+
+    def test_reading_it_again_replaces_what_was_there(self):
+        self.store.merge(MIX, 'Mix', [track('a'), track('b')], 1.0)
+        self.store.merge(MIX, 'Mix 2', [track('c'), track('a')], 2.0)
+        self.assertEqual(self.store.info(MIX), {'title': 'Mix 2', 'read': 2.0})
+        self.assertEqual([t['id'] for t in self.store.tracks(MIX)], ['c', 'a'])
+
+    def test_a_track_without_an_id_or_an_address_or_one_that_comes_twice_is_not_kept(self):
+        self.store.merge(MIX, 'Mix', [track('a'), track('a', 'again'), {'id': '', 'title': 'x', 'url': 'u'}, {'id': 'n', 'title': 'x'},
+                                      {'id': 'd', 'title': 'x', 'url': 'u', 'duration': -4}, 'nonsense'], 1.0)
+        self.assertEqual([(t['id'], t['title'], t['duration']) for t in self.store.tracks(MIX)], [('a', 'Song a', None), ('d', 'x', None)])
+
+    def test_a_playlist_that_is_not_in_the_config_any_more_is_forgotten_with_its_tracks(self):
+        self.store.merge(MIX, 'Mix', [track('a')], 1.0)
+        self.store.merge('~/Music', 'Music', [track('x', site='local')], 1.0)
+        self.store.keep_only(['~/Music'])
+        self.assertIsNone(self.store.info(MIX))
+        self.assertEqual(self.store.tracks(MIX), [])
+        self.assertEqual(self.db.value('SELECT COUNT(*) FROM music_tracks'), 1)
+
+    def test_a_song_is_saved_once_a_song_being_its_site_and_its_id(self):
+        a = track('a', 'A', 'Band')
+        self.assertTrue(self.store.save(a, 'Mix', 5.0))
+        self.assertFalse(self.store.save(a, 'Other Mix', 6.0))
+        self.assertTrue(self.store.save(track('a', site='soundcloud'), 'Mix', 7.0))
+        self.assertEqual(self.store.saved_keys(), {('youtube', 'a'), ('soundcloud', 'a')})
+        self.assertEqual(self.store.saved_song('youtube', 'a')['playlist'], 'Mix')
+
+    def test_a_saved_song_without_its_file_is_waiting_and_is_not_in_saved(self):
+        self.store.save(track('a'), 'Mix', 5.0)
+        self.store.save(track('b'), 'Mix', 6.0)
+        self.assertEqual([s['id'] for s in self.store.waiting()], ['a', 'b'])
+        self.assertEqual(self.store.saved(), [])
+        self.assertEqual(self.store.track_count(rt.SAVED), 0)
+        self.store.set_saved_file('youtube', 'b', '/music/b.opus')
+        self.assertEqual([s['id'] for s in self.store.waiting()], ['a'])
+        self.assertEqual(self.store.saved_paths(), {('youtube', 'b'): '/music/b.opus'})
+        self.assertEqual(self.store.track_count(rt.SAVED), 1)
+
+    def test_the_playlist_saved_is_the_saved_songs_with_files_in_the_order_they_were_saved_and_plays_the_file(self):
+        for ident, when in (('c', 3.0), ('a', 1.0), ('b', 2.0)):
+            self.store.save(track(ident, ident.upper(), 'Band'), 'Mix', when)
+            self.store.set_saved_file('youtube', ident, f'/music/{ident}.opus')
+        self.store.save(track('w'), 'Mix', 0.5)  # still waiting
+        songs = self.store.tracks(rt.SAVED)
+        self.assertEqual([s['id'] for s in songs], ['a', 'b', 'c'])
+        self.assertEqual(songs[0]['url'], '/music/a.opus')
+        self.assertEqual(self.store.track(rt.SAVED, 'b')['title'], 'B')
+
+    def test_taking_a_song_off_the_list_gives_the_path_of_its_file_and_nothing_for_one_without(self):
+        self.store.save(track('a'), 'Mix', 1.0)
+        self.store.save(track('b'), 'Mix', 2.0)
+        self.store.set_saved_file('youtube', 'a', '/music/a.opus')
+        self.assertEqual(self.store.unsave('youtube', 'a'), '/music/a.opus')
+        self.assertIsNone(self.store.unsave('youtube', 'b'))
+        self.assertIsNone(self.store.unsave('youtube', 'nope'))
+        self.assertEqual(self.store.saved_keys(), set())
+
+    def test_the_saved_songs_stay_when_their_playlist_is_forgotten(self):
+        self.store.merge(MIX, 'Mix', [track('a')], 1.0)
+        self.store.save(track('a'), 'Mix', 1.0)
+        self.store.keep_only([])
+        self.assertEqual(self.store.saved_keys(), {('youtube', 'a')})
+
+
+class TestFilesOnDisk(MusicCase):
+    def test_a_saved_song_goes_in_a_folder_of_its_playlist_named_artist_and_title(self):
+        base = rt.saved_basepath(self.dir, 'My: Mix?', track('a', 'Song/One', 'Some Band'))
+        self.assertEqual(base, os.path.join(self.dir, 'My Mix', 'Some Band - Song One'))
+
+    def test_a_name_that_another_saved_song_has_gets_a_number(self):
+        taken = [os.path.join(self.dir, 'Mix', 'Band - Song.opus'), os.path.join(self.dir, 'Mix', 'Band - Song (2).m4a')]
+        self.assertEqual(rt.saved_basepath(self.dir, 'Mix', track('a', 'Song', 'Band'), taken), os.path.join(self.dir, 'Mix', 'Band - Song (3)'))
+
+    def test_the_first_name_that_is_taken_gets_the_number_two(self):
+        taken = [os.path.join(self.dir, 'Mix', 'Band - Song.opus')]
+        self.assertEqual(rt.saved_basepath(self.dir, 'Mix', track('a', 'Song', 'Band'), taken), os.path.join(self.dir, 'Mix', 'Band - Song (2)'))
+
+    def test_the_home_is_expanded_and_a_song_without_a_playlist_goes_in_saved(self):
+        self.assertEqual(rt.saved_basepath('~/Music/', '', track('a', 'S')), os.path.join(os.path.expanduser('~/Music'), 'Saved', 'S'))
+
+    def make(self, *parts):
+        path = os.path.join(self.dir, *parts)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, 'wb').write(b'x')
+        return path
+
+    def test_saved_m3u_lists_the_songs_that_have_files_with_paths_from_its_folder_and_is_made_again_every_time(self):
+        inside = self.make('Mix', 'Band - One.opus')
+        outside = os.path.join(tempfile.mkdtemp(), 'Two.mp3')
+        self.addCleanup(shutil.rmtree, os.path.dirname(outside), ignore_errors=True)
+        open(outside, 'wb').write(b'x')
+        songs = [{'title': 'One', 'artist': 'Band', 'duration': 215.0, 'path': inside}, {'title': 'Two', 'artist': '', 'duration': None, 'path': outside},
+                 {'title': 'Gone', 'artist': '', 'duration': None, 'path': os.path.join(self.dir, 'gone.opus')},
+                 {'title': 'No file', 'artist': '', 'duration': None, 'path': None}]
+        target = rt.write_saved_m3u(self.dir, songs)
+        self.assertEqual(target, os.path.join(self.dir, 'Saved.m3u'))
+        self.assertEqual(open(target).read().splitlines(), ['#EXTM3U', '#EXTINF:215,Band - One', 'Mix/Band - One.opus', '#EXTINF:-1,Two', outside])
+        rt.write_saved_m3u(self.dir, [])
+        self.assertEqual(open(target).read().splitlines(), ['#EXTM3U'])
+        self.assertEqual(rt.read_m3u(open(target).read(), self.dir), [])
+
+    def test_the_m3u_is_read_back_by_the_reader_of_this_app(self):
+        inside = self.make('Mix', 'Band - One.opus')
+        target = rt.write_saved_m3u(self.dir, [{'title': 'One', 'artist': 'Band', 'duration': 215.0, 'path': inside}])
+        _title, tracks = rt.read_local(target)
+        self.assertEqual([(t['url'], t['artist'], t['title'], t['duration']) for t in tracks], [(inside, 'Band', 'One', 215.0)])
+
+    def test_a_finished_file_that_is_already_there_is_found_and_a_partial_or_a_neighbour_is_not(self):
+        base = os.path.join(self.dir, 'Mix', 'Band - Song')
+        self.make('Mix', 'Band - Song.opus.part')
+        self.make('Mix', 'Band - Song (2).opus')
+        self.make('Mix', 'Band - Song.jpg')
+        self.assertIsNone(rt.downloaded_song(base))
+        found = self.make('Mix', 'Band - Song.opus')
+        self.assertEqual(rt.downloaded_song(base), found)
+        self.assertIsNone(rt.downloaded_song(os.path.join(self.dir, 'nowhere', 'x')))
+
+    def test_a_song_that_is_saved_plays_its_file_and_one_whose_file_is_gone_plays_from_its_address(self):
+        file = self.make('Mix', 'a.opus')
+        a = track('a')
+        self.assertEqual(rt.playable(a, {('youtube', 'a'): file}), file)
+        self.assertEqual(rt.playable(a, {('youtube', 'a'): os.path.join(self.dir, 'gone.opus')}), a['url'])
+        self.assertEqual(rt.playable(a, {}), a['url'])
+        self.assertEqual(rt.playable(track('b'), {('youtube', 'a'): file}), 'https://media.example/b')
+
+
+class TestWhatARowSays(unittest.TestCase):
+    def test_a_playlist_that_was_read_says_how_many_songs_it_has(self):
+        self.assertEqual(rt.playlist_row_view('Mix', 'Mix (site)', 3, 'ytdlp'), ('Mix', '3 songs', '', 'idle'))
+        self.assertEqual(rt.playlist_row_view('', 'Site name', 1, 'ytdlp')[:2], ('Site name', '1 song'))
+        self.assertEqual(rt.playlist_row_view('Radio', '', 1, 'stream')[1], 'radio')
+
+    def test_one_that_is_playing_says_so(self):
+        self.assertEqual(rt.playlist_row_view('Mix', '', 3, 'ytdlp', playing=True)[2:], ('Playing', 'playing'))
+
+    def test_one_that_was_never_read_is_being_read_or_cannot_be_and_says_why(self):
+        self.assertEqual(rt.playlist_row_view('Mix', '', 0, 'ytdlp', read=False), ('Mix', 'reading', 'Reading the playlist', 'busy'))
+        name, stats, tip, color = rt.playlist_row_view('Mix', '', 0, 'ytdlp', read=False, error='Video unavailable')
+        self.assertEqual((stats, color), ('cannot be read', 'failed'))
+        self.assertEqual(tip, 'Video unavailable\nClick to try again')
+
+    def test_one_that_was_read_before_keeps_its_songs_when_the_last_reading_failed(self):
+        view = rt.playlist_row_view('Mix', '', 3, 'ytdlp', error='timed out')
+        self.assertEqual((view[1], view[3]), ('3 songs', 'idle'))
+        self.assertIn('Last reading failed: timed out', view[2])
+
+    def test_without_a_connection_what_needs_one_says_that_only_saved_plays(self):
+        self.assertIn('Offline: only Saved can be played', rt.playlist_row_view('Mix', '', 3, 'ytdlp', online=False)[2])
+        self.assertEqual(rt.playlist_row_view('Albums', '', 3, 'local', online=False)[2], '')
+        self.assertEqual(rt.playlist_row_view('Saved', '', 3, rt.SAVED, saved=True, online=False)[2], '')
+
+    def test_a_track_that_is_not_saved_offers_the_heart(self):
+        self.assertEqual(rt.track_row_view(track('a', 'First', 'Band', duration=215)),
+                         ('Band - First', '3:35', '\u2661', 'Click the heart to save this song', 'idle'))
+
+    def test_a_saved_one_offers_to_remove_it_a_waiting_one_says_so_and_a_downloading_one_says_how_far(self):
+        t = track('a')
+        self.assertEqual(rt.track_row_view(t, saved='ready')[2], '\u2665')
+        self.assertIn('Trash', rt.track_row_view(t, saved='ready')[3])
+        self.assertEqual(rt.track_row_view(t, saved='waiting')[2:4], ('\u2665\u2026', 'Waiting to be saved'))
+        self.assertEqual(rt.track_row_view(t, saved='waiting', status={'state': 'queued'})[2], '\u2665\u2026')
+        self.assertEqual(rt.track_row_view(t, saved='waiting', status={'state': 'downloading', 'percent': 41})[2:4], ('41%', 'Saving'))
+
+    def test_a_failed_save_says_why_and_that_the_heart_tries_again(self):
+        heart, tip = rt.track_row_view(track('a'), saved='waiting', status={'state': 'failed', 'error': 'HTTP 403'})[2:4]
+        self.assertEqual(heart, '\u2665!')
+        self.assertIn('HTTP 403', tip)
+        self.assertIn('try again', tip)
+
+    def test_a_file_on_this_computer_and_a_radio_have_no_heart_and_the_playing_one_is_marked(self):
+        self.assertEqual(rt.track_row_view(track('a'), can_save=False)[2:4], ('', ''))
+        self.assertEqual(rt.track_row_view(track('a'), playing=True)[4], 'playing')
+
+
+class TestListingWithYtDlp(FakeCase):
+    def test_the_tracks_of_a_playlist_come_in_its_own_order_with_site_artist_and_length(self):
+        self.answer(MIX, {'title': 'My Mix', 'entries': [
+            video('a', 'First', duration=215, channel='Some Band - Topic', ie_key='Youtube'),
+            video('b', 'Band - Second', duration=61.5, uploader='Uploader', artist='Band', artists=['Ignored']),
+            video('c', 'Third', ie_key='SoundcloudTrack', url='https://soundcloud.com/x/third', duration=0)]})
+        title, tracks = rt.list_ytdlp_tracks(MIX)
+        self.assertEqual(title, 'My Mix')
+        self.assertEqual([(t['id'], t['site'], t['artist'], t['title'], t['duration']) for t in tracks], [
+            ('a', 'youtube', 'Some Band', 'First', 215.0), ('b', 'youtube', 'Band', 'Band - Second', 61.5),
+            ('c', 'soundcloudtrack', '', 'Third', None)])
+        self.assertEqual(tracks[2]['url'], 'https://soundcloud.com/x/third')
+
+    def test_one_that_cannot_be_played_a_playlist_inside_and_a_repeat_are_left_out(self):
+        self.answer(MIX, {'title': 'Mix', 'entries': [
+            video('a'), video('a', 'again'), video('p', 'private', availability='private'), video('l', 'live', live_status='is_live'),
+            {'_type': 'playlist', 'ie_key': 'YoutubeTab', 'id': 'PLx', 'url': 'https://www.youtube.com/playlist?list=PLx', 'title': 'inner'},
+            video('d', '[Deleted video]'), video('z', 'Kept')]})
+        self.assertEqual([t['id'] for t in rt.list_ytdlp_tracks(MIX)[1]], ['a', 'z'])
+
+    def test_one_song_is_a_playlist_of_one_and_the_site_falls_back_to_the_host(self):
+        song = 'https://music.example/track/1'
+        self.answer(song, {'id': 'one', 'title': 'Lone', 'webpage_url': song, 'uploader': 'Someone', 'duration': 90})
+        _title, tracks = rt.list_ytdlp_tracks(song)
+        self.assertEqual([(t['id'], t['site'], t['artist'], t['url']) for t in tracks], [('one', 'music.example', 'Someone', song)])
+
+    def test_a_source_that_cannot_be_read_says_why(self):
+        with self.assertRaises(ValueError) as caught:
+            rt.list_ytdlp_tracks('https://nowhere.example/x')
+        self.assertIn('Unsupported URL', str(caught.exception))
+
+    def test_the_arguments_of_the_config_come_before_the_address(self):
+        self.answer(MIX, {'title': 'Mix', 'entries': [video('a')]})
+        rt.list_ytdlp_tracks(MIX, ['--cookies-from-browser', 'firefox'])
+        command = self.calls()[0]
+        self.assertLess(command.index('--cookies-from-browser'), command.index('--'))
+        self.assertEqual(command[-1], MIX)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -129,6 +129,17 @@ def ensure_config():
             "# https://example.com/podcast.xml|Some Podcast\n"
             "# https://www.youtube.com/@SomeChannel|Some Channel|keep=1\n"
             "\n"
+            "[music]\n"
+            "# Playlists to play: one per line, url|display name (optional)|options (optional).\n"
+            "#   url: a YouTube or YouTube Music playlist, a SoundCloud set, a Bandcamp or Mixcloud page\n"
+            "#        (anything yt-dlp reads), a radio stream (an .m3u or .pls address, or stream:<url> for a\n"
+            "#        plain Icecast address), or a folder or .m3u file on this computer. DRM services\n"
+            "#        (Spotify, Apple Music, Tidal) cannot be played.\n"
+            "#   options: shuffle and loop, as words (https://example.com/playlist||shuffle loop)\n"
+            "# path=<folder> where the songs you save with the heart go (default ~/Music/)\n"
+            "# https://www.youtube.com/playlist?list=PLxxxxxxxx|Some Mix|shuffle\n"
+            "# ~/Music/albums|My albums\n"
+            "\n"
             "[highlight]\n"
             "# News items whose title or categories contain one of these words pulse in\n"
             "# the popup (one per line, or several separated by |; default: breaking).\n"
@@ -184,7 +195,7 @@ def ensure_config():
 
 
 _CONFIG_SECTIONS = ('feeds', 'mute', 'twitch', 'weather', 'timer', 'youtube', 'updates', 'launcher', 'actions',
-                    'schedule', 'network', 'highlight', 'media', 'podcasts')
+                    'schedule', 'network', 'highlight', 'media', 'podcasts', 'music')
 _CONFIG_RACY_NS = 2 * 10**9  # a file changed less than this long ago may be changed again within the same timestamp
 _config_snapshot_lock = threading.Lock()
 _config_snapshot = {'path': None, 'sig': None, 'text': None, 'sections': None, 'trusted': False}
@@ -800,6 +811,45 @@ def remove_media_sources(urls):
         return [line for line in lines if not is_wanted(line)]
 
     _edit_config_section('media', transform)
+
+
+DEFAULT_MUSIC_PATH = '~/Music/'
+# A playlist is an address (http, https, `yt-dlp:`, `stream:`) or a local folder or file (`/`, `~`, `file://`).
+_MUSIC_SOURCE_RE = re.compile(r'(?:https?://|yt-dlp:|stream:|file://|[/~])\S', re.IGNORECASE)
+
+
+def _music_source_line(line):
+    """(source, display name or None, shuffle, loop) when a line of [music] names a playlist, None for anything else
+    (a `path=` setting included). The columns are `url | name | shuffle | loop`: the options are the words `shuffle`
+    and `loop` in any column from the third on, separated by bars, spaces or commas."""
+    parts = [p.strip() for p in line.split('|')]
+    source = parts[0]
+    if not _MUSIC_SOURCE_RE.match(source):
+        return None
+    words = {w.lower() for w in re.split(r'[\s,]+', ' '.join(parts[2:])) if w}
+    return source, (parts[1] if len(parts) > 1 and parts[1] else None), 'shuffle' in words, 'loop' in words
+
+
+def load_music_sources():
+    """[(source, display name or None, shuffle, loop)] from [music], de-duplicated (first line wins)."""
+    sources, seen = [], set()
+    for line in _read_config_sections()['music']:
+        parsed = _music_source_line(line)
+        if parsed is None or parsed[0] in seen:
+            continue
+        seen.add(parsed[0])
+        sources.append(parsed)
+    return sources
+
+
+def load_music_settings():
+    """{'path'} from [music]: the folder the saved songs go to (`path=`, default ~/Music/), with `~` expanded."""
+    path = DEFAULT_MUSIC_PATH
+    for line in _read_config_sections()['music']:
+        key, sep, value = line.partition('=')
+        if sep and key.strip().lower() == 'path':
+            path = value.split('#', 1)[0].strip() or DEFAULT_MUSIC_PATH
+    return {'path': os.path.expanduser(path)}
 
 
 DEFAULT_PODCAST_KEEP = None  # a podcast without keep= follows ahead= of [media]

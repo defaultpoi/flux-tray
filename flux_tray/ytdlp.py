@@ -141,21 +141,20 @@ def list_ytdlp(url, extra_args=()):
     return title, episodes
 
 
-def download_ytdlp(episode, base, progress=None, cancelled=None, extra_args=(), screen=None):
-    """Downloads an episode with yt-dlp to `base` + its extension, with the
-    subtitles it has as `base`.<lang>.<ext>. Returns {'video': path, 'subs': [paths]}.
-    progress(done, total_or_None) is reported per stream (video, then audio). The video is
-    the best one no taller than the screen (yt-dlp's `-S res:N`: the smallest taller one
-    when there is none), 1080 without a screen; `extra_args` come later and win."""
-    env = topgrade_env()
-    directory = os.path.dirname(base)
-    os.makedirs(directory, exist_ok=True)
+def _download_command(env, base, url, arguments, extra_args):
+    """The yt-dlp command of one download: `arguments` first, `extra_args` (the `ytdlp=` setting) after them so that they
+    win, then the options that report progress and the final file name."""
     # --print makes yt-dlp quiet, which hides the progress lines unless --progress is given
-    command = [find_ytdlp(env), '-S', f'res:{screen[1] if screen else DEFAULT_HEIGHT}', *DOWNLOAD_ARGS, *extra_args,
-               '--newline', '--no-simulate', '--progress',
-               '--progress-template', f'download:{_PROGRESS_MARK}%(progress.downloaded_bytes)s %(progress.total_bytes)s '
-                                      '%(progress.total_bytes_estimate)s %(progress.filename)s',
-               '--print', f'after_move:{_FILE_MARK}%(filepath)s', '-o', base + '.%(ext)s', '--', episode['url']]
+    return [find_ytdlp(env), *arguments, *extra_args,
+            '--newline', '--no-simulate', '--progress',
+            '--progress-template', f'download:{_PROGRESS_MARK}%(progress.downloaded_bytes)s %(progress.total_bytes)s '
+                                   '%(progress.total_bytes_estimate)s %(progress.filename)s',
+            '--print', f'after_move:{_FILE_MARK}%(filepath)s', '-o', base + '.%(ext)s', '--', url]
+
+
+def _run_download(command, env, progress, cancelled):
+    """Runs one yt-dlp download, reporting progress(done, total_or_None) per stream, and returns the path it saved. Raises
+    DownloadCancelled when `cancelled()` turns true, ValueError with yt-dlp's reason when it fails."""
     proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     video, tail = None, []
     try:
@@ -186,7 +185,74 @@ def download_ytdlp(episode, base, progress=None, cancelled=None, extra_args=(), 
         raise ValueError(_error_text('\n'.join(tail)))
     if not video or not os.path.exists(video):
         raise ValueError('yt-dlp finished without saving a file')
+    return video
+
+
+def download_ytdlp(episode, base, progress=None, cancelled=None, extra_args=(), screen=None):
+    """Downloads an episode with yt-dlp to `base` + its extension, with the
+    subtitles it has as `base`.<lang>.<ext>. Returns {'video': path, 'subs': [paths]}.
+    progress(done, total_or_None) is reported per stream (video, then audio). The video is
+    the best one no taller than the screen (yt-dlp's `-S res:N`: the smallest taller one
+    when there is none), 1080 without a screen; `extra_args` come later and win."""
+    env = topgrade_env()
+    directory = os.path.dirname(base)
+    os.makedirs(directory, exist_ok=True)
+    arguments = ['-S', f'res:{screen[1] if screen else DEFAULT_HEIGHT}', *DOWNLOAD_ARGS]
+    video = _run_download(_download_command(env, base, episode['url'], arguments, extra_args), env, progress, cancelled)
     stem = os.path.basename(base) + '.'
     subs = sorted(os.path.join(directory, name) for name in os.listdir(directory)
                   if name.startswith(stem) and os.path.splitext(name)[1].lower() in SUBTITLE_EXTENSIONS)
     return {'video': video, 'subs': subs}
+
+
+# ---- music -----------------------------------------------------------------
+
+AUDIO_DOWNLOAD_ARGS = ['-f', 'bestaudio/best', '--embed-metadata', '--no-playlist', '--no-warnings']
+_TOPIC_SUFFIX = re.compile(r'\s+-\s+Topic$')
+
+
+def _artist(entry):
+    artists = entry.get('artists')
+    artist = entry.get('artist') or (artists[0] if isinstance(artists, list) and artists else None) \
+        or entry.get('channel') or entry.get('uploader')
+    return _TOPIC_SUFFIX.sub('', artist).strip() if isinstance(artist, str) else ''
+
+
+def _site(entry, data):
+    """What a song's site is called, for telling songs apart (a song is the pair site and id): the extractor of the
+    entry, else of the listing, else the host of its address."""
+    site = entry.get('ie_key') or entry.get('extractor_key') or data.get('extractor_key')
+    if not isinstance(site, str) or not site:
+        site = urllib.parse.urlparse(entry.get('webpage_url') or entry.get('url') or '').netloc
+    return site.lower()
+
+
+def list_ytdlp_tracks(url, extra_args=()):
+    """(title, tracks) of a playlist, an album, a set or one song, in the order the site lists them. A track is
+    {'id', 'site', 'title', 'artist', 'duration' (seconds or None), 'url'}; one that cannot be played (private,
+    deleted, live) is left out, and so is a playlist inside the listing."""
+    data = _dump(url, extra_args)
+    title = data.get('title') or data.get('uploader') or data.get('channel') or url
+    entries = data.get('entries')
+    entries = [data] if entries is None else [e for e in entries if isinstance(e, dict)]
+    tracks, seen = [], set()
+    for entry in entries:
+        song = None if _is_playlist(entry) else _episode(entry)
+        if song is None or song['id'] in seen:
+            continue
+        seen.add(song['id'])
+        duration = entry.get('duration')
+        tracks.append({'id': song['id'], 'site': _site(entry, data), 'title': song['title'], 'artist': _artist(entry),
+                       'duration': float(duration) if isinstance(duration, (int, float)) and duration > 0 else None,
+                       'url': song['url']})
+    return title, tracks
+
+
+def download_ytdlp_audio(url, base, progress=None, cancelled=None, extra_args=()):
+    """Downloads the best audio of a song to `base` + its extension, as the site has it (no re-encoding), with its tags
+    written into the file when ffmpeg is installed. Returns the path. `extra_args` come later and win."""
+    env = topgrade_env()
+    os.makedirs(os.path.dirname(base), exist_ok=True)
+    # --embed-metadata is done by ffmpeg, and without it yt-dlp fails after the file is saved: the song is saved without its tags
+    arguments = AUDIO_DOWNLOAD_ARGS if shutil.which('ffmpeg', path=env.get('PATH')) else [a for a in AUDIO_DOWNLOAD_ARGS if a != '--embed-metadata']
+    return _run_download(_download_command(env, base, url, arguments, extra_args), env, progress, cancelled)

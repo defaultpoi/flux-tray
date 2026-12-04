@@ -411,6 +411,113 @@ class TestDownloading(FakeCase):
         self.assertIn('yt-dlp is not installed', str(caught.exception))
 
 
+class TestDownloadingAudio(FakeCase):
+    def setUp(self):
+        super().setUp()
+        self.base = os.path.join(self.dir, 'Music', 'Mix', 'Band - Song')
+        self.url = 'https://www.youtube.com/watch?v=abc'
+
+    def run_download(self, mode='ok', ffmpeg=True, **kwargs):
+        real_which = shutil.which
+        with mock.patch.dict(os.environ, {'FAKE_MODE': mode}), \
+                mock.patch.object(shutil, 'which', side_effect=lambda name, *a, **k: ('/usr/bin/ffmpeg' if ffmpeg else None) if name == 'ffmpeg'
+                                  else real_which(name, *a, **k)):
+            return rt.download_ytdlp_audio(self.url, self.base, **kwargs)
+
+    def test_the_path_of_the_file_is_returned_and_its_folder_is_made(self):
+        self.assertFalse(os.path.exists(os.path.dirname(self.base)))
+        path = self.run_download()
+        self.assertEqual(path, self.base + '.mp4')
+        self.assertTrue(os.path.isfile(path))
+
+    def test_the_command_asks_for_the_best_audio_with_the_tags_and_no_subtitles_or_video_size(self):
+        self.run_download(extra_args=['--cookies-from-browser', 'firefox'])
+        command = self.calls()[0]
+        self.assertEqual(command[-2:], ['--', self.url])
+        self.assertEqual(command[command.index('-f') + 1], 'bestaudio/best')
+        self.assertEqual(command[command.index('-o') + 1], self.base + '.%(ext)s')
+        for expected in ('--embed-metadata', '--no-playlist', '--newline', '--no-simulate', '--progress'):
+            self.assertIn(expected, command)
+        for unwanted in ('--write-subs', '-S'):
+            self.assertNotIn(unwanted, command)
+        self.assertLess(command.index('--no-warnings'), command.index('--cookies-from-browser'))  # the config's arguments come later and win
+
+    def test_without_ffmpeg_the_tags_are_not_asked_for_because_yt_dlp_would_fail_after_saving_the_file(self):
+        self.run_download(ffmpeg=False)
+        command = self.calls()[0]
+        self.assertNotIn('--embed-metadata', command)
+        self.assertIn('bestaudio/best', command)
+
+    def test_progress_is_reported(self):
+        seen = []
+        self.run_download(progress=lambda done, total: seen.append((done, total)))
+        self.assertEqual(seen[-1], (1000, 1000))
+
+    def test_a_failure_says_why(self):
+        with self.assertRaises(ValueError) as caught:
+            self.run_download('fail')
+        self.assertIn('Video unavailable', str(caught.exception))
+
+    def test_a_download_that_is_cancelled_ends_at_once(self):
+        started = time.monotonic()
+        with self.assertRaises(rt.DownloadCancelled):
+            self.run_download('slow', cancelled=lambda: True)
+        self.assertLess(time.monotonic() - started, 10)
+
+    def test_a_run_that_saves_no_file_is_an_error(self):
+        with self.assertRaises(ValueError):
+            self.run_download('nofile')
+
+
+@unittest.skipUnless(shutil.which('yt-dlp') and shutil.which('ffmpeg'), 'yt-dlp and ffmpeg are not installed')
+class TestAudioWithTheRealYtDlp(unittest.TestCase):
+    """The real binary against a local web server that has one song (made with ffmpeg: a second of a tone)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, cls.dir, ignore_errors=True)
+        song = os.path.join(cls.dir, 'song.mp3')
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', song], check=True)
+        body = open(song, 'rb').read()
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                if self.path != '/song.mp3':
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                self.send_header('Content-Type', 'audio/mpeg')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        cls.body = body
+        cls.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=lambda: cls.server.serve_forever(poll_interval=0.01), daemon=True).start()
+        cls.addClassCleanup(cls.server.server_close)
+        cls.addClassCleanup(cls.server.shutdown)
+        cls.url = f'http://127.0.0.1:{cls.server.server_port}/song.mp3'
+
+    def test_the_song_is_saved_as_the_site_has_it_with_tags_and_progress_comes_through(self):
+        base = os.path.join(self.dir, 'Mix', 'Band - Song')
+        seen = []
+        path = rt.download_ytdlp_audio(self.url, base, lambda done, total: seen.append((done, total)))
+        self.assertEqual(path, base + '.mp3')  # no re-encoding: the container stays what it was
+        tags = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format_tags', '-of', 'default=nw=1', path],
+                              capture_output=True, text=True).stdout
+        self.assertIn('TAG:title=song', tags)  # --embed-metadata wrote what yt-dlp knows of it
+        self.assertTrue(seen)
+        self.assertEqual(seen[-1][0], len(self.body))
+
+    def test_a_song_that_is_not_there_is_an_error_with_a_reason(self):
+        with self.assertRaises(ValueError) as caught:
+            rt.download_ytdlp_audio(self.url.replace('song.mp3', 'missing.mp3'), os.path.join(self.dir, 'x', 'y'))
+        self.assertTrue(str(caught.exception))
+
 class RealPage:
     """A web page with a video and two subtitle tracks, which yt-dlp's generic
     extractor reads, so the real binary can be run without the internet."""
