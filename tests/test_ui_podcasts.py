@@ -1146,7 +1146,7 @@ class TestTheApp(unittest.TestCase):
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
         path = os.path.join(folder, 'media.db')
-        newer = rt.open_db(path, rt.MIGRATIONS + rt.PODCAST_MIGRATIONS + ('CREATE TABLE later (x INTEGER);',))  # a later version's file
+        newer = rt.open_db(path, rt.MIGRATIONS + rt.PODCAST_MIGRATIONS + rt.MUSIC_MIGRATIONS + ('CREATE TABLE later (x INTEGER);',))  # a later version's file
         newer.close()
         with mock.patch.object(rt, 'MEDIA_DB_FILE', path), mock.patch.object(rt, '_log') as log:
             db = rt._open_media_db()

@@ -7,8 +7,8 @@ number of named locks, each next to the data it guards (see `FluxTray.__init__`)
 
 ## Layers
 
-- **Mostly pure logic** (top-level modules): `config`, `state`, `db`, `dlqueue`, `podcasts`, `rules`, `windows`, `schedule`, `network`, `updates`, `live`, `weather`, `media`, `mediasources`, `ytdlp`, `hls`, `links`, `fileutil`, `proc`, `playback`, `desktop`. They take values and return values and the tests call them directly; `app.py` and everything under `ui/` is where GTK lives.
-- **Widgets** (`ui/`): `popup` builds the window and the list; `feeds`, `live`, `media`, `podcasts`, `updates`, `weather`, `timer`, `icon` and `connectivity` are mixins that `app.FluxTray` is assembled from. Each owns the widgets and the state of its part of the popup.
+- **Mostly pure logic** (top-level modules): `config`, `state`, `db`, `dlqueue`, `podcasts`, `music`, `audio`, `rules`, `windows`, `schedule`, `network`, `updates`, `live`, `weather`, `media`, `mediasources`, `ytdlp`, `hls`, `links`, `fileutil`, `proc`, `playback`, `desktop`. They take values and return values and the tests call them directly; `app.py` and everything under `ui/` is where GTK lives.
+- **Widgets** (`ui/`): `popup` builds the window and the list; `feeds`, `live`, `media`, `podcasts`, `music`, `updates`, `weather`, `timer`, `icon` and `connectivity` are mixins that `app.FluxTray` is assembled from. Each owns the widgets and the state of its part of the popup.
 - **Entry**: `flux-tray` (launcher), `flux_tray/app.py` (`FluxTray`, signals, `main`).
 
 ## Rules the structure keeps

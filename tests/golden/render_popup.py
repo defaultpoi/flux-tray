@@ -1,11 +1,13 @@
 """Builds the real popup from fixed data and prints its widget tree as JSON.
 
-Usage: render_popup.py full|quiet|media_menu|media_removed|podcast_notice|weather_alerts. `full` shows every
+Usage: render_popup.py full|quiet|media_menu|media_removed|podcast_notice|music|weather_alerts. `full` shows every
 section; `quiet` has only a saved item, so the popup says there is nothing unread;
 `media_menu` has a podcast with an episode left, a series and a film that are all
 watched, and prints the right-click menu of each of their rows; `podcast_notice`
 has a podcast line left in [media], where nothing reads it any more, and shows
-the notice the Podcasts accordion puts at its top; `media_removed`
+the notice the Podcasts accordion puts at its top; `music` has playlists (a folder, a YouTube playlist, a radio, one that
+cannot be read) and a saved song, and prints the Music accordion closed, with Saved and a playlist open, and offline;
+`media_removed`
 presses "Remove all 2 fully watched" in the series' menu and prints what is left
 (the popup, config.conf, the sources in media.json); `weather_alerts` has a forecast
 with alerts for some of its days, and prints the weather bar in both views, with the
@@ -123,6 +125,17 @@ elif SCENARIO == 'podcast_notice':
         'https://media.example/series.xml|Example Series|oldest\nhttps://media.example/old-feed.xml|Old Podcast|newest\n')
     STATE = {'seen': {}, 'unread': [], 'read_later': STATE['read_later']}
     MEDIA = {'sources': {}}
+elif SCENARIO == 'music':
+    CONFIG += '''
+[music]
+path=~/Music/
+https://www.youtube.com/playlist?list=PLexample|Example Mix|shuffle loop
+https://radio.example/live.m3u|Example Radio
+~/Music/albums|My albums
+https://www.youtube.com/playlist?list=PLbroken|Broken Mix
+'''
+    STATE = {'seen': {}, 'unread': [], 'read_later': STATE['read_later']}
+    MEDIA = {'sources': {}}
 elif SCENARIO == 'weather_alerts':
     STATE = {'seen': {}, 'unread': [], 'read_later': STATE['read_later']}
     MEDIA = {'sources': {}}
@@ -228,6 +241,60 @@ def seed_podcasts():
     db.close()
 
 
+MIX = 'https://www.youtube.com/playlist?list=PLexample'
+
+
+def seed_music():
+    """What media.db holds of the music: three playlists that were read (so nothing is read when the popup opens), one song
+    saved with its file and one saved and still waiting to be downloaded."""
+    from flux_tray.constants import MEDIA_DB_FILE
+    from flux_tray.db import MIGRATIONS, open_db
+    from flux_tray.music import MUSIC_MIGRATIONS, MusicStore
+    from flux_tray.podcasts import PODCAST_MIGRATIONS
+    db = open_db(MEDIA_DB_FILE, MIGRATIONS + PODCAST_MIGRATIONS + MUSIC_MIGRATIONS)
+    store = MusicStore(db)
+
+    def track(site, ident, title, artist, seconds):
+        return {'id': ident, 'site': site, 'title': title, 'artist': artist, 'duration': seconds, 'url': f'https://media.example/{ident}'}
+
+    mix = [track('youtube', 'a1', 'First Song', 'Some Band', 215), track('youtube', 'a2', 'Some Band - Second Song', '', 3725),
+           track('youtube', 'a3', 'Third Song', 'Other Band', None)]
+    store.merge(MIX, 'Example Mix (the site\'s name)', mix, NOW)
+    store.merge('https://radio.example/live.m3u', 'https://radio.example/live.m3u',
+                [{'id': 'https://radio.example/live.m3u', 'site': 'stream', 'title': 'live', 'artist': '', 'duration': None,
+                  'url': 'https://radio.example/live.m3u'}], NOW)
+    album = str(pathlib.Path(HOME, 'Music', 'albums'))
+    store.merge('~/Music/albums', 'albums', [{'id': f'{album}/01 Intro.mp3', 'site': 'local', 'title': 'Intro', 'artist': '',
+                                              'duration': None, 'url': f'{album}/01 Intro.mp3'}], NOW)
+    saved_file = pathlib.Path(HOME, 'Music', 'Example Mix', 'Some Band - First Song.opus')
+    saved_file.parent.mkdir(parents=True)
+    saved_file.write_bytes(b'not really music')
+    store.save(mix[0], 'Example Mix', NOW)
+    store.set_saved_file('youtube', 'a1', str(saved_file))
+    store.save(mix[1], 'Example Mix', NOW + 1)
+    db.close()
+
+
+def music_scenario(tray):
+    tray.music_errors['https://www.youtube.com/playlist?list=PLbroken'] = 'Video unavailable'
+    tray._music_accordion.refresh()
+    pump()
+
+    def snapshot():
+        pump()
+        return {'header': describe(tray.music_accordion_header), 'rows': describe(tray.music_accordion_revealer)}
+
+    out = {'closed': snapshot()}
+    from flux_tray.music import SAVED
+    tray.on_music_row_clicked(SAVED)
+    tray.on_music_row_clicked(MIX)
+    out['opened'] = snapshot()
+    tray.online = False
+    tray._rebuild_music()
+    out['offline'] = snapshot()
+    return out
+
+
 def media_scenario(tray):
     series = 'https://media.example/series.xml'
     if SCENARIO == 'media_menu':
@@ -313,12 +380,14 @@ def main():
     from flux_tray.ui.popup import POPUP_CSS
     if SCENARIO in ('full', 'media_menu', 'media_removed'):
         seed_podcasts()
+    if SCENARIO == 'music':
+        seed_music()
     tray = app_module.FluxTray()
     tray.show_popup()
     pump()
-    if SCENARIO in ('media_menu', 'media_removed', 'weather_alerts'):
-        json.dump(weather_scenario(tray) if SCENARIO == 'weather_alerts' else media_scenario(tray),
-                  sys.stdout, indent=1, sort_keys=True, ensure_ascii=False)
+    if SCENARIO in ('media_menu', 'media_removed', 'weather_alerts', 'music'):
+        json.dump(weather_scenario(tray) if SCENARIO == 'weather_alerts' else music_scenario(tray) if SCENARIO == 'music'
+                  else media_scenario(tray), sys.stdout, indent=1, sort_keys=True, ensure_ascii=False)
         sys.stdout.write('\n')
         return
     window = tray.popup

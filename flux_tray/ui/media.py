@@ -2148,8 +2148,8 @@ class MediaMixin:
             self._hovered_row = None
 
     def _refresh_media_accordions(self):
-        """Rebuilds the rows of the Media and Podcasts accordions (the Podcasts one appears or goes away)."""
-        for name in ('_media_accordion', '_podcast_accordion'):
+        """Rebuilds the rows of the Media, Podcasts and Music accordions (the Podcasts one appears or goes away)."""
+        for name in ('_media_accordion', '_podcast_accordion', '_music_accordion'):
             accordion = getattr(self, name, None)
             if accordion is not None:
                 accordion.refresh()

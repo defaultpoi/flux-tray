@@ -61,6 +61,9 @@ class TestPopupAppearance(unittest.TestCase):
     def test_a_podcast_line_left_in_media_is_named_in_the_podcasts_accordion(self):
         self.check('podcast_notice')
 
+    def test_the_music_accordion_closed_with_playlists_open_and_offline(self):
+        self.check('music')
+
     def test_the_weather_bar_with_alerts_ahead_in_both_slides_and_the_colours_gtk_computes(self):
         self.check('weather_alerts')
 

@@ -20,6 +20,7 @@ from ..rules import group_unread_by_feed, item_detail_text, item_is_highlighted,
 from ..updates import format_change
 from .timer import TIMER_RESERVED_HEIGHT_PX, format_timer_countdown
 from .media import MediaAccordion
+from .music import MusicAccordion
 from .podcasts import PodcastAccordion
 
 
@@ -214,6 +215,11 @@ class PopupMixin:
         self.podcast_accordion_header, self.podcast_accordion_revealer = self._podcast_accordion.build()
         outer.pack_end(self.podcast_accordion_revealer, False, False, 0)
         outer.pack_end(self.podcast_accordion_header, False, False, 0)
+        # Music: above Podcasts, there while [music] has a playlist or a song is saved
+        self._music_accordion = MusicAccordion(self)
+        self.music_accordion_header, self.music_accordion_revealer = self._music_accordion.build()
+        outer.pack_end(self.music_accordion_revealer, False, False, 0)
+        outer.pack_end(self.music_accordion_header, False, False, 0)
 
         win.add(outer)
         self.popup = win
@@ -465,7 +471,7 @@ class PopupMixin:
         self._cancel_timer_slide_close()  # a close meant for the slide of the popup being replaced
         if self.popup is not None:
             self._launcher_open = False  # its Launch list (if open) dies with the window
-            for name in ('_media_accordion', '_podcast_accordion'):
+            for name in ('_media_accordion', '_podcast_accordion', '_music_accordion'):
                 accordion = getattr(self, name, None)
                 if accordion is not None:
                     accordion.dispose()  # destroying the window alone leaves their rows alive (a leak of megabytes per rebuild)

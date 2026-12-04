@@ -1,0 +1,1893 @@
+{
+ "closed": {
+  "header": {
+   "children": [
+    {
+     "children": [
+      {
+       "ellipsize": "none",
+       "hexpand": true,
+       "markup": true,
+       "sensitive": true,
+       "text": "<b>Music</b>",
+       "type": "Label",
+       "visible": true,
+       "wrap": false,
+       "xalign": 0.5
+      }
+     ],
+     "hexpand": true,
+     "margins": [
+      6,
+      6,
+      4,
+      4
+     ],
+     "sensitive": true,
+     "type": "Box",
+     "visible": true
+    }
+   ],
+   "classes": [
+    "flat",
+    "media-accordion-header"
+   ],
+   "sensitive": true,
+   "text": null,
+   "type": "Button",
+   "visible": true
+  },
+  "rows": {
+   "children": [
+    {
+     "children": [
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "saved:"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#808080\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">▸ <b>Saved</b></span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- 1 song</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "▶",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": true,
+               "text": "▶",
+               "tooltip": "Play",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              3,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": true,
+           "type": "ListBoxRow",
+           "visible": true
+          },
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "https://www.youtube.com/playlist?list=PLexample"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#808080\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">▸ <b>Example Mix</b></span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- 3 songs</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "▶",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": true,
+               "text": "▶",
+               "tooltip": "Play",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              3,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": true,
+           "type": "ListBoxRow",
+           "visible": true
+          },
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "https://radio.example/live.m3u"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#808080\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">▸ <b>Example Radio</b></span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- radio</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "▶",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": true,
+               "text": "▶",
+               "tooltip": "Play",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              3,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": true,
+           "type": "ListBoxRow",
+           "visible": true
+          },
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "~/Music/albums"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#808080\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">▸ <b>My albums</b></span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- 1 song</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "▶",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": true,
+               "text": "▶",
+               "tooltip": "Play",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              3,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": true,
+           "type": "ListBoxRow",
+           "visible": true
+          },
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "https://www.youtube.com/playlist?list=PLbroken"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#c0392b\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">▸ <b>Broken Mix</b></span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- cannot be read</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "▶",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": false,
+               "text": "▶",
+               "tooltip": "Play",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              3,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": true,
+           "tooltip": "Video unavailable\nClick to try again",
+           "type": "ListBoxRow",
+           "visible": true
+          }
+         ],
+         "sensitive": true,
+         "type": "ListBox",
+         "visible": true
+        }
+       ],
+       "sensitive": true,
+       "type": "Viewport",
+       "visible": true
+      }
+     ],
+     "sensitive": true,
+     "type": "ScrolledWindow",
+     "visible": true
+    }
+   ],
+   "sensitive": true,
+   "type": "Revealer",
+   "visible": true
+  }
+ },
+ "offline": {
+  "header": {
+   "children": [
+    {
+     "children": [
+      {
+       "ellipsize": "none",
+       "hexpand": true,
+       "markup": true,
+       "sensitive": true,
+       "text": "<b>Music</b>",
+       "type": "Label",
+       "visible": true,
+       "wrap": false,
+       "xalign": 0.5
+      }
+     ],
+     "hexpand": true,
+     "margins": [
+      6,
+      6,
+      4,
+      4
+     ],
+     "sensitive": true,
+     "type": "Box",
+     "visible": true
+    }
+   ],
+   "classes": [
+    "flat",
+    "media-accordion-header"
+   ],
+   "sensitive": true,
+   "text": null,
+   "type": "Button",
+   "visible": true
+  },
+  "rows": {
+   "children": [
+    {
+     "children": [
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "saved:"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#808080\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">▾ <b>Saved</b></span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- 1 song</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "▶",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": true,
+               "text": "▶",
+               "tooltip": "Play shuffled",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              3,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": true,
+           "type": "ListBoxRow",
+           "visible": true
+          },
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "saved:",
+            "music_track": "a1"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#808080\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">Some Band - First Song</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- 3:35</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "♥",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": true,
+               "text": "♥",
+               "tooltip": "Saved: click the heart to remove it (the file goes to the Trash)",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              21,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": true,
+           "type": "ListBoxRow",
+           "visible": true
+          },
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "https://www.youtube.com/playlist?list=PLexample"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#808080\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">▸ <b>Example Mix</b></span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- 3 songs</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "▶",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": true,
+               "text": "▶",
+               "tooltip": "Play",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              3,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": false,
+           "tooltip": "Offline: only Saved can be played",
+           "type": "ListBoxRow",
+           "visible": true
+          },
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "https://radio.example/live.m3u"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#808080\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">▸ <b>Example Radio</b></span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- radio</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "▶",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": true,
+               "text": "▶",
+               "tooltip": "Play",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              3,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": false,
+           "tooltip": "Offline: only Saved can be played",
+           "type": "ListBoxRow",
+           "visible": true
+          },
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "~/Music/albums"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#808080\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">▸ <b>My albums</b></span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- 1 song</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "▶",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": true,
+               "text": "▶",
+               "tooltip": "Play",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              3,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": true,
+           "type": "ListBoxRow",
+           "visible": true
+          },
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "https://www.youtube.com/playlist?list=PLbroken"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#c0392b\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">▸ <b>Broken Mix</b></span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- cannot be read</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "▶",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": false,
+               "text": "▶",
+               "tooltip": "Play",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              3,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": false,
+           "tooltip": "Video unavailable\nClick to try again",
+           "type": "ListBoxRow",
+           "visible": true
+          }
+         ],
+         "sensitive": true,
+         "type": "ListBox",
+         "visible": true
+        }
+       ],
+       "sensitive": true,
+       "type": "Viewport",
+       "visible": true
+      }
+     ],
+     "sensitive": true,
+     "type": "ScrolledWindow",
+     "visible": true
+    }
+   ],
+   "sensitive": true,
+   "type": "Revealer",
+   "visible": true
+  }
+ },
+ "opened": {
+  "header": {
+   "children": [
+    {
+     "children": [
+      {
+       "ellipsize": "none",
+       "hexpand": true,
+       "markup": true,
+       "sensitive": true,
+       "text": "<b>Music</b>",
+       "type": "Label",
+       "visible": true,
+       "wrap": false,
+       "xalign": 0.5
+      }
+     ],
+     "hexpand": true,
+     "margins": [
+      6,
+      6,
+      4,
+      4
+     ],
+     "sensitive": true,
+     "type": "Box",
+     "visible": true
+    }
+   ],
+   "classes": [
+    "flat",
+    "media-accordion-header"
+   ],
+   "sensitive": true,
+   "text": null,
+   "type": "Button",
+   "visible": true
+  },
+  "rows": {
+   "children": [
+    {
+     "children": [
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "saved:"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#808080\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">▾ <b>Saved</b></span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- 1 song</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "▶",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": true,
+               "text": "▶",
+               "tooltip": "Play",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              3,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": true,
+           "type": "ListBoxRow",
+           "visible": true
+          },
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "saved:",
+            "music_track": "a1"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#808080\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">Some Band - First Song</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- 3:35</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "♥",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": true,
+               "text": "♥",
+               "tooltip": "Saved: click the heart to remove it (the file goes to the Trash)",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              21,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": true,
+           "type": "ListBoxRow",
+           "visible": true
+          },
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "https://www.youtube.com/playlist?list=PLexample"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#808080\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">▾ <b>Example Mix</b></span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- 3 songs</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "▶",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": true,
+               "text": "▶",
+               "tooltip": "Play",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              3,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": true,
+           "type": "ListBoxRow",
+           "visible": true
+          },
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "https://www.youtube.com/playlist?list=PLexample",
+            "music_track": "a1"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#808080\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">Some Band - First Song</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- 3:35</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "♥",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": true,
+               "text": "♥",
+               "tooltip": "Saved: click the heart to remove it (the file goes to the Trash)",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              21,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": true,
+           "type": "ListBoxRow",
+           "visible": true
+          },
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "https://www.youtube.com/playlist?list=PLexample",
+            "music_track": "a2"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#808080\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">Some Band - Second Song</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- 1:02:05</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "♥…",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": true,
+               "text": "♥…",
+               "tooltip": "Waiting to be saved",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              21,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": true,
+           "type": "ListBoxRow",
+           "visible": true
+          },
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "https://www.youtube.com/playlist?list=PLexample",
+            "music_track": "a3"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#808080\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">Other Band - Third Song</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "♡",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": true,
+               "text": "♡",
+               "tooltip": "Click the heart to save this song",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              21,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": true,
+           "type": "ListBoxRow",
+           "visible": true
+          },
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "https://radio.example/live.m3u"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#808080\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">▸ <b>Example Radio</b></span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- radio</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "▶",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": true,
+               "text": "▶",
+               "tooltip": "Play",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              3,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": true,
+           "type": "ListBoxRow",
+           "visible": true
+          },
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "~/Music/albums"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#808080\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">▸ <b>My albums</b></span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- 1 song</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "▶",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": true,
+               "text": "▶",
+               "tooltip": "Play",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              3,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": true,
+           "type": "ListBoxRow",
+           "visible": true
+          },
+          {
+           "activatable": true,
+           "attrs": {
+            "music_source": "https://www.youtube.com/playlist?list=PLbroken"
+           },
+           "children": [
+            {
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#c0392b\">●</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "ellipsize": "end",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">▸ <b>Broken Mix</b></span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.0
+              },
+              {
+               "ellipsize": "none",
+               "markup": true,
+               "sensitive": true,
+               "text": "<span foreground=\"#000000\">- cannot be read</span>",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              },
+              {
+               "hexpand": true,
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              },
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "▶",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                }
+               ],
+               "classes": [
+                "flat",
+                "text-button"
+               ],
+               "sensitive": false,
+               "text": "▶",
+               "tooltip": "Play",
+               "type": "Button",
+               "visible": true
+              }
+             ],
+             "margins": [
+              3,
+              3,
+              0,
+              0
+             ],
+             "sensitive": true,
+             "type": "Box",
+             "visible": true
+            }
+           ],
+           "selectable": false,
+           "sensitive": true,
+           "tooltip": "Video unavailable\nClick to try again",
+           "type": "ListBoxRow",
+           "visible": true
+          }
+         ],
+         "sensitive": true,
+         "type": "ListBox",
+         "visible": true
+        }
+       ],
+       "sensitive": true,
+       "type": "Viewport",
+       "visible": true
+      }
+     ],
+     "sensitive": true,
+     "type": "ScrolledWindow",
+     "visible": true
+    }
+   ],
+   "sensitive": true,
+   "type": "Revealer",
+   "visible": true
+  }
+ }
+}
