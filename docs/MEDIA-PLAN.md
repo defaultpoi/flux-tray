@@ -159,7 +159,7 @@ durations come from `yt-dlp --flat-playlist`, once on adding and again when open
 the db. "Now playing" (`media-title`, position) is asked of mpv every 2 seconds while a row is playing, never otherwise.
 
 **Saving a song.** A button on the track row (and the playing row) puts the song on the download queue: best audio,
-kept as it is (no re-encoding), tags written (`--embed-metadata`), under `music_path=` (default `~/music/flux`) in a folder
+kept as it is (no re-encoding), tags written (`--embed-metadata`), under `path=` of `[music]` (default `~/Music/`; the owner's word of 2026-12-03, not `music_path=` as first drafted) in a folder
 per playlist, named `Artist - Title`. One song once: a song is the pair (site, id). Saved songs are the playlist
 **Saved**, shown first, and `Saved.m3u` in the folder is rewritten on every change so another player can use it.
 Removing a saved song sends the file to the Trash. Playing a song that is saved plays the file.
@@ -258,7 +258,12 @@ and the way of working. The owner sees: podcasts are read from `[podcasts]` and 
 podcast lines still in `[media]` are not read and are named in a notice at the top of the Podcasts accordion, to be moved by
 hand (each podcast starts again at its latest episode); a podcast row has no hover preview. Its downloads use a queue
 of their own (`dlqueue.py`), so a podcast and a series can download at the same time until R5.
-**R3.** Music: `music.py`, `audio.py`, `ui/music.py`, saving songs, Saved, offline. New, so nothing to keep; golden files added.
+**R3. Done** (`813275d` the parts without a screen, `3b09fef` the accordion). Music: `music.py`, `audio.py`, `ui/music.py`,
+saving songs, Saved, offline. New, so nothing to keep; golden files added (and the hidden Music accordion in the others).
+The owner sees: a **Music** accordion above Podcasts for the lines of `[music]` (`url|name|shuffle|loop`, `path=` for the
+saved songs, default `~/Music/`), a playlist's songs on a click, **▶**/**■**, the **♥** that saves a song, Saved and
+`Saved.m3u`, the greyed playlists offline. It plays in a second mpv; a film or a live stream pauses it. Not in this stage:
+the mpv of the music has no next, previous or media keys (BACKLOG).
 **R4.** `tmdb.py`, `omdb.py`, the Discover tab on the db (trending, list catalogs, the queue list as Track and Seen, with its
 keywords, and the way the two sides meet (section 4), ▲▼, hover, attribution), with the owner's samples as fixtures. Behind `engine=new`.
 **R5.** Library: tracking, providers, episodes, downloads, watch and resume, movies and their grace, Start from, Seen;
