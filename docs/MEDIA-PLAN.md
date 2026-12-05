@@ -2,7 +2,7 @@
 
 Written 2026-11-30 against commit `89377fd`. It replaces this file's first version (commit `89377fd`, a refactor in place),
 whose findings stay true and are the evidence in section 9. Updated 2026-12-01 with the owner's TMDb samples
-([docs/samples/tmdb-2026-12-01.txt](samples/tmdb-2026-12-01.txt)) and R0 done; the rest is **not built**. A fresh chat
+([docs/samples/tmdb-2026-12-01.txt](samples/tmdb-2026-12-01.txt)); R0 to R4 are done (section 10), the rest is **not built**. A fresh chat
 implements it one stage at a time ([AGENTS.md](../AGENTS.md): over about 200 lines, plan first).
 
 ## 1. Decisions of the owner (2026-11-30)
@@ -264,8 +264,16 @@ The owner sees: a **Music** accordion above Podcasts for the lines of `[music]` 
 saved songs, default `~/Music/`), a playlist's songs on a click, **▶**/**■**, the **♥** that saves a song, Saved and
 `Saved.m3u`, the greyed playlists offline. It plays in a second mpv; a film or a live stream pauses it. Not in this stage:
 the mpv of the music has no next, previous or media keys (BACKLOG).
-**R4.** `tmdb.py`, `omdb.py`, the Discover tab on the db (trending, list catalogs, the queue list as Track and Seen, with its
-keywords, and the way the two sides meet (section 4), ▲▼, hover, attribution), with the owner's samples as fixtures. Behind `engine=new`.
+**R4. Done** (`b28a617` the parts without a screen, `efe2c84` the tabs). `tmdb.py`, `omdb.py`, `library.py`, `ui/library.py`: the
+Discover, Track and Seen tabs on the db (trending, list catalogs, the queue list as Track and Seen with its keywords and the
+way the two sides meet, ▲▼, hover, attribution), with the owner's samples as fixtures. Behind `engine=new`. The owner sees,
+with `engine=new` and `tmdb_key=` in `[media]`: Discover from `[catalogs]` (default trending), a click to track and a
+right-click for seen, `queue=<list id>` for the list he edits on TMDb, the hover as it was (his word of 2026-12-04) with
+TMDb's notice under it and a *Rated* row, and a popup that costs 3 ms to build with the accordion closed. Not in this stage:
+nothing is looked for or downloaded for a tracked title and a tracked row has no *Start from…* (R5); the TMDb logo is not
+shown, only the notice; `/genre/{kind}/list` and `credits` are written from TMDb's documentation, not from the samples.
+Decided where the plan was silent: the queue list is read at every check and the catalogs when older than six hours; a
+title that leaves the queue list goes to Seen; `watchlist` needs no handling, a comment without a word is `track`.
 **R5.** Library: tracking, providers, episodes, downloads, watch and resume, movies and their grace, Start from, Seen;
 the Watch, Track and Seen tabs. Then the switch: `.v1`, the flag and the old modules go in separate commits.
 **R6.** README, FEATURES, ARCHITECTURE, STATUS, HISTORY; the XFCE-VALIDATION steps for each stage are written with it.
