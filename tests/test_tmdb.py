@@ -233,5 +233,37 @@ class TestTheCalls(unittest.TestCase):
                 rt.read_genres(TOKEN)
 
 
+class TestWhatFollowingATitleAsksOfTmdb(unittest.TestCase):
+    def test_the_owners_show_sample_has_ended_and_its_seasons_without_the_specials(self):
+        follow = rt.parse_follow(SAMPLES['/3/tv/1399'], 'tv')
+        self.assertEqual((follow['imdb_id'], follow['status'], follow['next_air']), ('tt0944947', 'Ended', ''))
+        self.assertEqual(follow['seasons'][0], [1, 10])  # season 0 (300 specials) is not a season to follow
+        self.assertNotIn(0, [number for number, _count in follow['seasons']])
+
+    def test_the_next_air_date_of_a_show_that_is_still_running(self):
+        data = {'status': 'Returning Series', 'next_episode_to_air': {'air_date': '2026-12-12', 'episode_number': 4},
+                'seasons': [{'season_number': 1, 'episode_count': 8}, {'season_number': 2, 'episode_count': 4}]}
+        follow = rt.parse_follow(data, 'tv')
+        self.assertEqual((follow['status'], follow['next_air'], follow['seasons']), ('Returning Series', '2026-12-12', [[1, 8], [2, 4]]))
+
+    def test_a_film_has_its_status_and_no_seasons(self):
+        follow = rt.parse_follow(SAMPLES['/3/movie/550'], 'movie')
+        self.assertEqual((follow['imdb_id'], follow['status'], follow['next_air'], follow['seasons']), ('tt0137523', 'Released', '', []))
+
+    def test_what_is_not_what_tmdb_documents_is_left_out_not_a_crash(self):
+        data = {'status': 7, 'next_episode_to_air': {'air_date': 'soon'}, 'external_ids': 'junk',
+                'seasons': ['... 7 more', {'season_number': True, 'episode_count': 3}, {'season_number': 2}, None,
+                            {'season_number': 3, 'episode_count': 6}, {'season_number': 1, 'episode_count': 9}]}
+        follow = rt.parse_follow(data, 'tv')
+        self.assertEqual((follow['imdb_id'], follow['status'], follow['next_air'], follow['seasons']), (None, '', '', [[1, 9], [3, 6]]))
+
+    def test_one_request_with_the_ids_and_no_credits_and_none_for_a_title_tmdb_does_not_know(self):
+        routes = {'/3/tv/1399': SAMPLES['/3/tv/1399']}
+        with serving(routes) as api:
+            self.assertEqual(rt.read_follow(TOKEN, 'tv', 1399)['status'], 'Ended')
+            self.assertIsNone(rt.read_follow(TOKEN, 'tv', 1))
+        self.assertEqual(api.asked('/3/tv/1399')[0][0], {'append_to_response': 'external_ids'})
+
+
 if __name__ == '__main__':
     unittest.main()

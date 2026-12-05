@@ -639,8 +639,9 @@ class TestTheOldCodeHandsOver(LibraryCase):
 
     def test_the_app_has_the_library_in_its_bases_and_its_tables_in_the_file(self):
         self.assertTrue(issubclass(rt.FluxTray, rt.LibraryMixin))
-        self.assertEqual(rt.LIBRARY_MIGRATIONS, rt.LIBRARY_MIGRATIONS[:1])
+        self.assertEqual(len(rt.LIBRARY_MIGRATIONS), 2)  # the titles and marks of R4, then what following them keeps (R5)
         self.assertTrue(all(name in rt.LIBRARY_MIGRATIONS[0] for name in ('lib_titles', 'lib_marks', 'lib_queue')))
+        self.assertTrue(all(name in rt.LIBRARY_MIGRATIONS[1] for name in ('lib_follow', 'lib_episodes')))
 
 
 if __name__ == '__main__':

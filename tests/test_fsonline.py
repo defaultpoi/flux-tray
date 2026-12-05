@@ -363,5 +363,62 @@ class TestFsonlineSubtitles(unittest.TestCase):
         self.assertEqual(self.fetch({'error': 'no subtitles'}), [])
 
 
+@unittest.skipUnless(HAVE_PLUGIN_DEPENDENCIES, 'the site plugins need requests and beautifulsoup4 (CI installs them)')
+class TestFindingATitleByItsIds(unittest.TestCase):
+    """`find` with the IMDb id and the TMDb id: the site's pages declare both (window.DFO_COMMUNITY_V5)."""
+
+    def setUp(self):
+        plugin_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'addons', 'media-plugins')
+        if plugin_path not in sys.path:
+            sys.path.insert(0, plugin_path)
+        import fsonline_one
+        self.plugin = fsonline_one
+
+    def find(self, pages, ids, **wanted):
+        """`find` for a site whose sitemap lists `pages` (urls) and whose pages declare `ids` ({url: ids or None})."""
+        def sitemap(kind, page):
+            return pages if page == 1 else []
+        with mock.patch.object(self.plugin, '_sitemap_page', side_effect=sitemap), \
+                mock.patch.object(self.plugin, '_page_ids', side_effect=lambda url: ids.get(url)):
+            return self.plugin.find('The Show', **wanted)
+
+    SHOW_A = 'https://fsonline.example/serial/the-show-2019-online-subtitrat/'
+    SHOW_B = 'https://fsonline.example/serial/the-show-2022-online-subtitrat/'
+
+    def test_the_tmdb_id_alone_picks_the_page_that_declares_it(self):
+        ids = {self.SHOW_A: {'imdb_id': 'tt1', 'tmdb_id': '10'}, self.SHOW_B: {'imdb_id': 'tt2', 'tmdb_id': '20'}}
+        self.assertEqual(self.find([self.SHOW_A, self.SHOW_B], ids, kind='series', tmdb_id=20), self.SHOW_B)
+        self.assertEqual(self.find([self.SHOW_A, self.SHOW_B], ids, kind='series', tmdb_id='10'), self.SHOW_A)
+
+    def test_the_imdb_id_still_does_it_without_the_tmdb_id(self):
+        ids = {self.SHOW_A: {'imdb_id': 'tt1', 'tmdb_id': '10'}, self.SHOW_B: {'imdb_id': 'tt2', 'tmdb_id': '20'}}
+        self.assertEqual(self.find([self.SHOW_A, self.SHOW_B], ids, kind='series', imdb_id='tt2'), self.SHOW_B)
+
+    def test_either_id_will_do_when_both_are_given(self):
+        ids = {self.SHOW_A: {'tmdb_id': '10'}, self.SHOW_B: {'imdb_id': 'tt2'}}
+        self.assertEqual(self.find([self.SHOW_A, self.SHOW_B], ids, kind='series', imdb_id='tt2', tmdb_id=10), self.SHOW_A)
+
+    def test_a_page_that_declares_another_title_is_not_the_one(self):
+        ids = {self.SHOW_A: {'imdb_id': 'tt1', 'tmdb_id': '10'}}
+        self.assertIsNone(self.find([self.SHOW_A], ids, kind='series', tmdb_id=99))
+        # a page that declares only another TMDb id is not one that says nothing
+        self.assertIsNone(self.find([self.SHOW_A], {self.SHOW_A: {'tmdb_id': '10'}}, kind='series', tmdb_id=99))
+
+    def test_a_page_that_declares_nothing_is_taken_only_when_there_is_nothing_better(self):
+        ids = {self.SHOW_A: {}, self.SHOW_B: {'tmdb_id': '20'}}
+        self.assertEqual(self.find([self.SHOW_A, self.SHOW_B], ids, kind='series', tmdb_id=20), self.SHOW_B)
+        self.assertEqual(self.find([self.SHOW_A], {self.SHOW_A: {}}, kind='series', tmdb_id=20), self.SHOW_A)
+
+    def test_with_no_id_at_all_the_first_page_of_the_name_is_it(self):
+        self.assertEqual(self.find([self.SHOW_A, self.SHOW_B], {}, kind='series'), self.SHOW_A)
+
+    def test_the_guessed_address_is_checked_against_the_tmdb_id_too(self):
+        with mock.patch.object(self.plugin, '_page_ids', return_value={'imdb_id': 'tt1', 'tmdb_id': '10'}), \
+                mock.patch.object(self.plugin, '_sitemap_page', return_value=[]):
+            self.assertEqual(self.plugin.find('The Show', year='2019', kind='series', tmdb_id=10),
+                             f'{self.plugin.BASE_URL}/serial/the-show-2019-online-subtitrat/')
+            self.assertIsNone(self.plugin.find('The Show', year='2019', kind='series', tmdb_id=11))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -465,5 +465,255 @@ class TestTheTables(unittest.TestCase):
         self.assertEqual(db.value('PRAGMA user_version'), len(migrations))
 
 
+def episode(season, number, name=None, date='', ident=None):
+    """An episode as providers.episode_rows gives it."""
+    ident = ident or f'https://site/s{season}-e{number}'
+    return {'id': ident, 'name': name or f'Episode {number}', 'season': season, 'episode': number, 'date': date,
+            'data': {'id': ident, 'ref': ident, 'title': name or f'Episode {number}'}}
+
+
+def tracked_show(case, key='tv:1', name='A Show', start=None):
+    store = new_store(case)
+    store.upsert_titles([make_title('tv', int(key.partition(':')[2]), name)], 1.0)
+    store.mark(key, 'track', 2.0, start)
+    return store
+
+
+class TestWhenToAskAgain(unittest.TestCase):
+    def test_tmdb_is_asked_a_day_later_about_a_show_and_a_week_later_about_a_film_or_an_ended_show(self):
+        now = 10 * rt.WEEK
+        self.assertTrue(rt.follow_due(None, '', 'tv', now))
+        self.assertFalse(rt.follow_due(now - 3600, 'Returning Series', 'tv', now))
+        self.assertTrue(rt.follow_due(now - rt.DAY, 'Returning Series', 'tv', now))
+        self.assertFalse(rt.follow_due(now - rt.DAY, 'Ended', 'tv', now))
+        self.assertFalse(rt.follow_due(now - 6 * rt.DAY, '', 'movie', now))
+        self.assertTrue(rt.follow_due(now - rt.WEEK, '', 'movie', now))
+        self.assertTrue(rt.follow_due(now + 5, 'Ended', 'tv', now))  # a clock that went back is not trusted
+
+    def test_a_show_is_looked_for_at_every_check_and_a_show_a_site_has_by_its_air_date(self):
+        interval = 3600
+        self.assertEqual(rt.look_wait('Returning Series', '', '2026-12-05', interval), rt.DAY)
+        self.assertEqual(rt.look_wait('Ended', '', '2026-12-05', interval), rt.WEEK)
+        self.assertEqual(rt.look_wait('Canceled', '2026-12-05', '2026-12-05', interval), rt.WEEK)  # nothing more is coming
+        # the day before the next episode, the day itself and three days after it: at every check
+        for day in ('2026-12-06', '2026-12-05', '2026-12-04', '2026-12-02'):
+            self.assertEqual(rt.look_wait('Returning Series', day, '2026-12-05', interval), interval, day)
+        for day in ('2026-12-07', '2026-12-01', '2027-01-01'):
+            self.assertEqual(rt.look_wait('Returning Series', day, '2026-12-05', interval), rt.DAY, day)
+
+    def test_look_due(self):
+        now, interval = 1_000_000.0, 3600
+        found = {'page': 'https://site/x', 'looked': now - 7200, 'status': 'Returning Series', 'next_air': ''}
+        self.assertTrue(rt.look_due(None, '2026-12-05', now, interval))
+        self.assertTrue(rt.look_due({}, '2026-12-05', now, interval))
+        self.assertFalse(rt.look_due({'page': None, 'looked': now - 60}, '2026-12-05', now, interval))  # not found: every check
+        self.assertTrue(rt.look_due({'page': None, 'looked': now - 3600}, '2026-12-05', now, interval))
+        self.assertFalse(rt.look_due(found, '2026-12-05', now, interval))  # found: a day apart
+        self.assertTrue(rt.look_due({**found, 'looked': now - rt.DAY}, '2026-12-05', now, interval))
+        self.assertTrue(rt.look_due({**found, 'next_air': '2026-12-05'}, '2026-12-05', now, interval))
+        self.assertTrue(rt.look_due({**found, 'looked': now + 100}, '2026-12-05', now, interval))
+
+    def test_a_title_that_is_not_out_yet_is_not_looked_for(self):
+        self.assertFalse(rt.is_released('2026-12-16', '2026-12-05'))
+        self.assertTrue(rt.is_released('2026-12-05', '2026-12-05'))
+        self.assertTrue(rt.is_released('', '2026-12-05'))
+
+
+class TestWhereAShowIsStarted(unittest.TestCase):
+    SEASONS = [[1, 10], [2, 8]]
+
+    def test_a_start_inside_the_seasons_is_fine(self):
+        for start in ((1, 1), (1, 10), (2, 8)):
+            self.assertEqual(rt.check_start(start, self.SEASONS), '', start)
+
+    def test_a_season_or_an_episode_that_is_not_there_says_so(self):
+        self.assertEqual(rt.check_start((3, 1), self.SEASONS), 'The show has 2 seasons, not 3.')
+        self.assertEqual(rt.check_start((2, 9), self.SEASONS), 'Season 2 has 8 episodes, not 9.')
+        self.assertEqual(rt.check_start((2, 0), self.SEASONS), 'Episodes are numbered from 1.')
+        self.assertIn('specials', rt.check_start((0, 3), self.SEASONS))
+        self.assertEqual(rt.check_start((4, 1), [[1, 1]]), 'The show has 1 season, not 4.')
+        self.assertEqual(rt.check_start((1, 2), [[1, 1]]), 'Season 1 has 1 episode, not 2.')
+
+    def test_before_the_seasons_are_known_nothing_is_checked_but_the_numbers_themselves(self):
+        self.assertEqual(rt.check_start((7, 70), []), '')
+        self.assertNotEqual(rt.check_start((0, 1), []), '')
+
+    def test_before(self):
+        self.assertTrue(rt.is_before(1, 9, (2, 1)))
+        self.assertFalse(rt.is_before(2, 1, (2, 1)))
+        self.assertFalse(rt.is_before(None, None, (2, 1)))  # an episode that is not numbered cannot be placed
+        self.assertFalse(rt.is_before(True, 1, (2, 1)))
+
+    def test_the_words_for_a_start(self):
+        self.assertEqual(rt.start_label((3, 5)), 'S03E05')
+        self.assertEqual(rt.start_label(None), '')
+
+    def test_the_watching_order_is_by_number_then_date_and_the_rest_as_listed(self):
+        order = rt.watch_order([episode(2, 1), episode(1, 2), episode(1, 1), episode(None, None, 'x', '2020-01-01'),
+                                episode(None, None, 'y', '')])
+        self.assertEqual([e['name'] for e in order], ['y', 'x', 'Episode 1', 'Episode 2', 'Episode 1'])
+
+
+class TestTheEpisodesOfATrackedShow(unittest.TestCase):
+    def test_the_first_reading_sets_what_there_is_and_nothing_is_new(self):
+        store = tracked_show(self)
+        new = store.merge_episodes('tv:1', [episode(1, 2), episode(1, 1)])
+        self.assertEqual(new, [])
+        self.assertEqual([(e['season'], e['episode']) for e in store.episodes('tv:1')], [(1, 1), (1, 2)])
+        self.assertEqual(store.counts('tv:1'), (2, 0, 2))
+        self.assertEqual([e['episode'] for e in store.next_unwatched('tv:1', 5)], [1, 2])
+
+    def test_an_episode_that_appears_later_is_new_until_it_is_watched(self):
+        store = tracked_show(self)
+        store.merge_episodes('tv:1', [episode(1, 1)])
+        new = store.merge_episodes('tv:1', [episode(1, 1), episode(1, 2)])
+        self.assertEqual([e['episode'] for e in new], [2])
+        self.assertEqual(store.counts('tv:1'), (2, 1, 2))
+        self.assertEqual(store.merge_episodes('tv:1', [episode(1, 1), episode(1, 2)]), [])  # not new again
+        store.mark_watched('tv:1', 'https://site/s1-e2', 5.0)
+        self.assertEqual(store.counts('tv:1'), (1, 0, 2))
+
+    def test_what_the_site_gave_comes_back_with_what_is_kept_over_it(self):
+        store = tracked_show(self)
+        store.merge_episodes('tv:1', [episode(1, 1, 'Pilot', '2020-01-02')])
+        got = store.episodes('tv:1')[0]
+        self.assertEqual((got['id'], got['title'], got['season'], got['episode'], got['date'], got['ref']),
+                         ('https://site/s1-e1', 'Pilot', 1, 1, '2020-01-02', 'https://site/s1-e1'))
+        self.assertEqual((got['new'], got['skipped'], got['played'], got['resume'], got['video'], got['subs_files']),
+                         (False, False, None, None, None, []))
+
+    def test_the_episodes_before_a_start_are_skipped_and_are_no_news(self):
+        store = tracked_show(self, start=(2, 1))
+        store.merge_episodes('tv:1', [episode(1, 1), episode(2, 1)], start=(2, 1))
+        new = store.merge_episodes('tv:1', [episode(1, 1), episode(1, 2), episode(2, 1), episode(2, 2)], start=(2, 1))
+        self.assertEqual([(e['season'], e['episode']) for e in new], [(2, 2)])  # (1, 2) is before the start
+        self.assertEqual([(e['season'], e['episode']) for e in store.next_unwatched('tv:1', 9)], [(2, 1), (2, 2)])
+        self.assertEqual(store.counts('tv:1'), (2, 1, 4))
+
+    def test_changing_the_start_skips_and_gives_back_and_leaves_what_was_watched(self):
+        store = tracked_show(self)
+        store.merge_episodes('tv:1', [episode(1, 1), episode(1, 2), episode(2, 1)])
+        store.mark_watched('tv:1', 'https://site/s1-e1', 5.0)
+        self.assertTrue(store.set_start('tv:1', (2, 1)))
+        self.assertEqual([(e['season'], e['episode']) for e in store.next_unwatched('tv:1', 9)], [(2, 1)])
+        self.assertEqual(store.mark_of('tv:1')['start'], (2, 1))
+        self.assertTrue(store.set_start('tv:1', (1, 2)))
+        self.assertEqual([(e['season'], e['episode']) for e in store.next_unwatched('tv:1', 9)], [(1, 2), (2, 1)])  # (1, 1) was watched
+        self.assertTrue(store.set_start('tv:1', None))
+        self.assertIsNone(store.mark_of('tv:1')['start'])
+        self.assertEqual(store.counts('tv:1')[0], 2)
+
+    def test_a_start_set_by_the_queue_list_is_applied_by_the_sync(self):
+        store = tracked_show(self)
+        store.merge_episodes('tv:1', [episode(1, 1), episode(1, 2)])
+        store.mark('tv:1', 'track', 3.0, (1, 2))  # what the queue list does
+        self.assertEqual(store.counts('tv:1')[0], 2)  # not yet
+        self.assertEqual(store.sync_start('tv:1'), 1)
+        self.assertEqual(store.counts('tv:1')[0], 1)
+        self.assertEqual(store.sync_start('tv:1'), 0)
+
+    def test_a_start_is_not_set_on_a_title_that_is_not_tracked(self):
+        store = tracked_show(self)
+        store.mark('tv:1', 'seen', 3.0)
+        self.assertFalse(store.set_start('tv:1', (2, 1)))
+        self.assertFalse(store.set_start('tv:404', (2, 1)))
+
+    def test_an_episode_the_site_stops_listing_is_kept_out_of_sight_and_is_not_new_if_it_comes_back(self):
+        store = tracked_show(self)
+        store.merge_episodes('tv:1', [episode(1, 1), episode(1, 2)])
+        store.merge_episodes('tv:1', [episode(1, 1)])
+        self.assertEqual([e['episode'] for e in store.episodes('tv:1')], [1])
+        self.assertEqual(store.merge_episodes('tv:1', [episode(1, 1), episode(1, 2)]), [])
+        self.assertEqual(store.counts('tv:1'), (2, 0, 2))
+
+    def test_watching_one_through_remembers_nothing_to_resume_and_putting_it_back_does_not_bring_back_the_news(self):
+        store = tracked_show(self)
+        store.merge_episodes('tv:1', [episode(1, 1)])
+        ident = 'https://site/s1-e1'
+        store.set_resume('tv:1', ident, 120.0)
+        self.assertEqual(store.episode('tv:1', ident)['resume'], 120.0)
+        store.mark_watched('tv:1', ident, 9.0)
+        self.assertIsNone(store.episode('tv:1', ident)['resume'])
+        self.assertEqual(store.last_watched('tv:1')['id'], ident)
+        self.assertTrue(store.mark_unwatched('tv:1', ident))
+        self.assertFalse(store.mark_unwatched('tv:1', ident))
+        self.assertEqual(store.counts('tv:1')[0], 1)
+
+    def test_the_files_an_episode_has(self):
+        store = tracked_show(self)
+        store.merge_episodes('tv:1', [episode(1, 1), episode(1, 2)])
+        store.set_file('tv:1', 'https://site/s1-e1', '/v/a.mp4', ['/v/a.srt'])
+        store.set_file('tv:1', 'https://site/s1-e2', '/v/b.mp4')
+        self.assertEqual(store.taken_paths('tv:1'), {'/v/a.mp4', '/v/b.mp4'})
+        self.assertEqual(store.taken_paths('tv:1', except_id='https://site/s1-e1'), {'/v/b.mp4'})
+        self.assertEqual(store.episode('tv:1', 'https://site/s1-e1')['subs_files'], ['/v/a.srt'])
+        store.mark_watched('tv:1', 'https://site/s1-e2', 1.0)
+        store.mark_watched('tv:1', 'https://site/s1-e1', 2.0)
+        self.assertEqual([i for i, _f in store.files_watched('tv:1')], ['https://site/s1-e2', 'https://site/s1-e1'])
+        self.assertEqual(len(store.files_of('tv:1')), 2)
+        store.clear_files('tv:1', ['https://site/s1-e1'])
+        self.assertEqual(store.taken_paths('tv:1'), {'/v/b.mp4'})
+
+    def test_forgetting_a_title_takes_its_episodes_and_what_was_found(self):
+        store = tracked_show(self)
+        store.set_page('tv:1', 'fsonline_one', 'https://site/show', 'The Show', 5.0)
+        store.merge_episodes('tv:1', [episode(1, 1)])
+        store.forget('tv:1')
+        self.assertEqual(store.episodes('tv:1'), [])
+        self.assertTrue(store.following()[0]['has_follow'] is False)
+
+
+class TestWhatIsKeptOfFollowingATitle(unittest.TestCase):
+    def test_a_tracked_title_that_nothing_was_asked_about(self):
+        store = tracked_show(self, start=(2, 3))
+        found = store.following()
+        self.assertEqual([f['key'] for f in found], ['tv:1'])
+        self.assertEqual((found[0]['has_follow'], found[0]['page'], found[0]['start'], found[0]['seasons']), (False, None, (2, 3), []))
+
+    def test_titles_that_are_not_tracked_are_not_followed(self):
+        store = tracked_show(self)
+        store.upsert_titles([make_title('movie', 2, 'A Film')], 1.0)
+        store.mark('movie:2', 'seen', 2.0)
+        self.assertEqual([f['key'] for f in store.following()], ['tv:1'])
+
+    def test_what_tmdb_said_and_what_a_site_said(self):
+        store = tracked_show(self)
+        store.set_follow('tv:1', {'imdb_id': 'tt1', 'status': 'Returning Series', 'next_air': '2026-12-12', 'seasons': [[1, 8]]}, 100.0)
+        store.set_page('tv:1', 'fsonline_one', 'https://site/show', 'The Show', 200.0)
+        found = store.following()[0]
+        self.assertEqual((found['status'], found['next_air'], found['seasons'], found['asked']),
+                         ('Returning Series', '2026-12-12', [[1, 8]], 100.0))
+        self.assertEqual((found['provider'], found['page'], found['page_title'], found['looked']),
+                         ('fsonline_one', 'https://site/show', 'The Show', 200.0))
+        self.assertEqual(store.title('tv:1')['imdb_id'], 'tt1')
+        store.set_looked('tv:1', 300.0)
+        self.assertEqual(store.following()[0]['looked'], 300.0)
+
+    def test_an_imdb_id_that_is_known_is_not_overwritten(self):
+        store = tracked_show(self)
+        store.set_details('tv:1', {'imdb_id': 'tt1'}, 1.0)
+        store.set_follow('tv:1', {'imdb_id': 'tt2', 'status': '', 'next_air': '', 'seasons': []}, 2.0)
+        self.assertEqual(store.title('tv:1')['imdb_id'], 'tt1')
+
+    def test_the_following_of_a_film_that_was_watched_is_to_be_removed_at_a_time_and_can_be_put_back(self):
+        store = tracked_show(self)
+        store.set_looked('tv:1', 1.0)
+        store.set_remove_at('tv:1', 500.0)
+        self.assertEqual(store.following()[0]['remove_at'], 500.0)
+        store.set_remove_at('tv:1', None)
+        self.assertIsNone(store.following()[0]['remove_at'])
+
+    def test_the_watch_tab_has_the_tracked_titles_a_site_lists_episodes_for_the_one_marked_last_first(self):
+        store = tracked_show(self)
+        store.upsert_titles([make_title('movie', 2, 'A Film'), make_title('tv', 3, 'Another')], 1.0)
+        store.mark('movie:2', 'track', 4.0)
+        store.mark('tv:3', 'track', 5.0)  # tracked, and nothing listed
+        store.merge_episodes('tv:1', [episode(1, 1)])
+        store.merge_episodes('movie:2', [episode(None, None, 'A Film', ident='https://site/film')])
+        self.assertEqual(store.watch_keys(), ['movie:2', 'tv:1'])
+        store.mark('movie:2', 'seen', 6.0)
+        self.assertEqual(store.watch_keys(), ['tv:1'])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -157,6 +157,27 @@ def parse_details(data, kind):
             'language': data.get('original_language') or None}
 
 
+def parse_follow(data, kind):
+    """What following a title wants of `/movie/{id}` or `/tv/{id}` (asked with `external_ids`): {'imdb_id', 'status'
+    (TMDb's word: "Ended", "Returning Series", "Released", ...; '' for none), 'next_air' (the date of the next episode
+    of a show, else ''), 'seasons' ([[number, episodes]] of the numbered seasons: season 0 is the specials, 300 of
+    them for one show, and does not count)}. A film has no seasons."""
+    ext = data.get('external_ids') if isinstance(data.get('external_ids'), dict) else {}
+    imdb_id = data.get('imdb_id') or ext.get('imdb_id') or None
+    upcoming = data.get('next_episode_to_air') if kind == 'tv' and isinstance(data.get('next_episode_to_air'), dict) else {}
+    next_air = upcoming.get('air_date')
+    seasons = []
+    for season in (data.get('seasons') if kind == 'tv' and isinstance(data.get('seasons'), list) else []):
+        number, count = (season.get('season_number'), season.get('episode_count')) if isinstance(season, dict) else (None, None)
+        if all(isinstance(n, int) and not isinstance(n, bool) for n in (number, count)) and number >= 1:
+            seasons.append([number, count])
+    status = data.get('status')
+    return {'imdb_id': imdb_id if isinstance(imdb_id, str) and imdb_id else None,
+            'status': status if isinstance(status, str) else '',
+            'next_air': next_air if isinstance(next_air, str) and _DATE_RE.fullmatch(next_air) else '',
+            'seasons': sorted(seasons)}
+
+
 # ---- the calls the library makes -------------------------------------------
 
 def read_trending(token, pages=TMDB_PAGES):
@@ -211,6 +232,17 @@ def read_details(token, kind, tmdb_id):
     if not isinstance(data, dict):
         raise TmdbError('TMDb gave no details')
     return parse_details(data, kind)
+
+
+def read_follow(token, kind, tmdb_id):
+    """`parse_follow` of a title, or None where TMDb does not know it. One request, without the credits: it is asked
+    for every title that is followed, every day or so."""
+    data = tmdb_get(TMDB_V3, f'/{kind}/{tmdb_id}', token, append_to_response='external_ids')
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        raise TmdbError('TMDb gave no details')
+    return parse_follow(data, kind)
 
 
 def read_genres(token):

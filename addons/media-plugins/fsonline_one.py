@@ -218,7 +218,15 @@ def _page_ids(url):
         return None
 
 
-def find(title, year=None, imdb_id=None, kind='movie'):
+def _page_is(ids, imdb_id, tmdb_id):
+    """True when the ids a page declares are the wanted title's: its IMDb id or its TMDb id is the one wanted. With no id
+    wanted, any page is."""
+    if not imdb_id and not tmdb_id:
+        return True
+    return bool(imdb_id and ids.get('imdb_id') == imdb_id) or bool(tmdb_id and ids.get('tmdb_id') == str(tmdb_id))
+
+
+def find(title, year=None, imdb_id=None, kind='movie', tmdb_id=None):
     """The address on this site of a title, or None; it never raises. Pages are named
     <title>-<year>-online-subtitrat, so that address is tried first (one request): a page that is
     there is the title's if it declares its IMDb id (a page that declares none, such as an error
@@ -233,7 +241,7 @@ def find(title, year=None, imdb_id=None, kind='movie'):
     if year and re.fullmatch(r'(?:19|20)\d{2}', str(year)):
         guess = f'{BASE_URL}/{prefix}/{wanted}-{year}-online-subtitrat/'
         ids = _page_ids(guess)
-        if ids and (ids.get('imdb_id') == imdb_id if imdb_id else True):
+        if ids and _page_is(ids, imdb_id, tmdb_id):
             return guess
     exact, near, other = [], [], []
     for page in range(1, MAX_FIND_PAGES + 1):
@@ -254,14 +262,14 @@ def find(title, year=None, imdb_id=None, kind='movie'):
                 near.append(url)
             else:
                 other.append(url)
-    if not imdb_id:
+    if not imdb_id and not tmdb_id:
         return (exact + near or [None])[0]
     weak = []
     for url in (exact + near + other)[:MAX_VERIFY]:
-        page_id = (_page_ids(url) or {}).get('imdb_id')
-        if page_id == imdb_id:
+        ids = _page_ids(url) or {}
+        if _page_is(ids, imdb_id, tmdb_id):
             return url  # the page says it is this title
-        if not page_id and url not in other:
+        if not ids.get('imdb_id') and not (tmdb_id and ids.get('tmdb_id')) and url not in other:
             weak.append(url)  # it says nothing: right if there is nothing better
     return weak[0] if weak else None
 

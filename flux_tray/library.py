@@ -7,6 +7,7 @@ words `track`, `seen` and `from S02E05`. What the owner does in the tray is kept
 and the queue list changes a mark only when the list itself changed since it was last read (see `queue_events`).
 """
 
+import datetime as _dt
 import json
 import re
 import time
@@ -66,11 +67,49 @@ LIBRARY_MIGRATIONS = (
         start_episode INTEGER
     ) WITHOUT ROWID;
     """,
+    # Following a tracked title (R5): what TMDb says of its seasons, which site has it, and its episodes.
+    """
+    CREATE TABLE lib_follow (
+        key TEXT PRIMARY KEY REFERENCES lib_titles (key) ON DELETE CASCADE,
+        status TEXT NOT NULL DEFAULT '',
+        next_air TEXT NOT NULL DEFAULT '',
+        seasons TEXT NOT NULL DEFAULT '[]',
+        asked REAL,
+        provider TEXT,
+        page TEXT,
+        page_title TEXT NOT NULL DEFAULT '',
+        looked REAL,
+        remove_at REAL
+    ) WITHOUT ROWID;
+    CREATE TABLE lib_episodes (
+        title TEXT NOT NULL REFERENCES lib_titles (key) ON DELETE CASCADE,
+        id TEXT NOT NULL,
+        name TEXT NOT NULL DEFAULT '',
+        season INTEGER,
+        episode INTEGER,
+        date TEXT NOT NULL DEFAULT '',
+        pos INTEGER NOT NULL,
+        data TEXT NOT NULL DEFAULT '{}',
+        new INTEGER NOT NULL DEFAULT 0,
+        skipped INTEGER NOT NULL DEFAULT 0,
+        gone INTEGER NOT NULL DEFAULT 0,
+        played REAL,
+        resume REAL,
+        video TEXT,
+        subs TEXT NOT NULL DEFAULT '[]',
+        PRIMARY KEY (title, id)
+    ) WITHOUT ROWID;
+    CREATE INDEX lib_episodes_order ON lib_episodes (title, gone, pos);
+    """,
 )
 
 CATALOG_MAX_AGE = 6 * 3600  # a catalog is read again when it is older than this (seconds)
 DETAILS_MAX_AGE = 7 * 86400  # a title's details and OMDb's ratings are asked again, when it is hovered, after this
 GENRES_MAX_AGE = 30 * 86400
+DAY = 86400
+WEEK = 7 * DAY
+ENDED = ('Ended', 'Canceled')  # TMDb's `status` of a show that will not have another episode
+NEAR_BEFORE, NEAR_AFTER = 1, 3  # the days around the air date of the next episode in which a site is asked at every check
 # TMDb's own words: its terms ask for this wherever its data is shown. (Its logo is not shown.)
 TMDB_ATTRIBUTION = 'This product uses the TMDB API but is not endorsed or certified by TMDB.'
 
@@ -198,6 +237,85 @@ def track_status(row, today_):
 def details_due(at, now):
     """True when what was asked at `at` (None: never) is to be asked again."""
     return at is None or now - at >= DETAILS_MAX_AGE or at > now
+
+
+# ---- following a title: when to ask, where to start ---------------------------
+
+def _days_between(later, earlier):
+    return (_dt.date.fromisoformat(later) - _dt.date.fromisoformat(earlier)).days
+
+
+def is_released(date, today_):
+    """False for a title that comes out after `today_` (a date or ''): a site is not asked for it before its day."""
+    return not date or date <= today_
+
+
+def follow_due(asked, status, kind, now):
+    """True when TMDb is to be asked again for what following a title wants of it (`tmdb.parse_follow`): never asked, a
+    day ago for a show, a week ago for a film and for a show that has ended."""
+    if asked is None or asked > now:  # (a clock that went back is not trusted)
+        return True
+    return now - asked >= (WEEK if kind == 'movie' or status in ENDED else DAY)
+
+
+def look_wait(status, next_air, today_, interval):
+    """Seconds to wait before a site is asked again for the episodes of a show it has: at every check (`interval` apart)
+    from the day before the next air date to three days after it, a week for a show that has ended, a day otherwise."""
+    if status in ENDED:
+        return WEEK
+    if next_air and -NEAR_AFTER <= _days_between(next_air, today_) <= NEAR_BEFORE:
+        return interval
+    return DAY
+
+
+def look_due(follow, today_, now, interval):
+    """True when a site is to be asked for a tracked title: where it is not found yet, at every check; where it is, by
+    `look_wait`. `follow` is the title's `lib_follow` row as a dict (None before it has one)."""
+    follow = follow or {}
+    looked = follow.get('looked')
+    if looked is None or looked > now:
+        return True
+    if not follow.get('page'):
+        return now - looked >= interval
+    return now - looked >= look_wait(follow.get('status') or '', follow.get('next_air') or '', today_, interval)
+
+
+def is_before(season, episode, start):
+    """True when an episode that is numbered comes before `start` (season, episode). One that is not numbered cannot be
+    placed, so it is never before."""
+    if not all(isinstance(n, int) and not isinstance(n, bool) for n in (season, episode)):
+        return False
+    return (season, episode) < tuple(start)
+
+
+def check_start(start, seasons):
+    """'' when `start` (season, episode) can be where a show is started, else why it cannot, in words. `seasons` is what
+    TMDb said of the numbered seasons, [[number, episodes]]; before it is known ([]) there is nothing to check against.
+    Season 0 is the specials and is not a place to start."""
+    season, episode = start
+    if season < 1:
+        return 'Season 0 is the specials: start from season 1 or later.'
+    if episode < 1:
+        return 'Episodes are numbered from 1.'
+    counts = {number: count for number, count in seasons}
+    if not counts:
+        return ''
+    if season not in counts:
+        return f'The show has {len(counts)} season{"" if len(counts) == 1 else "s"}, not {season}.'
+    if episode > counts[season]:
+        return f'Season {season} has {counts[season]} episode{"" if counts[season] == 1 else "s"}, not {episode}.'
+    return ''
+
+
+def start_label(start):
+    """'S03E05' for a start (season, episode); '' for none."""
+    return f'S{start[0]:02d}E{start[1]:02d}' if start else ''
+
+
+def watch_order(episodes):
+    """The watching order: season and episode where they are numbered, then date; those that cannot be told apart stay as
+    the site listed them (oldest first)."""
+    return sorted(episodes, key=lambda e: (e['season'] or 0, e['episode'] or 0, e['date'] or ''))
 
 
 # ---- what is kept --------------------------------------------------------------
@@ -355,6 +473,194 @@ class LibraryStore:
     def set_genres(self, names, when):
         self.db.put('lib_genres', {str(k): v for k, v in names.items()})
         self.db.put('lib_genres_read', when)
+
+    # -- following a tracked title
+
+    def following(self):
+        """The titles marked `track`, the one marked last first, each with what is kept of following it (None for what was
+        never asked) and where it is to be started: [dict]."""
+        rows = self.db.all(
+            'SELECT t.key, t.type, t.tmdb_id, t.title, t.year, t.date, t.imdb_id, m.start_season, m.start_episode, '
+            'f.status, f.next_air, f.seasons, f.asked, f.provider, f.page, f.page_title, f.looked, f.remove_at, '
+            '(f.key IS NOT NULL) AS has_follow FROM lib_marks m JOIN lib_titles t ON t.key = m.key '
+            "LEFT JOIN lib_follow f ON f.key = t.key WHERE m.state = 'track' ORDER BY m.changed DESC, t.key")
+        found = []
+        for row in rows:
+            item = dict(row)
+            item['start'] = _start_of(row)
+            item['seasons'] = _loads(row['seasons'], [])
+            item['has_follow'] = bool(row['has_follow'])
+            found.append(item)
+        return found
+
+    def follow(self, key):
+        """The `following` entry of one title, or None when it is not tracked."""
+        return next((f for f in self.following() if f['key'] == key), None)
+
+    def set_follow(self, key, info, when):
+        """Keeps what TMDb said of a title (`tmdb.parse_follow`) and the IMDb id in it."""
+        self.db.run('INSERT INTO lib_follow (key) VALUES (?) ON CONFLICT (key) DO NOTHING', (key,))
+        self.db.run('UPDATE lib_follow SET status = ?, next_air = ?, seasons = ?, asked = ? WHERE key = ?',
+                    (info['status'], info['next_air'], json.dumps(info['seasons']), when, key))
+        if info.get('imdb_id'):
+            self.db.run('UPDATE lib_titles SET imdb_id = ? WHERE key = ? AND imdb_id IS NULL', (info['imdb_id'], key))
+
+    def set_page(self, key, provider, page, page_title, when):
+        """Keeps which site has the title and where; a title found again later at another place is a new page."""
+        self.db.run('INSERT INTO lib_follow (key) VALUES (?) ON CONFLICT (key) DO NOTHING', (key,))
+        self.db.run('UPDATE lib_follow SET provider = ?, page = ?, page_title = ?, looked = ? WHERE key = ?',
+                    (provider, page, page_title or '', when, key))
+
+    def set_looked(self, key, when):
+        """A site was asked about the title at `when` (and had nothing new, or nothing at all)."""
+        self.db.run('INSERT INTO lib_follow (key) VALUES (?) ON CONFLICT (key) DO NOTHING', (key,))
+        self.db.run('UPDATE lib_follow SET looked = ? WHERE key = ?', (when, key))
+
+    def set_remove_at(self, key, when):
+        """When a film that was watched through is to be removed; None puts it back."""
+        self.db.run('UPDATE lib_follow SET remove_at = ? WHERE key = ?', (when, key))
+
+    def forget(self, key):
+        """What is kept of following a title and of its episodes (its files stay where they are, the caller sees to them)."""
+        with self.db.transaction():
+            self.db.run('DELETE FROM lib_episodes WHERE title = ?', (key,))
+            self.db.run('DELETE FROM lib_follow WHERE key = ?', (key,))
+
+    def set_start(self, key, start):
+        """Where a tracked show is to be started (None: from the beginning), and the episodes before it are skipped.
+        False for a title that is not tracked."""
+        marked = self.mark_of(key)
+        if marked is None or marked['state'] != 'track':
+            return False
+        season, episode = start or (None, None)
+        self.db.run('UPDATE lib_marks SET start_season = ?, start_episode = ? WHERE key = ?', (season, episode, key))
+        self.sync_start(key)
+        return True
+
+    def sync_start(self, key):
+        """Brings the episodes that are skipped in line with where the title is started: those numbered before it are
+        skipped (not downloaded, not counted, not news), those that an earlier start had skipped and this one does not
+        are given back. A watched one stays watched. Returns how many changed."""
+        marked = self.mark_of(key)
+        start = marked['start'] if marked and marked['state'] == 'track' else None
+        changes = []
+        for row in self.db.all('SELECT id, season, episode, skipped FROM lib_episodes WHERE title = ?', (key,)):
+            wanted = 1 if start and is_before(row['season'], row['episode'], start) else 0
+            if wanted != row['skipped']:
+                changes.append((wanted, key, row['id']))
+        self.db.many('UPDATE lib_episodes SET skipped = ?, new = 0 WHERE title = ? AND id = ?', changes)
+        return len(changes)
+
+    # -- the episodes of a title
+
+    def merge_episodes(self, key, episodes, start=None):
+        """Folds what a site lists (`providers.episode_rows`) into the episodes of a title and returns those that are new,
+        in watching order. The first reading only sets what there is: a series starts at its first episode, and nothing is
+        new. An episode before `start` is skipped, and is no news. One the site does not list any more is kept, out of
+        sight, so that it is not new if it comes back."""
+        ordered = watch_order(episodes)
+        with self.db.transaction():
+            known = {row['id'] for row in self.db.all('SELECT id FROM lib_episodes WHERE title = ?', (key,))}
+            first, new, listed = not known, [], set()
+            for position, episode in enumerate(ordered):
+                listed.add(episode['id'])
+                skipped = 1 if start and is_before(episode['season'], episode['episode'], start) else 0
+                fields = (episode['name'], episode['season'], episode['episode'], episode['date'], position,
+                          json.dumps(episode['data'], default=str))
+                if episode['id'] in known:
+                    self.db.run('UPDATE lib_episodes SET name = ?, season = ?, episode = ?, date = ?, pos = ?, data = ?, '
+                                'gone = 0, skipped = ? WHERE title = ? AND id = ?', fields + (skipped, key, episode['id']))
+                    continue
+                is_new = 0 if first or skipped else 1
+                self.db.run('INSERT INTO lib_episodes (name, season, episode, date, pos, data, skipped, new, title, id) '
+                            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', fields + (skipped, is_new, key, episode['id']))
+                if is_new:
+                    new.append(episode)
+            for gone in known - listed:
+                self.db.run('UPDATE lib_episodes SET gone = 1 WHERE title = ? AND id = ?', (key, gone))
+        return new
+
+    def episodes(self, key):
+        """The episodes a site lists for the title, in watching order."""
+        return [_lib_episode(r) for r in
+                self.db.all('SELECT * FROM lib_episodes WHERE title = ? AND gone = 0 ORDER BY pos', (key,))]
+
+    def episode(self, key, episode_id):
+        row = self.db.one('SELECT * FROM lib_episodes WHERE title = ? AND id = ?', (key, episode_id))
+        return _lib_episode(row) if row else None
+
+    def next_unwatched(self, key, count=1):
+        """The next `count` episodes to watch: not watched, not skipped, in watching order."""
+        rows = self.db.all('SELECT * FROM lib_episodes WHERE title = ? AND gone = 0 AND played IS NULL AND skipped = 0 '
+                           'ORDER BY pos LIMIT ?', (key, count))
+        return [_lib_episode(r) for r in rows]
+
+    def counts(self, key):
+        """(episodes to watch, those of them that are new, episodes listed)."""
+        row = self.db.one('SELECT COALESCE(SUM(played IS NULL AND skipped = 0), 0), '
+                          'COALESCE(SUM(played IS NULL AND skipped = 0 AND new), 0), COUNT(*) '
+                          'FROM lib_episodes WHERE title = ? AND gone = 0', (key,))
+        return row[0], row[1], row[2]
+
+    def last_watched(self, key):
+        """The episode that was watched last, or None."""
+        row = self.db.one('SELECT * FROM lib_episodes WHERE title = ? AND played > 0 ORDER BY played DESC LIMIT 1', (key,))
+        return _lib_episode(row) if row else None
+
+    def mark_watched(self, key, episode_id, when):
+        self.db.run('UPDATE lib_episodes SET played = ?, new = 0, resume = NULL WHERE title = ? AND id = ?',
+                    (when, key, episode_id))
+
+    def mark_unwatched(self, key, episode_id):
+        """Puts a watched episode back. True when it was watched."""
+        return self.db.run('UPDATE lib_episodes SET played = NULL WHERE title = ? AND id = ? AND played IS NOT NULL',
+                           (key, episode_id)) > 0
+
+    def set_resume(self, key, episode_id, seconds):
+        """Where playback of an episode stopped; None forgets it."""
+        self.db.run('UPDATE lib_episodes SET resume = ? WHERE title = ? AND id = ?', (seconds, key, episode_id))
+
+    def set_file(self, key, episode_id, video, subs=()):
+        self.db.run('UPDATE lib_episodes SET video = ?, subs = ? WHERE title = ? AND id = ?',
+                    (video, json.dumps(list(subs)), key, episode_id))
+
+    def clear_files(self, key, episode_ids):
+        """Forgets where the files of these episodes were (they were moved to the Trash)."""
+        self.db.many('UPDATE lib_episodes SET video = NULL, subs = ? WHERE title = ? AND id = ?',
+                     [('[]', key, i) for i in episode_ids])
+
+    def taken_paths(self, key, except_id=None):
+        """The files other episodes of a title use, so that a name is not used twice."""
+        return {row[0] for row in self.db.all('SELECT video FROM lib_episodes WHERE title = ? AND video IS NOT NULL AND id != ?',
+                                               (key, except_id or ''))}
+
+    def files_watched(self, key):
+        """[(episode id, {'video', 'subs'})] of the watched episodes that have files, the one watched first first."""
+        rows = self.db.all('SELECT id, video, subs FROM lib_episodes WHERE title = ? AND played IS NOT NULL '
+                           'AND video IS NOT NULL ORDER BY played, pos DESC', (key,))
+        return [(r['id'], {'video': r['video'], 'subs': _loads(r['subs'], [])}) for r in rows]
+
+    def files_of(self, key):
+        """[(episode id, {'video', 'subs'})] of every episode that has files."""
+        rows = self.db.all('SELECT id, video, subs FROM lib_episodes WHERE title = ? AND video IS NOT NULL', (key,))
+        return [(r['id'], {'video': r['video'], 'subs': _loads(r['subs'], [])}) for r in rows]
+
+    def watch_keys(self):
+        """The tracked titles that a site lists episodes for, the one marked last first: what the Watch tab may show."""
+        rows = self.db.all("SELECT t.key FROM lib_marks m JOIN lib_titles t ON t.key = m.key WHERE m.state = 'track' "
+                           'AND EXISTS (SELECT 1 FROM lib_episodes e WHERE e.title = t.key AND e.gone = 0) '
+                           'ORDER BY m.changed DESC, t.key')
+        return [r['key'] for r in rows]
+
+
+def _lib_episode(row):
+    """An episode from its row, in the shape the file-name and row helpers of media.py read: what the site gave, with
+    what is kept of it over it."""
+    episode = _loads(row['data'], {})
+    episode.update({'id': row['id'], 'title': row['name'], 'season': row['season'], 'episode': row['episode'],
+                    'date': row['date'], 'new': bool(row['new']), 'skipped': bool(row['skipped']), 'played': row['played'],
+                    'resume': row['resume'], 'video': row['video'], 'subs_files': _loads(row['subs'], [])})
+    return episode
 
 
 def _start_of(row):
