@@ -1,0 +1,237 @@
+import copy
+import unittest
+from unittest import mock
+
+from facade import rt
+from fakes_tmdb import FakeApi, load_samples, result
+
+TOKEN = 'eyJ.secret-read-access-token.sig'
+SAMPLES = load_samples()
+
+
+def serving(routes):
+    """A local TMDb that the code under test is pointed at."""
+    api = FakeApi(routes)
+
+    class Case:
+        def __enter__(self):
+            api.__enter__()
+            self.patches = [mock.patch.object(rt, 'TMDB_V3', api.v3), mock.patch.object(rt, 'TMDB_V4', api.v4)]
+            for patch in self.patches:
+                patch.start()
+            return api
+
+        def __exit__(self, *exc):
+            for patch in self.patches:
+                patch.stop()
+            return api.__exit__(*exc)
+
+    return Case()
+
+
+class TestParsingWhatTmdbGives(unittest.TestCase):
+    def test_the_owners_trending_sample_gives_its_titles_in_order_and_the_rest_is_not_a_title(self):
+        titles = rt.parse_results(SAMPLES['/3/trending/all/day']['results'])  # ends with "... 18 more"
+        self.assertEqual([t['key'] for t in titles], ['movie:1255833', 'movie:1003596'])
+        first = titles[0]
+        self.assertEqual((first['title'], first['year'], first['date'], first['type'], first['tmdb_id']),
+                         ('Whalefall', '2026', '2026-10-14', 'movie', 1255833))
+        self.assertEqual((first['vote'], first['votes'], first['genre_ids']), (6.587, 167, [53]))
+        self.assertEqual(first['poster'], '/vjTYUTgh9nO88i6HZ4YPRhiFL05.jpg')
+
+    def test_a_title_not_out_yet_has_its_date_and_no_votes(self):
+        doomsday = rt.parse_results(SAMPLES['/3/trending/all/day']['results'])[1]
+        self.assertEqual((doomsday['date'], doomsday['vote'], doomsday['votes']), ('2026-12-16', 0.0, 0))
+        self.assertEqual(doomsday['genre_ids'], [878, 28])  # the "... 1 more" in the sample is not a genre
+
+    def test_a_show_has_its_name_and_first_air_date(self):
+        black_mirror = rt.parse_results(SAMPLES['/4/list/8721821']['results'])[0]
+        self.assertEqual((black_mirror['key'], black_mirror['title'], black_mirror['year'], black_mirror['type']),
+                         ('tv:42009', 'Black Mirror', '2011', 'tv'))
+
+    def test_a_person_a_result_without_an_id_or_a_name_and_a_junk_date_are_not_titles(self):
+        good = result('movie', 1, 'Good')
+        self.assertIsNone(rt.parse_result({'media_type': 'person', 'id': 5, 'name': 'Someone'}))
+        self.assertIsNone(rt.parse_result({**good, 'id': None}))
+        self.assertIsNone(rt.parse_result({**good, 'id': True}))
+        self.assertIsNone(rt.parse_result({**good, 'title': '  '}))
+        self.assertIsNone(rt.parse_result('... 18 more'))
+        self.assertIsNone(rt.parse_result({**good, 'media_type': None}))
+        self.assertEqual(rt.parse_result({**good, 'release_date': 'soon'})['date'], '')
+        self.assertEqual(rt.parse_result({**good, 'media_type': None}, default_kind='movie')['key'], 'movie:1')
+
+    def test_a_title_listed_twice_is_one(self):
+        results = [result('movie', 1, 'A'), result('tv', 1, 'A show'), result('movie', 1, 'A again')]
+        self.assertEqual([t['key'] for t in rt.parse_results(results)], ['movie:1', 'tv:1'])
+
+    def test_a_poster_path_makes_an_address_and_none_makes_none(self):
+        self.assertEqual(rt.poster_url('/abc.jpg'), 'https://image.tmdb.org/t/p/w300/abc.jpg')
+        self.assertIsNone(rt.poster_url(None))
+        self.assertIsNone(rt.poster_url('abc.jpg'))
+
+    def test_the_details_of_the_owners_film_sample(self):
+        details = rt.parse_details(SAMPLES['/3/movie/550'], 'movie')
+        self.assertEqual((details['imdb_id'], details['runtime'], details['tagline'], details['language']),
+                         ('tt0137523', 139, 'Mischief. Mayhem. Soap.', 'en'))
+        self.assertEqual(details['genres'], ['Drama', 'Thriller'])
+        self.assertIsNone(details['rated'])  # a film's age rating is OMDb's
+
+    def test_the_details_of_the_owners_show_sample_have_its_imdb_id_and_age_rating_and_no_runtime_where_tmdb_gives_none(self):
+        details = rt.parse_details(SAMPLES['/3/tv/1399'], 'tv')
+        self.assertEqual((details['imdb_id'], details['rated'], details['total_seasons'], details['total_episodes']),
+                         ('tt0944947', 'TV-MA', 8, 73))
+        self.assertIsNone(details['runtime'])  # episode_run_time is empty in the sample, and the old hover showed none then
+        self.assertEqual(details['genres'][:2], ['Sci-Fi & Fantasy', 'Drama'])
+
+    def test_the_director_and_the_first_ten_of_the_cast_come_from_the_credits(self):
+        data = copy.deepcopy(SAMPLES['/3/movie/550'])
+        data['credits'] = {'cast': [{'name': f'Actor {n}'} for n in range(15)],
+                           'crew': [{'name': 'A Writer', 'job': 'Writer'}, {'name': 'David Fincher', 'job': 'Director'}]}
+        details = rt.parse_details(data, 'movie')
+        self.assertEqual(details['director'], 'David Fincher')
+        self.assertEqual(details['actors'], ', '.join(f'Actor {n}' for n in range(10)))
+        self.assertIsNone(rt.parse_details(SAMPLES['/3/movie/550'], 'movie')['director'])  # no credits asked: none known
+
+    def test_details_that_are_missing_things_are_not_a_crash(self):
+        details = rt.parse_details({'external_ids': 'junk', 'genres': ['x', {'name': 'Drama'}], 'credits': []}, 'tv')
+        self.assertEqual((details['imdb_id'], details['genres'], details['runtime'], details['actors']),
+                         (None, ['Drama'], None, None))
+
+
+class TestAskingTmdb(unittest.TestCase):
+    def setUp(self):
+        rt._rate_limited_until[0] = 0.0
+        self.addCleanup(rt._rate_limited_until.__setitem__, 0, 0.0)
+
+    def test_the_token_is_sent_as_a_bearer_and_is_in_no_address(self):
+        with serving({'/3/trending/all/day': {'results': []}}) as api:
+            rt.tmdb_get(rt.TMDB_V3, '/trending/all/day', TOKEN, page=2)
+        (path, query, headers), = api.requests
+        self.assertEqual((path, query), ('/3/trending/all/day', {'page': '2'}))
+        self.assertEqual(headers['authorization'], f'Bearer {TOKEN}')
+        self.assertNotIn(TOKEN, path + str(query))
+
+    def test_a_title_tmdb_does_not_know_is_none_not_an_error(self):
+        with serving({}):
+            self.assertIsNone(rt.tmdb_get(rt.TMDB_V3, '/movie/1', TOKEN))
+
+    def test_a_key_it_refuses_is_an_error_that_does_not_say_the_key(self):
+        with serving({'/3/movie/1': lambda q, h: (401, {'success': False}, {})}):
+            with self.assertRaises(rt.TmdbError) as caught:
+                rt.tmdb_get(rt.TMDB_V3, '/movie/1', TOKEN)
+        self.assertIn('401', str(caught.exception))
+        self.assertNotIn(TOKEN, str(caught.exception))
+
+    def test_a_rate_limit_is_waited_out_before_another_request_goes(self):
+        with serving({'/3/movie/1': lambda q, h: (429, {}, {'Retry-After': '30'})}) as api:
+            with self.assertRaises(rt.TmdbError):
+                rt.tmdb_get(rt.TMDB_V3, '/movie/1', TOKEN)
+            with self.assertRaises(rt.TmdbError) as caught:
+                rt.tmdb_get(rt.TMDB_V3, '/movie/1', TOKEN)
+            self.assertIn('rate limiting', str(caught.exception))
+            self.assertEqual(len(api.requests), 1)  # the second was not sent
+            rt._rate_limited_until[0] = 0.0
+            with self.assertRaises(rt.TmdbError):
+                rt.tmdb_get(rt.TMDB_V3, '/movie/1', TOKEN)
+            self.assertEqual(len(api.requests), 2)
+
+    def test_a_reply_that_is_not_json_or_too_large_is_an_error(self):
+        with serving({'/3/a': lambda q, h: (200, b'<html>', {}), '/3/b': lambda q, h: (200, b'[' + b'0,' * 40 + b'0]', {})}):
+            with self.assertRaises(rt.TmdbError):
+                rt.tmdb_get(rt.TMDB_V3, '/a', TOKEN)
+            with mock.patch.object(rt, 'MAX_TMDB_REPLY', 50):
+                with self.assertRaises(rt.TmdbError) as caught:
+                    rt.tmdb_get(rt.TMDB_V3, '/b', TOKEN)
+            self.assertIn('more than', str(caught.exception))
+
+    def test_no_server_is_an_error_not_a_verdict(self):
+        with mock.patch.object(rt, 'TMDB_V3', 'http://127.0.0.1:9/3'):
+            with self.assertRaises(rt.TmdbError):
+                rt.tmdb_get(rt.TMDB_V3, '/movie/1', TOKEN)
+
+
+class TestTheCalls(unittest.TestCase):
+    def setUp(self):
+        rt._rate_limited_until[0] = 0.0
+
+    def trending_routes(self, pages):
+        def page(query, headers):
+            number = int(query['page'])
+            return 200, {'page': number, 'total_pages': 500, 'results': pages[number - 1]}, {}
+        return {'/3/trending/all/day': page}
+
+    def test_trending_is_three_pages_in_order_each_title_once_and_people_left_out(self):
+        pages = [[result('movie', 1, 'One'), {'media_type': 'person', 'id': 9, 'name': 'P'}, result('tv', 2, 'Two')],
+                 [result('movie', 1, 'One again'), result('movie', 3, 'Three')], [result('tv', 4, 'Four')]]
+        with serving(self.trending_routes(pages)) as api:
+            titles = rt.read_trending(TOKEN)
+        self.assertEqual([t['key'] for t in titles], ['movie:1', 'tv:2', 'movie:3', 'tv:4'])
+        self.assertEqual([q['page'] for q, _ in api.asked('/3/trending/all/day')], ['1', '2', '3'])
+
+    def test_a_catalog_whose_second_page_fails_is_not_given_half(self):
+        def page(query, headers):
+            if query['page'] == '2':
+                return 500, {}, {}
+            return 200, {'results': [result('movie', 1, 'One')], 'total_pages': 9}, {}
+        with serving({'/3/trending/all/day': page}):
+            with self.assertRaises(rt.TmdbError):
+                rt.read_trending(TOKEN)
+
+    def test_trending_that_has_fewer_pages_stops_there(self):
+        route = {'/3/trending/all/day': {'results': [result('movie', 1, 'One')], 'total_pages': 1}}
+        with serving(route) as api:
+            self.assertEqual(len(rt.read_trending(TOKEN)), 1)
+        self.assertEqual(len(api.requests), 1)
+
+    def test_a_reply_without_results_is_an_error(self):
+        with serving({'/3/trending/all/day': {'page': 1}}):
+            with self.assertRaises(rt.TmdbError):
+                rt.read_trending(TOKEN)
+
+    def test_the_owners_list_sample_is_read_with_its_name_titles_and_comments(self):
+        with serving({'/4/list/8721821': SAMPLES['/4/list/8721821']}) as api:
+            data = rt.read_list(TOKEN, 8721821, 'vote_average.desc')
+        self.assertEqual(data['name'], 'test')
+        self.assertEqual([t['key'] for t in data['items']], ['tv:42009'])
+        self.assertEqual(data['comments'], {'tv:42009': None})
+        (query, _), = api.asked('/4/list/8721821')
+        self.assertEqual(query, {'sort_by': 'vote_average.desc', 'page': '1'})
+
+    def test_a_list_is_read_in_its_own_order_unless_told_and_page_by_page(self):
+        def page(query, headers):
+            number = int(query['page'])
+            return 200, {'name': 'Queue', 'total_pages': 2, 'results': [result('movie', number, f'M{number}')],
+                         'comments': {f'movie:{number}': 'seen' if number == 2 else None}}, {}
+        with serving({'/4/list/7': page}) as api:
+            data = rt.read_list(TOKEN, 7)
+        self.assertEqual([t['key'] for t in data['items']], ['movie:1', 'movie:2'])
+        self.assertEqual(data['comments'], {'movie:1': None, 'movie:2': 'seen'})
+        self.assertEqual([q['sort_by'] for q, _ in api.asked('/4/list/7')], ['original_order.asc'] * 2)
+
+    def test_a_list_tmdb_does_not_have_is_an_error_that_says_so(self):
+        with serving({}):
+            with self.assertRaises(rt.TmdbError) as caught:
+                rt.read_list(TOKEN, 99)
+        self.assertIn('no list 99', str(caught.exception))
+
+    def test_details_ask_for_the_ids_and_credits_and_for_a_show_its_age_rating(self):
+        routes = {'/3/movie/550': SAMPLES['/3/movie/550'], '/3/tv/1399': SAMPLES['/3/tv/1399']}
+        with serving(routes) as api:
+            self.assertEqual(rt.read_details(TOKEN, 'movie', 550)['imdb_id'], 'tt0137523')
+            self.assertEqual(rt.read_details(TOKEN, 'tv', 1399)['rated'], 'TV-MA')
+            self.assertIsNone(rt.read_details(TOKEN, 'movie', 1))
+        self.assertEqual(api.asked('/3/movie/550')[0][0], {'append_to_response': 'external_ids,credits'})
+        self.assertEqual(api.asked('/3/tv/1399')[0][0], {'append_to_response': 'external_ids,credits,content_ratings'})
+
+    def test_the_genres_of_films_and_shows_are_one_table_of_names(self):
+        routes = {'/3/genre/movie/list': {'genres': [{'id': 18, 'name': 'Drama'}, {'id': 878, 'name': 'Science Fiction'}]},
+                  '/3/genre/tv/list': {'genres': [{'id': 18, 'name': 'Drama'}, {'id': 10765, 'name': 'Sci-Fi & Fantasy'}]}}
+        with serving(routes):
+            self.assertEqual(rt.read_genres(TOKEN), {18: 'Drama', 878: 'Science Fiction', 10765: 'Sci-Fi & Fantasy'})
+        with serving({'/3/genre/movie/list': {}}):
+            with self.assertRaises(rt.TmdbError):
+                rt.read_genres(TOKEN)
+
+
+if __name__ == '__main__':
+    unittest.main()
