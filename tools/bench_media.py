@@ -2,11 +2,13 @@
 """Measures the media module on made-up data, in a temporary HOME (the person's own files are never read or written).
 The numbers in docs/MEDIA-PLAN.md come from here. It needs a display and the GTK bindings:
 
-    xvfb-run -a -s '-screen 0 1368x768x24' python3 tools/bench_media.py [popup | big | cancel | all]
+    xvfb-run -a -s '-screen 0 1368x768x24' python3 tools/bench_media.py [popup | big | cancel | library | all]
 
 popup   a popup with 230 Discover rows, 100 Seen, 20 Track, 8 sources: what a rebuild costs, how often config.conf is
         parsed, the memory left behind by 20 rebuilds
 big     the same with 1000 episodes in each source: the cost of a download tick and of saving media.json
+library the popup with `engine=new` and the same numbers of titles kept in media.db (230 Discover, 100 Seen, 20 Track): what a
+        rebuild costs with the accordion closed, what opening it costs, the memory left behind by 20 rebuilds
 cancel  a download is cancelled while it runs: does the queue still work afterwards, and is the unfinished file gone?
         (prints `queue wedged: yes/no` and `partial file left: yes/no`; exit status 1 if either is bad)
 """
@@ -23,7 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORDS = 'Night Dawn River Glass Iron Silent Harbor Ember Paper Crown Orbit Lantern Valley Echo Cobalt'.split()
 
 
-def seed(home, episodes):
+def seed(home, episodes, engine_new=False):
     """Made-up config, discovery cache, metadata cache, media.json and state.json under `home`."""
     config = os.path.join(home, '.config', 'flux-tray')
     os.makedirs(config)
@@ -60,8 +62,35 @@ def seed(home, episodes):
         with open(os.path.join(config, name), 'w') as f:
             json.dump(data, f)
     with open(os.path.join(config, 'config.conf'), 'w') as f:
-        f.write('[feeds]\nhttps://example.com/news.xml | News\n\n[media]\npath = ~/videos\nahead = 2\n'
+        f.write('[feeds]\nhttps://example.com/news.xml | News\n\n[media]\npath = ~/videos\nahead = 2\n' + ('engine=new\n' if engine_new else '')
                 + ''.join(f'https://example.com/feed{s}.xml | Podcast {s} | newest\n' for s in range(3)))
+
+
+def seed_library():
+    """media.db with a trending catalog of 350 titles, 100 of them seen and 20 tracked (so Discover lists 230): in the child,
+    where HOME is the made-up one."""
+    from flux_tray.constants import MEDIA_DB_FILE
+    from flux_tray.db import MIGRATIONS, open_db
+    from flux_tray.library import LIBRARY_MIGRATIONS, LibraryStore
+    from flux_tray.music import MUSIC_MIGRATIONS
+    from flux_tray.podcasts import PODCAST_MIGRATIONS
+    db = open_db(MEDIA_DB_FILE, MIGRATIONS + PODCAST_MIGRATIONS + MUSIC_MIGRATIONS + LIBRARY_MIGRATIONS)
+    store = LibraryStore(db)
+    now = time.time()
+    titles = []
+    for i in range(1, 351):
+        kind = 'tv' if i % 3 == 0 else 'movie'
+        titles.append({'key': f'{kind}:{i}', 'type': kind, 'tmdb_id': i, 'title': f'{WORDS[i % 15]} {WORDS[(i * 7) % 15]} {i}',
+                       'year': '2025', 'date': '2025-05-05', 'poster': f'/{i}.jpg', 'overview': 'x' * 400,
+                       'genre_ids': [18, 53], 'vote': 5 + (i % 40) / 10, 'votes': 1000 + i})
+    store.set_genres({18: 'Drama', 53: 'Thriller'}, now)
+    store.replace_catalog('trending', 'Trending', titles, now - 100)
+    store.replace_catalog('trending', 'Trending', titles[10:] + titles[:10], now)
+    for title in titles[250:]:
+        store.mark(title['key'], 'seen', now)
+    for n, title in enumerate(titles[230:250]):
+        store.mark(title['key'], 'track', now - n)
+    db.close()
 
 
 # ---- the child: runs with HOME pointing at the made-up data ------------------
@@ -101,6 +130,8 @@ def child(mode):
         with open('/proc/self/status') as f:
             return next(int(line.split()[1]) for line in f if line.startswith('VmRSS')) / 1024
 
+    if mode == 'library':
+        seed_library()
     app = FluxTray()
     app.probe_connectivity = lambda *a, **k: None  # nothing here asks the network
     app.check_orphans_if_due = lambda *a, **k: None
@@ -144,6 +175,33 @@ def child(mode):
             pump()
             print(f'20 popup rebuilds: {(rss_mb() - before) * 1024 / 20:.0f} KB of memory kept per rebuild, '
                   f'MediaAccordion objects alive: {sum(1 for o in gc.get_objects() if type(o).__name__ == "MediaAccordion")}')
+    elif mode == 'library':
+        app.show_popup()
+        pump()
+        acc = app._media_accordion
+        built = lambda: (f'Discover {len(acc.discover_listbox.get_children())}, Seen {len(acc.dismissed_listbox.get_children())}, '  # noqa: E731
+                         f'Track {len(acc.track_listbox.get_children())}')
+        print(f'{type(acc).__name__}; rows built while it is closed: {built()}; the tabs say '
+              f'{[acc._tab_labels[i].get_text() for i in range(4)]}')
+        timed('refresh_list, accordion closed (the popup list, keep_open)', lambda: app.refresh_list(keep_open=True), 10)
+        acc = app._media_accordion
+        timed('  accordion.refresh, closed (counts only)', acc.refresh, 10)
+        acc._refresh_discover_tab(), acc._refresh_dismissed_tab(), acc._refresh_track_tab()  # (what opening makes)
+        timed('opening it (the rows of Discover, Seen and Track)', lambda: (acc._refresh_discover_tab(), acc._refresh_dismissed_tab(),
+                                                                          acc._refresh_track_tab()), 5)
+        print(f'rows built when it is open: {built()}')
+        timed('    Discover tab', acc._refresh_discover_tab, 5)
+        timed('    Seen tab', acc._refresh_dismissed_tab, 5)
+        timed('    Track tab', acc._refresh_track_tab, 5)
+        gc.collect()
+        before = rss_mb()
+        for _ in range(20):
+            app.show_popup()
+            pump()
+        gc.collect()
+        pump()
+        print(f'20 popup rebuilds: {(rss_mb() - before) * 1024 / 20:.0f} KB of memory kept per rebuild, '
+              f'LibraryAccordion objects alive: {sum(1 for o in gc.get_objects() if type(o).__name__ == "LibraryAccordion")}')
     elif mode == 'cancel':
         from flux_tray.hls import DownloadCancelled
         from flux_tray.mediasources import Driver
@@ -205,7 +263,7 @@ def main():
     for name in (['popup', 'big', 'cancel'] if mode == 'all' else [mode]):
         home = tempfile.mkdtemp(prefix='flux-bench-')
         try:
-            seed(home, 1000 if name == 'big' else 40)
+            seed(home, 1000 if name == 'big' else 40, engine_new=name == 'library')
             print(f'== {name}')
             sys.stdout.flush()
             run = subprocess.run([sys.executable, os.path.abspath(__file__), name],

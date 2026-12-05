@@ -982,7 +982,7 @@ class TestTheConfigIsParsedOncePerChange(TmpConfigCase):
         self.old_file('[feeds]\nhttps://a.example/x\n[nonsense]\nx\n')
         sections = rt._read_config_sections()
         self.assertEqual(sorted(sections), sorted(['feeds', 'mute', 'twitch', 'weather', 'timer', 'youtube', 'updates',
-                                                   'launcher', 'actions', 'schedule', 'network', 'highlight', 'media', 'podcasts', 'music']))
+                                                   'launcher', 'actions', 'schedule', 'network', 'highlight', 'media', 'catalogs', 'podcasts', 'music']))
         self.assertNotIn('nonsense', sections)
 
 
@@ -1076,3 +1076,83 @@ class TestRemovePodcastSources(TmpConfigCase):
         rt.remove_podcast_sources(['https://example.com/pod.xml'])
         self.assertEqual(self.text(), '[media]\nahead=1\n')
         self.assertEqual(os.stat(rt.CONFIG_FILE).st_mtime_ns, before)
+
+
+class TestTheMediaEngine(TmpConfigCase):
+    def test_it_is_old_unless_the_config_says_new(self):
+        self.assertEqual(rt.media_engine(), 'old')
+        self.conf('[media]\ntmdb_key=abc\n')
+        self.assertEqual(rt.media_engine(), 'old')
+        self.conf('[media]\nengine=old\n')
+        self.assertEqual(rt.media_engine(), 'old')
+        self.conf('[media]\nengine=nonsense\n')
+        self.assertEqual(rt.media_engine(), 'old')
+
+    def test_engine_new_in_any_case_and_with_a_comment(self):
+        self.conf('[media]\nengine=new\n')
+        self.assertEqual(rt.media_engine(), 'new')
+        self.conf('[media]\nengine = NEW  # trying it\n')
+        self.assertEqual(rt.media_engine(), 'new')
+
+    def test_the_line_is_a_setting_and_not_a_source(self):
+        self.conf('[media]\nengine=new\nqueue=123\n')
+        self.assertEqual(rt.load_media_sources(), [])
+
+    def test_a_line_in_another_section_does_not_count(self):
+        self.conf('[podcasts]\nengine=new\n')
+        self.assertEqual(rt.media_engine(), 'old')
+
+
+class TestTheQueueList(TmpConfigCase):
+    def test_none_without_a_line_and_the_number_with_one(self):
+        self.assertIsNone(rt.queue_list_id())
+        self.conf('[media]\nqueue=8722388\n')
+        self.assertEqual(rt.queue_list_id(), 8722388)
+
+    def test_the_address_of_the_list_is_accepted_too(self):
+        for text in ('https://www.themoviedb.org/list/8722388', 'https://www.themoviedb.org/list/8722388-my-queue',
+                     'http://themoviedb.org/list/8722388?language=en'):
+            self.conf(f'[media]\nqueue={text}\n')
+            self.assertEqual(rt.queue_list_id(), 8722388, text)
+
+    def test_anything_else_is_none(self):
+        for text in ('', 'abc', '12ab', 'https://example.com/list/5', '-5', 'list:5'):
+            self.conf(f'[media]\nqueue={text}\n')
+            self.assertIsNone(rt.queue_list_id(), text)
+
+
+class TestCatalogSources(TmpConfigCase):
+    def test_trending_alone_without_a_line(self):
+        self.assertEqual(rt.load_catalog_sources(), [('trending', 'Trending', None)])
+        self.conf('[catalogs]\n# list:5|Commented\n\nnonsense\n')
+        self.assertEqual(rt.load_catalog_sources(), [('trending', 'Trending', None)])
+
+    def test_a_list_is_its_id_a_name_and_an_order(self):
+        self.conf('[catalogs]\ntrending|Hot\nlist:8721821|My picks|vote_average.desc\nlist:77\n')
+        self.assertEqual(rt.load_catalog_sources(), [('trending', 'Hot', None), ('list:8721821', 'My picks', 'vote_average.desc'),
+                                                     ('list:77', 'list:77', None)])
+
+    def test_naming_only_a_list_means_trending_is_not_listed(self):
+        self.conf('[catalogs]\nlist:5|Only this\n')
+        self.assertEqual(rt.load_catalog_sources(), [('list:5', 'Only this', None)])
+
+    def test_a_catalog_that_is_there_twice_counts_once_and_case_does_not_matter(self):
+        self.conf('[catalogs]\nTrending|First\nlist:5|One|release_date.asc\nLIST:5|Two\ntrending|Second\n')
+        self.assertEqual(rt.load_catalog_sources(), [('trending', 'First', None), ('list:5', 'One', 'release_date.asc')])
+
+    def test_an_order_that_is_not_one_of_tmdbs_forms_is_not_used(self):
+        self.conf('[catalogs]\nlist:5|One|sideways\nlist:6|Two|Vote_Average.DESC\n')
+        self.assertEqual(rt.load_catalog_sources(), [('list:5', 'One', None), ('list:6', 'Two', 'vote_average.desc')])
+
+    def test_a_line_that_is_not_a_source_is_ignored(self):
+        self.conf('[catalogs]\nlist:abc|No\nhttps://example.com/x|No\nlist:9|Yes\n')
+        self.assertEqual(rt.load_catalog_sources(), [('list:9', 'Yes', None)])
+
+    def test_the_template_explains_the_new_lines(self):
+        rt.ensure_config()
+        with open(rt.CONFIG_FILE) as handle:
+            text = handle.read()
+        for needle in ('[catalogs]', 'engine=new', 'queue=<id of your TMDb list>', 'list:8721821|My picks|vote_average.desc'):
+            self.assertIn(needle, text)
+        self.assertEqual(rt.media_engine(), 'old')  # all of it a comment
+        self.assertEqual(rt.load_catalog_sources(), [('trending', 'Trending', None)])

@@ -55,6 +55,9 @@ class TestPopupAppearance(unittest.TestCase):
     def test_the_menu_of_each_kind_of_media_row(self):
         self.check('media_menu')
 
+    def test_the_media_accordion_and_the_hover_on_the_library(self):
+        self.check('library')
+
     def test_removing_the_watched_sources_through_the_menu_end_to_end(self):
         self.check('media_removed')
 

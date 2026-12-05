@@ -9,7 +9,7 @@ import time as time_module
 import unicodedata
 
 from ..gi_env import GLib, Gdk, GdkPixbuf, Gio, Gtk, Pango
-from ..config import load_media_movies, load_media_settings, load_media_sources, remove_media_sources
+from ..config import load_media_movies, load_media_settings, load_media_sources, media_engine, remove_media_sources
 from ..constants import CONFIG_FILE
 from ..desktop import move_to_trash, primary_monitor_size
 from ..fileutil import remove_empty_dirs
@@ -177,7 +177,7 @@ def with_chart_data(meta, title, imdb_id, rating, image):
     return merged
 
 
-def create_metadata_tooltip(meta):
+def create_metadata_tooltip(meta, footer=None):
     """Create a custom tooltip widget with poster image and metadata.
     Layout: top-left image, top-right details, bottom plot (full width).
     Returns a Gtk.Box widget or None if no metadata."""
@@ -399,6 +399,16 @@ def create_metadata_tooltip(meta):
         plot_label.get_style_context().add_class('menu-text')
         main_box.pack_start(plot_label, False, False, 0)
 
+    if footer:  # where the data comes from (the library's TMDb notice), small, under all the rest
+        footer_label = Gtk.Label(label=footer)
+        footer_label.set_line_wrap(True)
+        footer_label.set_max_width_chars(80)
+        footer_label.set_xalign(0)
+        footer_label.set_margin_top(6)
+        footer_label.get_style_context().add_class('menu-text')
+        footer_label.get_style_context().add_class('dim-label')
+        main_box.pack_start(footer_label, False, False, 0)
+
     main_box.show_all()
     return main_box
 
@@ -434,6 +444,8 @@ class MediaMixin:
     def start_discovery_fetch(self):
         """Fetches the discovery feeds of the plugins that have one, in a thread. A fetch
         that is still running is not started again."""
+        if media_engine() == 'new':  # the library, not this (ui/library.py)
+            return self.start_library_check()
         if _discovery_running.acquire(blocking=False):
             threading.Thread(target=self._fetch_discovery_guarded, daemon=True).start()
 
@@ -1742,6 +1754,8 @@ class MediaMixin:
         """Return only discovery item URLs (unseen items from unified cache).
         These are the items shown in the discovery section of the media list: the titles being
         looked for first, then what is listed. Excludes watching items (from watch list)."""
+        if media_engine() == 'new':  # the library, not this (ui/library.py)
+            return self.library_discovery_urls()
         items, _, _ = self._get_discovery_items_cached()
         return [f'discovery:{item["_cache_key"]}' for item in items if item.get('_cache_key') and not item.get('watching')]
 
@@ -1775,6 +1789,8 @@ class MediaMixin:
 
     def track_item_count(self):
         """The number of titles the Track tab lists: those being looked for and series being followed."""
+        if media_engine() == 'new':  # the library, not this (ui/library.py)
+            return self.library_track_count()
         with self._media_data_lock:
             return sum(1 for w in self.media.get('watch', {}).values() if is_tracked(w))
 
@@ -2051,6 +2067,8 @@ class MediaMixin:
         data = getattr(widget, 'popover_data', None)
         if not data:
             return False
+        if data.get('type') == 'library':  # a row of the library's tabs (ui/library.py)
+            return self.library_row_entered(widget, data)
 
         if data.get('type') == 'discovery':
             title = data['title']
@@ -2480,7 +2498,7 @@ class MediaAccordion:
         site_genre = ', '.join(item['genre']) if item.get('genre') else None
         rating = item.get('rating') or (meta.get('imdb_rating') if meta else None)  # the chart's own word first
         kind = 'movie' if item.get('type') == 'movie' else 'series'
-        genre = ' '.join(part for part in (kind, f'⭐ {rating}' if rating else '', f'🎭 {api_genre or site_genre}' if (api_genre or site_genre) else '') if part)
+        genre = item.get('line') or ' '.join(part for part in (kind, f'⭐ {rating}' if rating else '', f'🎭 {api_genre or site_genre}' if (api_genre or site_genre) else '') if part)
 
         if genre:
             genre_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)

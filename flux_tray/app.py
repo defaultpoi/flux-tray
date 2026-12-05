@@ -14,6 +14,7 @@ from .config import (
 )
 from .constants import DEFAULT_HIGHLIGHT_WORDS, MEDIA_DB_FILE, MEDIA_PLUGIN_DIR
 from .db import Db, MIGRATIONS, open_db
+from .library import LIBRARY_MIGRATIONS, LibraryStore
 from .log import _log
 from .music import MUSIC_MIGRATIONS, MusicStore
 from .podcasts import PODCAST_MIGRATIONS, PodcastStore
@@ -22,6 +23,7 @@ from .ui.connectivity import ConnectivityMixin
 from .ui.feeds import FeedsMixin
 from .ui.icon import IconMixin
 from .mediasources import MediaSources
+from .ui.library import LibraryMixin
 from .ui.live import LiveMixin
 from .ui.media import MediaMixin
 from .ui.music import MusicMixin
@@ -32,7 +34,7 @@ from .ui.updates import UpdatesMixin
 from .ui.weather import WeatherMixin
 
 
-class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LiveMixin, MediaMixin, MusicMixin, PodcastsMixin, PopupMixin, TimerMixin,
+class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin, MediaMixin, MusicMixin, PodcastsMixin, PopupMixin, TimerMixin,
                UpdatesMixin, WeatherMixin):
     def __init__(self):
         ensure_config()
@@ -65,6 +67,7 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LiveMixin, MediaMixin, 
         db = _open_media_db()
         self.init_podcasts(PodcastStore(db))
         self.init_music(MusicStore(db))
+        self.init_library(LibraryStore(db))
         self.popup = None
         self.popup_width = WINDOW_WIDTH  # WINDOW_WIDTH, or wider when the weather bar needs it (see _fit_popup_width)
         self.listbox = None
@@ -167,7 +170,7 @@ def _open_media_db():
     released in, so a later part is added at the end and none is ever moved. A file that cannot be opened (locked, made by
     a later version of the app, no room on the disk) is a reason to go on without keeping anything between runs, not
     to stay out of the tray."""
-    migrations = MIGRATIONS + PODCAST_MIGRATIONS + MUSIC_MIGRATIONS
+    migrations = MIGRATIONS + PODCAST_MIGRATIONS + MUSIC_MIGRATIONS + LIBRARY_MIGRATIONS
     try:
         return open_db(MEDIA_DB_FILE, migrations)
     except Exception as error:

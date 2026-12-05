@@ -118,6 +118,19 @@ def ensure_config():
             "#          A source that starts at its latest episode (newest, the default for feeds) was a\n"
             "#          podcast: those are read from [podcasts] now, and such a line here is not read.\n"
             "# https://archive.org/details/some-collection|Some Series\n"
+            "# engine=new: the library being built in its place (docs/MEDIA-PLAN.md): Discover, Track and Seen\n"
+            "# come from TMDb (needs tmdb_key) and what you do with them is kept in media.db. Watch is still\n"
+            "# the old one, and nothing is downloaded for a tracked title yet (default: engine=old)\n"
+            "# queue=<id of your TMDb list>: with engine=new, the list you edit on themoviedb.org. A title on it\n"
+            "# is tracked; a comment on it can say seen, or from S02E05 (where a show is to be started)\n"
+            "\n"
+            "[catalogs]\n"
+            "# With engine=new: what Discover lists, one per line, source|display name (optional)|order (optional).\n"
+            "#   source: trending (TMDb's trending titles of the day, the default when there is no line here)\n"
+            "#           or list:<id> (a public TMDb list, or your own private one)\n"
+            "#   order: for a list, one of TMDb's, e.g. vote_average.desc (default: the list's own order)\n"
+            "# trending|Trending\n"
+            "# list:8721821|My picks|vote_average.desc\n"
             "\n"
             "[podcasts]\n"
             "# Podcasts, audio or video: one per line, url|display name (optional)|options (optional).\n"
@@ -195,7 +208,7 @@ def ensure_config():
 
 
 _CONFIG_SECTIONS = ('feeds', 'mute', 'twitch', 'weather', 'timer', 'youtube', 'updates', 'launcher', 'actions',
-                    'schedule', 'network', 'highlight', 'media', 'podcasts', 'music')
+                    'schedule', 'network', 'highlight', 'media', 'catalogs', 'podcasts', 'music')
 _CONFIG_RACY_NS = 2 * 10**9  # a file changed less than this long ago may be changed again within the same timestamp
 _config_snapshot_lock = threading.Lock()
 _config_snapshot = {'path': None, 'sig': None, 'text': None, 'sections': None, 'trusted': False}
@@ -660,7 +673,7 @@ DEFAULT_MEDIA_GRACE_HOURS = 24
 MAX_MEDIA_BEHIND = 1000
 MIN_MEDIA_SLEEP_MINUTES = 5
 _MEDIA_SETTINGS = ('path', 'interval', 'ahead', 'behind', 'grace', 'sleep', 'ytdlp', 'screen', 'omdb_key', 'tmdb_key',
-                   'omdb_daily_limit', 'discovery', 'discovery_types')
+                   'omdb_daily_limit', 'discovery', 'discovery_types', 'engine', 'queue')
 _MEDIA_SOURCE_RE = re.compile(r'[A-Za-z][A-Za-z0-9+.\-_]*:\S')  # https://..., yt-dlp:https://..., mysite:show-1
 
 
@@ -734,6 +747,37 @@ def tmdb_key():
     """The TMDb token (API Read Access Token) of [media], or None: a key in the file is a key in use.
     (An older `tmdb=on` or `tmdb=off` line is not read any more.)"""
     return _media_setting('tmdb_key') or None
+
+
+def media_engine():
+    """'new' when [media] has `engine=new` (the library being built instead of the old discovery and watch list), else
+    'old'."""
+    return 'new' if (_media_setting('engine') or '').lower() == 'new' else 'old'
+
+
+def queue_list_id():
+    """The id of the TMDb list in `queue=` of [media] (a plain number, or the address of the list), or None."""
+    found = re.fullmatch(r'(?:https?://(?:www\.)?themoviedb\.org/list/)?(\d+)(?:[-/?#].*)?', (_media_setting('queue') or '').strip())
+    return int(found.group(1)) if found else None
+
+
+_CATALOG_RE = re.compile(r'(trending|list:\d+)', re.IGNORECASE)
+_CATALOG_ORDER_RE = re.compile(r'[a-z_]+\.(?:asc|desc)')
+DEFAULT_CATALOGS = [('trending', 'Trending', None)]
+
+
+def load_catalog_sources():
+    """[(id, display name, order or None)] from [catalogs]: `trending` or `list:<id>`, each once (first line wins). The
+    order is what TMDb's `sort_by` takes, for a list. Without a usable line it is the trending catalog alone."""
+    sources, seen = [], set()
+    for line in _read_config_sections()['catalogs']:
+        parts = [p.strip() for p in line.split('|')]
+        if not _CATALOG_RE.fullmatch(parts[0]) or parts[0].lower() in seen:
+            continue
+        seen.add(parts[0].lower())
+        order = parts[2].lower() if len(parts) > 2 and _CATALOG_ORDER_RE.fullmatch(parts[2].lower()) else None
+        sources.append((parts[0].lower(), parts[1] if len(parts) > 1 and parts[1] else parts[0], order))
+    return sources or list(DEFAULT_CATALOGS)
 
 
 def _discovery_sources(value):

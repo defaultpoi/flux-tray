@@ -1,0 +1,2366 @@
+{
+ "closed": {
+  "header": {
+   "children": [
+    {
+     "children": [
+      {
+       "ellipsize": "none",
+       "hexpand": true,
+       "markup": true,
+       "sensitive": true,
+       "text": "<b>Media</b> <span size=\"small\">(2)</span>",
+       "type": "Label",
+       "visible": true,
+       "wrap": false,
+       "xalign": 0.5
+      }
+     ],
+     "hexpand": true,
+     "margins": [
+      6,
+      6,
+      4,
+      4
+     ],
+     "sensitive": true,
+     "type": "Box",
+     "visible": true
+    }
+   ],
+   "classes": [
+    "flat",
+    "media-accordion-header"
+   ],
+   "sensitive": true,
+   "text": null,
+   "type": "Button",
+   "visible": true
+  },
+  "rows": {
+   "children": [
+    {
+     "children": [
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "sensitive": true,
+           "type": "ListBox",
+           "visible": true
+          }
+         ],
+         "sensitive": true,
+         "type": "Viewport",
+         "visible": true
+        }
+       ],
+       "sensitive": true,
+       "type": "ScrolledWindow",
+       "visible": true
+      },
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "sensitive": true,
+           "type": "ListBox",
+           "visible": true
+          }
+         ],
+         "sensitive": true,
+         "type": "Viewport",
+         "visible": true
+        }
+       ],
+       "sensitive": true,
+       "type": "ScrolledWindow",
+       "visible": true
+      },
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "sensitive": true,
+           "type": "ListBox",
+           "visible": true
+          }
+         ],
+         "sensitive": true,
+         "type": "Viewport",
+         "visible": true
+        }
+       ],
+       "sensitive": true,
+       "type": "ScrolledWindow",
+       "visible": true
+      },
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "sensitive": true,
+           "type": "ListBox",
+           "visible": true
+          }
+         ],
+         "sensitive": true,
+         "type": "Viewport",
+         "visible": true
+        }
+       ],
+       "sensitive": true,
+       "type": "ScrolledWindow",
+       "visible": true
+      }
+     ],
+     "classes": [
+      "media-tabs"
+     ],
+     "sensitive": true,
+     "type": "Notebook",
+     "visible": true
+    }
+   ],
+   "sensitive": true,
+   "type": "Revealer",
+   "visible": true
+  }
+ },
+ "hover_film": {
+  "children": [
+   {
+    "children": [
+     {
+      "children": [
+       {
+        "ellipsize": "none",
+        "margins": [
+         0,
+         0,
+         0,
+         8
+        ],
+        "markup": true,
+        "sensitive": true,
+        "text": "<b><span size=\"large\">Fight Club (1999)</span></b>",
+        "type": "Label",
+        "visible": true,
+        "wrap": true,
+        "xalign": 0.0
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>IMDb</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "8.8/10 (2,500,000 votes)",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>TMDb</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "8.4/10 (33478 votes)",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Metascore</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "67/100",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Rotten Tomatoes</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "81%",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Type</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "movie",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Rated</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "R",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Genre</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "Drama, Thriller",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Runtime</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "139 min",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Released</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "1999-10-15",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Language</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "en",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Awards</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "Nominated for 1 Oscar",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Director</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "David Fincher",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Writer</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "Chuck Palahniuk",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Actors</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "Brad Pitt, Edward Norton",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Tagline</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "Mischief. Mayhem. Soap.",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       }
+      ],
+      "classes": [
+       "vertical"
+      ],
+      "hexpand": true,
+      "sensitive": true,
+      "type": "Box",
+      "visible": true
+     }
+    ],
+    "sensitive": true,
+    "type": "Box",
+    "visible": true
+   },
+   {
+    "classes": [
+     "menu-text"
+    ],
+    "ellipsize": "none",
+    "margins": [
+     0,
+     0,
+     8,
+     4
+    ],
+    "markup": false,
+    "sensitive": true,
+    "text": "A man and a soap maker start a club.",
+    "type": "Label",
+    "visible": true,
+    "wrap": true,
+    "xalign": 0.0
+   },
+   {
+    "classes": [
+     "dim-label",
+     "menu-text"
+    ],
+    "ellipsize": "none",
+    "margins": [
+     0,
+     0,
+     6,
+     0
+    ],
+    "markup": false,
+    "sensitive": true,
+    "text": "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+    "type": "Label",
+    "visible": true,
+    "wrap": true,
+    "xalign": 0.0
+   }
+  ],
+  "classes": [
+   "vertical"
+  ],
+  "margins": [
+   8,
+   8,
+   6,
+   6
+  ],
+  "sensitive": true,
+  "type": "Box",
+  "visible": true
+ },
+ "hover_show": {
+  "children": [
+   {
+    "children": [
+     {
+      "children": [
+       {
+        "ellipsize": "none",
+        "margins": [
+         0,
+         0,
+         0,
+         8
+        ],
+        "markup": true,
+        "sensitive": true,
+        "text": "<b><span size=\"large\">Game of Thrones (2011)</span></b>",
+        "type": "Label",
+        "visible": true,
+        "wrap": true,
+        "xalign": 0.0
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>TMDb</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "8.4/10 (26000 votes)",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Type</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "series",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Rated</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "TV-MA",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Genre</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "Sci-Fi & Fantasy, Drama",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Released</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "2011-04-17",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Language</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "en",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Tagline</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "Winter is coming.",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Total Seasons</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "8",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "classes": [
+           "menu-text"
+          ],
+          "ellipsize": "none",
+          "markup": true,
+          "sensitive": true,
+          "text": "<b>Total Episodes</b>",
+          "type": "Label",
+          "visible": true,
+          "wrap": false,
+          "xalign": 0.0
+         },
+         {
+          "ellipsize": "none",
+          "markup": false,
+          "sensitive": true,
+          "text": "73",
+          "type": "Label",
+          "visible": true,
+          "wrap": true,
+          "xalign": 0.0
+         }
+        ],
+        "margins": [
+         0,
+         0,
+         1,
+         1
+        ],
+        "sensitive": true,
+        "type": "Box",
+        "visible": true
+       }
+      ],
+      "classes": [
+       "vertical"
+      ],
+      "hexpand": true,
+      "sensitive": true,
+      "type": "Box",
+      "visible": true
+     }
+    ],
+    "sensitive": true,
+    "type": "Box",
+    "visible": true
+   },
+   {
+    "classes": [
+     "menu-text"
+    ],
+    "ellipsize": "none",
+    "margins": [
+     0,
+     0,
+     8,
+     4
+    ],
+    "markup": false,
+    "sensitive": true,
+    "text": "Nine noble families fight for the throne.",
+    "type": "Label",
+    "visible": true,
+    "wrap": true,
+    "xalign": 0.0
+   },
+   {
+    "classes": [
+     "dim-label",
+     "menu-text"
+    ],
+    "ellipsize": "none",
+    "margins": [
+     0,
+     0,
+     6,
+     0
+    ],
+    "markup": false,
+    "sensitive": true,
+    "text": "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+    "type": "Label",
+    "visible": true,
+    "wrap": true,
+    "xalign": 0.0
+   }
+  ],
+  "classes": [
+   "vertical"
+  ],
+  "margins": [
+   8,
+   8,
+   6,
+   6
+  ],
+  "sensitive": true,
+  "type": "Box",
+  "visible": true
+ },
+ "opened": {
+  "header": {
+   "children": [
+    {
+     "children": [
+      {
+       "ellipsize": "none",
+       "hexpand": true,
+       "markup": true,
+       "sensitive": true,
+       "text": "<b>Media</b> <span size=\"small\">(2)</span>",
+       "type": "Label",
+       "visible": true,
+       "wrap": false,
+       "xalign": 0.5
+      }
+     ],
+     "hexpand": true,
+     "margins": [
+      6,
+      6,
+      4,
+      4
+     ],
+     "sensitive": true,
+     "type": "Box",
+     "visible": true
+    }
+   ],
+   "classes": [
+    "flat",
+    "media-accordion-header"
+   ],
+   "sensitive": true,
+   "text": null,
+   "type": "Button",
+   "visible": true
+  },
+  "rows": {
+   "children": [
+    {
+     "children": [
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "sensitive": true,
+           "type": "ListBox",
+           "visible": true
+          }
+         ],
+         "sensitive": true,
+         "type": "Viewport",
+         "visible": true
+        }
+       ],
+       "sensitive": true,
+       "type": "ScrolledWindow",
+       "visible": true
+      },
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "children": [
+            {
+             "activatable": true,
+             "children": [
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "margins": [
+                  0,
+                  6,
+                  0,
+                  0
+                 ],
+                 "markup": true,
+                 "sensitive": true,
+                 "text": "<span foreground=\"#c0392b\">▼1</span>",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "end",
+                   "hexpand": true,
+                   "markup": true,
+                   "sensitive": true,
+                   "text": "<b>Fight Club</b>",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.0
+                  },
+                  {
+                   "children": [
+                    {
+                     "classes": [
+                      "menu-text"
+                     ],
+                     "ellipsize": "end",
+                     "markup": false,
+                     "sensitive": true,
+                     "text": "movie ⭐ 8.8 🎭 Drama, Thriller",
+                     "type": "Label",
+                     "visible": true,
+                     "wrap": false,
+                     "xalign": 0.0
+                    }
+                   ],
+                   "hexpand": true,
+                   "sensitive": true,
+                   "type": "Box",
+                   "visible": true
+                  }
+                 ],
+                 "classes": [
+                  "vertical"
+                 ],
+                 "hexpand": true,
+                 "sensitive": true,
+                 "type": "Box",
+                 "visible": true
+                }
+               ],
+               "margins": [
+                6,
+                6,
+                3,
+                3
+               ],
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              }
+             ],
+             "selectable": false,
+             "sensitive": true,
+             "type": "ListBoxRow",
+             "visible": true
+            },
+            {
+             "activatable": true,
+             "children": [
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "margins": [
+                  0,
+                  6,
+                  0,
+                  0
+                 ],
+                 "markup": true,
+                 "sensitive": true,
+                 "text": "<span foreground=\"#c0392b\">▼2</span>",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "end",
+                   "hexpand": true,
+                   "markup": true,
+                   "sensitive": true,
+                   "text": "<b>Game of Thrones</b>",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.0
+                  },
+                  {
+                   "children": [
+                    {
+                     "classes": [
+                      "menu-text"
+                     ],
+                     "ellipsize": "end",
+                     "markup": false,
+                     "sensitive": true,
+                     "text": "series ⭐ 8.4 🎭 Sci-Fi & Fantasy, Drama",
+                     "type": "Label",
+                     "visible": true,
+                     "wrap": false,
+                     "xalign": 0.0
+                    }
+                   ],
+                   "hexpand": true,
+                   "sensitive": true,
+                   "type": "Box",
+                   "visible": true
+                  }
+                 ],
+                 "classes": [
+                  "vertical"
+                 ],
+                 "hexpand": true,
+                 "sensitive": true,
+                 "type": "Box",
+                 "visible": true
+                }
+               ],
+               "margins": [
+                6,
+                6,
+                3,
+                3
+               ],
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              }
+             ],
+             "selectable": false,
+             "sensitive": true,
+             "type": "ListBoxRow",
+             "visible": true
+            }
+           ],
+           "sensitive": true,
+           "type": "ListBox",
+           "visible": true
+          }
+         ],
+         "sensitive": true,
+         "type": "Viewport",
+         "visible": true
+        }
+       ],
+       "sensitive": true,
+       "type": "ScrolledWindow",
+       "visible": true
+      },
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "children": [
+            {
+             "activatable": true,
+             "attrs": {
+              "track_key": "movie:77",
+              "track_type": "tracked"
+             },
+             "children": [
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "margins": [
+                  0,
+                  4,
+                  0,
+                  0
+                 ],
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "🎬",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "end",
+                   "hexpand": true,
+                   "markup": true,
+                   "sensitive": true,
+                   "text": "<b>An Old Film</b>",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.0
+                  },
+                  {
+                   "classes": [
+                    "menu-text"
+                   ],
+                   "ellipsize": "none",
+                   "markup": true,
+                   "sensitive": true,
+                   "text": "<span size=\"small\"><i>Tracked</i></span>",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.0
+                  }
+                 ],
+                 "classes": [
+                  "vertical"
+                 ],
+                 "hexpand": true,
+                 "sensitive": true,
+                 "type": "Box",
+                 "visible": true
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "none",
+                   "markup": false,
+                   "sensitive": true,
+                   "text": "Stop tracking",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.5
+                  }
+                 ],
+                 "classes": [
+                  "flat",
+                  "menu-text",
+                  "text-button"
+                 ],
+                 "sensitive": true,
+                 "text": "Stop tracking",
+                 "type": "Button",
+                 "visible": true
+                }
+               ],
+               "margins": [
+                6,
+                6,
+                3,
+                3
+               ],
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              }
+             ],
+             "selectable": false,
+             "sensitive": true,
+             "type": "ListBoxRow",
+             "visible": true
+            },
+            {
+             "activatable": true,
+             "attrs": {
+              "track_key": "tv:42009",
+              "track_type": "tracked"
+             },
+             "children": [
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "margins": [
+                  0,
+                  4,
+                  0,
+                  0
+                 ],
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "📺",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "end",
+                   "hexpand": true,
+                   "markup": true,
+                   "sensitive": true,
+                   "text": "<b>Black Mirror</b>",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.0
+                  },
+                  {
+                   "classes": [
+                    "menu-text"
+                   ],
+                   "ellipsize": "none",
+                   "markup": true,
+                   "sensitive": true,
+                   "text": "<span size=\"small\"><i>From S02E03</i></span>",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.0
+                  }
+                 ],
+                 "classes": [
+                  "vertical"
+                 ],
+                 "hexpand": true,
+                 "sensitive": true,
+                 "type": "Box",
+                 "visible": true
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "none",
+                   "markup": false,
+                   "sensitive": true,
+                   "text": "Stop tracking",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.5
+                  }
+                 ],
+                 "classes": [
+                  "flat",
+                  "menu-text",
+                  "text-button"
+                 ],
+                 "sensitive": true,
+                 "text": "Stop tracking",
+                 "type": "Button",
+                 "visible": true
+                }
+               ],
+               "margins": [
+                6,
+                6,
+                3,
+                3
+               ],
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              }
+             ],
+             "selectable": false,
+             "sensitive": true,
+             "type": "ListBoxRow",
+             "visible": true
+            }
+           ],
+           "sensitive": true,
+           "type": "ListBox",
+           "visible": true
+          }
+         ],
+         "sensitive": true,
+         "type": "Viewport",
+         "visible": true
+        }
+       ],
+       "sensitive": true,
+       "type": "ScrolledWindow",
+       "visible": true
+      },
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "children": [
+            {
+             "activatable": true,
+             "children": [
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "margins": [
+                  0,
+                  6,
+                  0,
+                  0
+                 ],
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "end",
+                   "hexpand": true,
+                   "markup": true,
+                   "sensitive": true,
+                   "text": "<b>Avengers: Doomsday</b>",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.0
+                  },
+                  {
+                   "children": [
+                    {
+                     "classes": [
+                      "menu-text"
+                     ],
+                     "ellipsize": "end",
+                     "markup": false,
+                     "sensitive": true,
+                     "text": "movie 📅 2999-12-16 🎭 Science Fiction, Action",
+                     "type": "Label",
+                     "visible": true,
+                     "wrap": false,
+                     "xalign": 0.0
+                    }
+                   ],
+                   "hexpand": true,
+                   "sensitive": true,
+                   "type": "Box",
+                   "visible": true
+                  }
+                 ],
+                 "classes": [
+                  "vertical"
+                 ],
+                 "hexpand": true,
+                 "sensitive": true,
+                 "type": "Box",
+                 "visible": true
+                }
+               ],
+               "margins": [
+                6,
+                6,
+                3,
+                3
+               ],
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              }
+             ],
+             "selectable": false,
+             "sensitive": true,
+             "type": "ListBoxRow",
+             "visible": true
+            }
+           ],
+           "sensitive": true,
+           "type": "ListBox",
+           "visible": true
+          }
+         ],
+         "sensitive": true,
+         "type": "Viewport",
+         "visible": true
+        }
+       ],
+       "sensitive": true,
+       "type": "ScrolledWindow",
+       "visible": true
+      }
+     ],
+     "classes": [
+      "media-tabs"
+     ],
+     "sensitive": true,
+     "type": "Notebook",
+     "visible": true
+    }
+   ],
+   "sensitive": true,
+   "type": "Revealer",
+   "visible": true
+  }
+ },
+ "with_a_notice": {
+  "header": {
+   "children": [
+    {
+     "children": [
+      {
+       "ellipsize": "none",
+       "hexpand": true,
+       "markup": true,
+       "sensitive": true,
+       "text": "<b>Media</b> <span size=\"small\">(2)</span>",
+       "type": "Label",
+       "visible": true,
+       "wrap": false,
+       "xalign": 0.5
+      }
+     ],
+     "hexpand": true,
+     "margins": [
+      6,
+      6,
+      4,
+      4
+     ],
+     "sensitive": true,
+     "type": "Box",
+     "visible": true
+    }
+   ],
+   "classes": [
+    "flat",
+    "media-accordion-header"
+   ],
+   "sensitive": true,
+   "text": null,
+   "type": "Button",
+   "visible": true
+  },
+  "rows": {
+   "children": [
+    {
+     "children": [
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "sensitive": true,
+           "type": "ListBox",
+           "visible": true
+          }
+         ],
+         "sensitive": true,
+         "type": "Viewport",
+         "visible": true
+        }
+       ],
+       "sensitive": true,
+       "type": "ScrolledWindow",
+       "visible": true
+      },
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "children": [
+            {
+             "activatable": false,
+             "children": [
+              {
+               "classes": [
+                "menu-text"
+               ],
+               "ellipsize": "none",
+               "margins": [
+                6,
+                6,
+                4,
+                4
+               ],
+               "markup": false,
+               "sensitive": true,
+               "text": "TMDb refused the key (HTTP 401)",
+               "type": "Label",
+               "visible": true,
+               "wrap": true,
+               "xalign": 0.0
+              }
+             ],
+             "selectable": false,
+             "sensitive": true,
+             "type": "ListBoxRow",
+             "visible": true
+            },
+            {
+             "activatable": true,
+             "children": [
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "margins": [
+                  0,
+                  6,
+                  0,
+                  0
+                 ],
+                 "markup": true,
+                 "sensitive": true,
+                 "text": "<span foreground=\"#c0392b\">▼1</span>",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "end",
+                   "hexpand": true,
+                   "markup": true,
+                   "sensitive": true,
+                   "text": "<b>Fight Club</b>",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.0
+                  },
+                  {
+                   "children": [
+                    {
+                     "classes": [
+                      "menu-text"
+                     ],
+                     "ellipsize": "end",
+                     "markup": false,
+                     "sensitive": true,
+                     "text": "movie ⭐ 8.8 🎭 Drama, Thriller",
+                     "type": "Label",
+                     "visible": true,
+                     "wrap": false,
+                     "xalign": 0.0
+                    }
+                   ],
+                   "hexpand": true,
+                   "sensitive": true,
+                   "type": "Box",
+                   "visible": true
+                  }
+                 ],
+                 "classes": [
+                  "vertical"
+                 ],
+                 "hexpand": true,
+                 "sensitive": true,
+                 "type": "Box",
+                 "visible": true
+                }
+               ],
+               "margins": [
+                6,
+                6,
+                3,
+                3
+               ],
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              }
+             ],
+             "selectable": false,
+             "sensitive": true,
+             "type": "ListBoxRow",
+             "visible": true
+            },
+            {
+             "activatable": true,
+             "children": [
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "margins": [
+                  0,
+                  6,
+                  0,
+                  0
+                 ],
+                 "markup": true,
+                 "sensitive": true,
+                 "text": "<span foreground=\"#c0392b\">▼2</span>",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "end",
+                   "hexpand": true,
+                   "markup": true,
+                   "sensitive": true,
+                   "text": "<b>Game of Thrones</b>",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.0
+                  },
+                  {
+                   "children": [
+                    {
+                     "classes": [
+                      "menu-text"
+                     ],
+                     "ellipsize": "end",
+                     "markup": false,
+                     "sensitive": true,
+                     "text": "series ⭐ 8.4 🎭 Sci-Fi & Fantasy, Drama",
+                     "type": "Label",
+                     "visible": true,
+                     "wrap": false,
+                     "xalign": 0.0
+                    }
+                   ],
+                   "hexpand": true,
+                   "sensitive": true,
+                   "type": "Box",
+                   "visible": true
+                  }
+                 ],
+                 "classes": [
+                  "vertical"
+                 ],
+                 "hexpand": true,
+                 "sensitive": true,
+                 "type": "Box",
+                 "visible": true
+                }
+               ],
+               "margins": [
+                6,
+                6,
+                3,
+                3
+               ],
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              }
+             ],
+             "selectable": false,
+             "sensitive": true,
+             "type": "ListBoxRow",
+             "visible": true
+            }
+           ],
+           "sensitive": true,
+           "type": "ListBox",
+           "visible": true
+          }
+         ],
+         "sensitive": true,
+         "type": "Viewport",
+         "visible": true
+        }
+       ],
+       "sensitive": true,
+       "type": "ScrolledWindow",
+       "visible": true
+      },
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "children": [
+            {
+             "activatable": true,
+             "attrs": {
+              "track_key": "movie:77",
+              "track_type": "tracked"
+             },
+             "children": [
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "margins": [
+                  0,
+                  4,
+                  0,
+                  0
+                 ],
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "🎬",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "end",
+                   "hexpand": true,
+                   "markup": true,
+                   "sensitive": true,
+                   "text": "<b>An Old Film</b>",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.0
+                  },
+                  {
+                   "classes": [
+                    "menu-text"
+                   ],
+                   "ellipsize": "none",
+                   "markup": true,
+                   "sensitive": true,
+                   "text": "<span size=\"small\"><i>Tracked</i></span>",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.0
+                  }
+                 ],
+                 "classes": [
+                  "vertical"
+                 ],
+                 "hexpand": true,
+                 "sensitive": true,
+                 "type": "Box",
+                 "visible": true
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "none",
+                   "markup": false,
+                   "sensitive": true,
+                   "text": "Stop tracking",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.5
+                  }
+                 ],
+                 "classes": [
+                  "flat",
+                  "menu-text",
+                  "text-button"
+                 ],
+                 "sensitive": true,
+                 "text": "Stop tracking",
+                 "type": "Button",
+                 "visible": true
+                }
+               ],
+               "margins": [
+                6,
+                6,
+                3,
+                3
+               ],
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              }
+             ],
+             "selectable": false,
+             "sensitive": true,
+             "type": "ListBoxRow",
+             "visible": true
+            },
+            {
+             "activatable": true,
+             "attrs": {
+              "track_key": "tv:42009",
+              "track_type": "tracked"
+             },
+             "children": [
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "margins": [
+                  0,
+                  4,
+                  0,
+                  0
+                 ],
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "📺",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "end",
+                   "hexpand": true,
+                   "markup": true,
+                   "sensitive": true,
+                   "text": "<b>Black Mirror</b>",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.0
+                  },
+                  {
+                   "classes": [
+                    "menu-text"
+                   ],
+                   "ellipsize": "none",
+                   "markup": true,
+                   "sensitive": true,
+                   "text": "<span size=\"small\"><i>From S02E03</i></span>",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.0
+                  }
+                 ],
+                 "classes": [
+                  "vertical"
+                 ],
+                 "hexpand": true,
+                 "sensitive": true,
+                 "type": "Box",
+                 "visible": true
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "none",
+                   "markup": false,
+                   "sensitive": true,
+                   "text": "Stop tracking",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.5
+                  }
+                 ],
+                 "classes": [
+                  "flat",
+                  "menu-text",
+                  "text-button"
+                 ],
+                 "sensitive": true,
+                 "text": "Stop tracking",
+                 "type": "Button",
+                 "visible": true
+                }
+               ],
+               "margins": [
+                6,
+                6,
+                3,
+                3
+               ],
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              }
+             ],
+             "selectable": false,
+             "sensitive": true,
+             "type": "ListBoxRow",
+             "visible": true
+            }
+           ],
+           "sensitive": true,
+           "type": "ListBox",
+           "visible": true
+          }
+         ],
+         "sensitive": true,
+         "type": "Viewport",
+         "visible": true
+        }
+       ],
+       "sensitive": true,
+       "type": "ScrolledWindow",
+       "visible": true
+      },
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "children": [
+            {
+             "activatable": true,
+             "children": [
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "margins": [
+                  0,
+                  6,
+                  0,
+                  0
+                 ],
+                 "markup": false,
+                 "sensitive": true,
+                 "text": "",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "end",
+                   "hexpand": true,
+                   "markup": true,
+                   "sensitive": true,
+                   "text": "<b>Avengers: Doomsday</b>",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.0
+                  },
+                  {
+                   "children": [
+                    {
+                     "classes": [
+                      "menu-text"
+                     ],
+                     "ellipsize": "end",
+                     "markup": false,
+                     "sensitive": true,
+                     "text": "movie 📅 2999-12-16 🎭 Science Fiction, Action",
+                     "type": "Label",
+                     "visible": true,
+                     "wrap": false,
+                     "xalign": 0.0
+                    }
+                   ],
+                   "hexpand": true,
+                   "sensitive": true,
+                   "type": "Box",
+                   "visible": true
+                  }
+                 ],
+                 "classes": [
+                  "vertical"
+                 ],
+                 "hexpand": true,
+                 "sensitive": true,
+                 "type": "Box",
+                 "visible": true
+                }
+               ],
+               "margins": [
+                6,
+                6,
+                3,
+                3
+               ],
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              }
+             ],
+             "selectable": false,
+             "sensitive": true,
+             "type": "ListBoxRow",
+             "visible": true
+            }
+           ],
+           "sensitive": true,
+           "type": "ListBox",
+           "visible": true
+          }
+         ],
+         "sensitive": true,
+         "type": "Viewport",
+         "visible": true
+        }
+       ],
+       "sensitive": true,
+       "type": "ScrolledWindow",
+       "visible": true
+      }
+     ],
+     "classes": [
+      "media-tabs"
+     ],
+     "sensitive": true,
+     "type": "Notebook",
+     "visible": true
+    }
+   ],
+   "sensitive": true,
+   "type": "Revealer",
+   "visible": true
+  }
+ }
+}

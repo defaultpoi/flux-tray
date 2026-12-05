@@ -4,6 +4,7 @@ import threading
 
 from ..gi_env import GLib, Gdk, Gtk, Pango
 from ..config import (
+    media_engine,
     load_feeds,
     load_highlight_words,
     load_launcher_entries,
@@ -18,8 +19,9 @@ from ..log import _log
 from ..playback import open_twitch_stream, open_youtube_stream
 from ..rules import group_unread_by_feed, item_detail_text, item_is_highlighted, item_summary
 from ..updates import format_change
-from .timer import TIMER_RESERVED_HEIGHT_PX, format_timer_countdown
+from .library import LibraryAccordion
 from .media import MediaAccordion
+from .timer import TIMER_RESERVED_HEIGHT_PX, format_timer_countdown
 from .music import MusicAccordion
 from .podcasts import PodcastAccordion
 
@@ -203,7 +205,7 @@ class PopupMixin:
 
         # Media accordion (slide-up with Watch/Discover/Track tabs) - placed at bottom, just above footer
         # Use pack_end so the revealer slides UP from the bottom edge of the popup
-        self._media_accordion = MediaAccordion(self)
+        self._media_accordion = (LibraryAccordion if media_engine() == 'new' else MediaAccordion)(self)
         self.media_accordion_header, self.media_accordion_revealer = self._media_accordion.build()
         footer = self._build_footer()
         outer.pack_end(footer, False, False, 0)

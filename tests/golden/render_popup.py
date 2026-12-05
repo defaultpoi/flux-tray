@@ -1,13 +1,15 @@
 """Builds the real popup from fixed data and prints its widget tree as JSON.
 
-Usage: render_popup.py full|quiet|media_menu|media_removed|podcast_notice|music|weather_alerts. `full` shows every
+Usage: render_popup.py full|quiet|media_menu|media_removed|podcast_notice|music|library|weather_alerts. `full` shows every
 section; `quiet` has only a saved item, so the popup says there is nothing unread;
 `media_menu` has a podcast with an episode left, a series and a film that are all
 watched, and prints the right-click menu of each of their rows; `podcast_notice`
 has a podcast line left in [media], where nothing reads it any more, and shows
 the notice the Podcasts accordion puts at its top; `music` has playlists (a folder, a YouTube playlist, a radio, one that
 cannot be read) and a saved song, and prints the Music accordion closed, with Saved and a playlist open, and offline;
-`media_removed`
+`library` has `engine=new` and what the library keeps (a catalog, two
+tracked titles, a seen one) and prints the Media accordion closed and open, the hover of a film and of a show, and the notice
+row; `media_removed`
 presses "Remove all 2 fully watched" in the series' menu and prints what is left
 (the popup, config.conf, the sources in media.json); `weather_alerts` has a forecast
 with alerts for some of its days, and prints the weather bar in both views, with the
@@ -134,6 +136,10 @@ https://radio.example/live.m3u|Example Radio
 ~/Music/albums|My albums
 https://www.youtube.com/playlist?list=PLbroken|Broken Mix
 '''
+    STATE = {'seen': {}, 'unread': [], 'read_later': STATE['read_later']}
+    MEDIA = {'sources': {}}
+elif SCENARIO == 'library':
+    CONFIG = CONFIG.replace('interval=60\n', 'interval=60\nengine=new\n')
     STATE = {'seen': {}, 'unread': [], 'read_later': STATE['read_later']}
     MEDIA = {'sources': {}}
 elif SCENARIO == 'weather_alerts':
@@ -295,6 +301,71 @@ def music_scenario(tray):
     return out
 
 
+def seed_library():
+    """What media.db holds of the library: a catalog read twice (so some titles moved), two tracked titles (one with where to
+    start) and a seen one. No poster anywhere: the hover would ask the network for it."""
+    from flux_tray.constants import MEDIA_DB_FILE
+    from flux_tray.db import MIGRATIONS, open_db
+    from flux_tray.library import LIBRARY_MIGRATIONS, LibraryStore
+    from flux_tray.music import MUSIC_MIGRATIONS
+    from flux_tray.omdb import omdb_record
+    from flux_tray.podcasts import PODCAST_MIGRATIONS
+    from flux_tray.tmdb import parse_details
+    db = open_db(MEDIA_DB_FILE, MIGRATIONS + PODCAST_MIGRATIONS + MUSIC_MIGRATIONS + LIBRARY_MIGRATIONS)
+    store = LibraryStore(db)
+
+    def title(kind, ident, name, date, vote, votes, genres, overview):
+        return {'key': f'{kind}:{ident}', 'type': kind, 'tmdb_id': ident, 'title': name, 'year': date[:4], 'date': date, 'poster': None,
+                'overview': overview, 'genre_ids': genres, 'vote': vote, 'votes': votes}
+
+    club = title('movie', 550, 'Fight Club', '1999-10-15', 8.437, 33478, [18, 53], 'A man and a soap maker start a club.')
+    thrones = title('tv', 1399, 'Game of Thrones', '2011-04-17', 8.4, 26000, [10765, 18], 'Nine noble families fight for the throne.')
+    soon = title('movie', 1003596, 'Avengers: Doomsday', '2999-12-16', 0.0, 0, [878, 28], 'Not out yet.')
+    quiet = title('tv', 42009, 'Black Mirror', '2011-12-04', 8.3, 5000, [18], 'Anthology.')
+    old_one = title('movie', 77, 'An Old Film', '1960-01-01', 7.0, 100, [18], 'Old.')
+    store.set_genres({18: 'Drama', 53: 'Thriller', 878: 'Science Fiction', 28: 'Action', 10765: 'Sci-Fi & Fantasy'}, NOW)
+    store.replace_catalog('trending', 'Trending', [club, thrones, soon, quiet], NOW - 100)
+    store.replace_catalog('trending', 'Trending', [soon, club, quiet, thrones], NOW - 50)
+    store.upsert_titles([old_one], NOW)
+    store.set_details('movie:550', parse_details({'imdb_id': 'tt0137523', 'runtime': 139, 'tagline': 'Mischief. Mayhem. Soap.',
+                                                  'original_language': 'en', 'genres': [{'name': 'Drama'}, {'name': 'Thriller'}],
+                                                  'credits': {'crew': [{'job': 'Director', 'name': 'David Fincher'}],
+                                                              'cast': [{'name': 'Brad Pitt'}, {'name': 'Edward Norton'}]}}, 'movie'), NOW)
+    store.set_omdb('movie:550', omdb_record({'imdbRating': '8.8', 'imdbVotes': '2,500,000', 'Metascore': '67', 'Rated': 'R',
+                                             'Awards': 'Nominated for 1 Oscar', 'Writer': 'Chuck Palahniuk, Jim Uhls',
+                                             'Ratings': [{'Source': 'Rotten Tomatoes', 'Value': '81%'}]}), NOW)
+    store.set_details('tv:1399', parse_details({'external_ids': {'imdb_id': 'tt0944947'}, 'tagline': 'Winter is coming.',
+                                                'number_of_seasons': 8, 'number_of_episodes': 73, 'original_language': 'en',
+                                                'genres': [{'name': 'Sci-Fi & Fantasy'}, {'name': 'Drama'}],
+                                                'content_ratings': {'results': [{'iso_3166_1': 'US', 'rating': 'TV-MA'}]}}, 'tv'), NOW)
+    store.mark('tv:42009', 'track', NOW - 20, (2, 3))
+    store.mark('movie:77', 'track', NOW - 10)
+    store.mark('movie:1003596', 'seen', NOW - 5)
+    db.close()
+
+
+def library_scenario(tray):
+    def snapshot():
+        pump()
+        return {'header': describe(tray.media_accordion_header), 'rows': describe(tray.media_accordion_revealer)}
+
+    from flux_tray.library import TMDB_ATTRIBUTION, hover_meta
+    from flux_tray.ui.media import create_metadata_tooltip
+
+    def hover(key):
+        return describe(create_metadata_tooltip(hover_meta(tray.library.title(key), tray.library.genres()), footer=TMDB_ATTRIBUTION))
+
+    out = {'closed': snapshot()}
+    tray._media_accordion.expand()
+    out['opened'] = snapshot()
+    out['hover_film'] = hover('movie:550')
+    out['hover_show'] = hover('tv:1399')
+    tray.library_notice = 'TMDb refused the key (HTTP 401)'
+    tray._media_accordion.refresh()
+    out['with_a_notice'] = snapshot()
+    return out
+
+
 def media_scenario(tray):
     series = 'https://media.example/series.xml'
     if SCENARIO == 'media_menu':
@@ -382,12 +453,14 @@ def main():
         seed_podcasts()
     if SCENARIO == 'music':
         seed_music()
+    if SCENARIO == 'library':
+        seed_library()
     tray = app_module.FluxTray()
     tray.show_popup()
     pump()
-    if SCENARIO in ('media_menu', 'media_removed', 'weather_alerts', 'music'):
+    if SCENARIO in ('media_menu', 'media_removed', 'weather_alerts', 'music', 'library'):
         json.dump(weather_scenario(tray) if SCENARIO == 'weather_alerts' else music_scenario(tray) if SCENARIO == 'music'
-                  else media_scenario(tray), sys.stdout, indent=1, sort_keys=True, ensure_ascii=False)
+                  else library_scenario(tray) if SCENARIO == 'library' else media_scenario(tray), sys.stdout, indent=1, sort_keys=True, ensure_ascii=False)
         sys.stdout.write('\n')
         return
     window = tray.popup
