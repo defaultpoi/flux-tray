@@ -2,7 +2,7 @@
 
 Written 2026-11-30 against commit `89377fd`. It replaces this file's first version (commit `89377fd`, a refactor in place),
 whose findings stay true and are the evidence in section 9. Updated 2026-12-01 with the owner's TMDb samples
-([docs/samples/tmdb-2026-12-01.txt](samples/tmdb-2026-12-01.txt)); R0 to R4 are done (section 10), the rest is **not built**. A fresh chat
+([docs/samples/tmdb-2026-12-01.txt](samples/tmdb-2026-12-01.txt)); R0 to R5 are built (section 10; R5 is not yet accepted), the switch and R6 are **not built**. A fresh chat
 implements it one stage at a time ([AGENTS.md](../AGENTS.md): over about 200 lines, plan first).
 
 ## 1. Decisions of the owner (2026-11-30)
@@ -136,7 +136,8 @@ What the app does with it, in this order:
    `PUT /4/list/{id}` of the probe is not something the app does.
 5. `discover` queries (a genre, a language, a vote floor) would be a catalog kind too, if the owner wants tastes saved as queries.
 
-Worth doing before R5's switch: put the titles tracked now on the queue list, and the Track list is not lost.
+Worth doing before R5's switch: put the titles tracked now on the queue list, and the Track list is not lost. (The owner's
+answer of 2026-12-05: start from scratch, so R5 has no tool that prints the old Track list and no matching of files on disk.)
 
 ## 5. Podcasts
 
@@ -274,8 +275,19 @@ nothing is looked for or downloaded for a tracked title and a tracked row has no
 shown, only the notice; `/genre/{kind}/list` and `credits` are written from TMDb's documentation, not from the samples.
 Decided where the plan was silent: the queue list is read at every check and the catalogs when older than six hours; a
 title that leaves the queue list goes to Seen; `watchlist` needs no handling, a comment without a word is `track`.
-**R5.** Library: tracking, providers, episodes, downloads, watch and resume, movies and their grace, Start from, Seen;
-the Watch, Track and Seen tabs. Then the switch: `.v1`, the flag and the old modules go in separate commits.
+**R5. Built, not accepted** (`d3d4178` the parts without a screen, `34a419d` the screens). Library: tracking, providers,
+episodes, downloads, watch and resume, movies and their grace, Start from, Seen; the Watch, Track and Seen tabs. `providers.py`,
+`watching.py`, `ui/following.py`, the tables `lib_follow` and `lib_episodes`, `tmdb.read_follow`, behind `engine=new`. The owner
+sees, with `engine=new`: a tracked title looked for at once and at every check by TMDb's word of how the show goes on, the
+Watch tab with what can be watched or is downloading, the Track rows saying where a show is followed with *Start from…*
+checked against TMDb's seasons, downloads by `ahead` and `behind`, playing from where it stopped, a watched film removed after
+`grace`. Decided where the plan was silent, and answered by the owner (2026-12-05): nothing is matched against files on disk
+and no tool prints the old Track list (start from scratch); a film or series typed by hand into `[media]` is not read; the
+provider contract is the plugins' own (`find`, `list_episodes`, `resolve`, `download`), with the TMDb id given to a `find` that
+takes it; the plugins stay in `addons/media-plugins/` until the switch. Not in this stage: the switch itself (`.v1`, the flag,
+the old modules, the plugins' move to `addons/providers/`) and one queue for series, podcasts and music (BACKLOG); the real
+sites, mpv on a partial stream, and a running show's status from TMDb are not verified (the sandbox cannot reach them).
+**The switch** waits for the owner's try of R5: `.v1`, the flag and the old modules go in separate commits.
 **R6.** README, FEATURES, ARCHITECTURE, STATUS, HISTORY; the XFCE-VALIDATION steps for each stage are written with it.
 
 ## 11. Forks, each with its default
