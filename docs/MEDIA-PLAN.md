@@ -275,8 +275,8 @@ nothing is looked for or downloaded for a tracked title and a tracked row has no
 shown, only the notice; `/genre/{kind}/list` and `credits` are written from TMDb's documentation, not from the samples.
 Decided where the plan was silent: the queue list is read at every check and the catalogs when older than six hours; a
 title that leaves the queue list goes to Seen; `watchlist` needs no handling, a comment without a word is `track`.
-**R5. Done** (`d3d4178` the parts without a screen, `34a419d` the screens, then `9d444ca`, `311fafc` and the commit that follows
-them, from what the owner found trying it; accepted by him on 2026-12-06). Library: tracking, providers, episodes, downloads,
+**R5. Done** (`d3d4178` the parts without a screen, `34a419d` the screens, then `9d444ca`, `311fafc` and `a0d540e`, from
+what the owner found trying it; accepted by him on 2026-12-06). Library: tracking, providers, episodes, downloads,
 watch and resume, movies and their grace, Start from, Seen; the Watch, Track and Seen tabs. `providers.py`, `watching.py`,
 `ui/following.py`, the tables `lib_follow` and `lib_episodes`, `tmdb.read_follow`, behind `engine=new`. The owner sees, with
 `engine=new`: a tracked title looked for at once and at every check by TMDb's word of how the show goes on, the Watch tab with
