@@ -17,8 +17,8 @@ from ..log import _log
 from ..media import clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files, resolve_files
 from ..mediasources import NoDriver, normalize_files, normalize_saved
 from ..playback import (
-    clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, play_media_file, resume_point,
-    set_media_playing,
+    clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, play_media_file, playing_media_episode,
+    resume_point, set_media_playing,
 )
 from ..providers import episode_rows, find_page
 from ..screen import media_target_size
@@ -139,13 +139,14 @@ class FollowingMixin:
             return 0
 
     def _plan_library_downloads(self):
-        """Queues the next `ahead` episodes to watch of every title a site lists that are not on disk."""
+        """Queues the next `ahead` episodes to watch of every title a site lists that are not on disk, counted from the one
+        that is playing when there is one: the episodes before it that were left unwatched (mpv's next skips one) are behind."""
         ahead = load_media_settings()['ahead']
         if ahead <= 0:
             return
         jobs = []
         for key in self.library.watch_keys():
-            for episode in self.library.next_unwatched(key, ahead):
+            for episode in self.library.next_unwatched(key, ahead, playing_media_episode(key)):
                 if not self._library_file_ready(episode):
                     jobs.append(self._library_job(key, episode['id']))
         if jobs:
@@ -280,11 +281,17 @@ class FollowingMixin:
         if found is None:
             return None
         set_media_playing(key, found)  # a download that finishes now is appended to this playlist
-        GLib.idle_add(self._refresh_library_rows)
+        GLib.idle_add(self._library_moved_on)
         stopped = {}
         return {'on_stopped': stopped.update,
                 'on_finished': lambda percent, remaining: GLib.idle_add(self._on_library_played, key, found, percent, remaining,
                                                                        dict(stopped), None)}
+
+    def _library_moved_on(self):
+        """mpv went on to another episode of a title by itself: the row says that one, and the downloads are counted from it."""
+        self._plan_library_downloads()
+        self._refresh_library_rows()
+        return False
 
     def mark_library_watched(self, key, episode_id):
         self.library.mark_watched(key, episode_id, time.time())
@@ -455,8 +462,8 @@ class FollowingMixin:
         """(name, text, stats, tooltip, colour) of a title's row in Watch."""
         store, now = self.library, time.time()
         title = store.title(key)
-        waiting = store.next_unwatched(key, 1)
-        episode = waiting[0] if waiting else None
+        playing = playing_media_episode(key)  # what is playing is what the row says, not the next one nobody has watched
+        episode = (store.episode(key, playing) if playing else None) or next(iter(store.next_unwatched(key, 1)), None)
         pending = store.remove_at(key)
         return watch_row_view(
             title['title'], episode, counts, self.library_queue.state((key, episode['id'])) if episode else None,

@@ -744,6 +744,30 @@ class TestResumePoint(unittest.TestCase):
         self.assertEqual(rt.resume_point(rt.RESUME_MIN_SECONDS, watched=False), rt.RESUME_MIN_SECONDS - rt.RESUME_REWIND_SECONDS)
 
 
+class TestWhichEpisodeIsPlaying(unittest.TestCase):
+    def setUp(self):
+        rt.clear_media_playing()
+        self.addCleanup(rt.clear_media_playing)
+
+    def test_the_episode_of_the_source_that_is_marked(self):
+        rt.set_media_playing('tv:5', 'e2')
+        self.assertEqual(rt.playing_media_episode('tv:5'), 'e2')
+        self.assertTrue(rt.is_media_playing('tv:5'))
+
+    def test_another_source_nothing_and_an_ended_playback_have_none(self):
+        self.assertIsNone(rt.playing_media_episode('tv:5'))
+        rt.set_media_playing('tv:5', 'e2')
+        self.assertIsNone(rt.playing_media_episode('tv:6'))
+        rt.clear_media_playing('tv:5', 'e2')
+        self.assertIsNone(rt.playing_media_episode('tv:5'))
+
+    def test_going_on_to_the_next_episode_changes_which(self):
+        rt.set_media_playing('tv:5', 'e1')
+        rt.set_media_playing('tv:5', 'e2')
+        rt.clear_media_playing('tv:5', 'e1')  # (what the first one's end does, later)
+        self.assertEqual(rt.playing_media_episode('tv:5'), 'e2')
+
+
 class TestAppendingToThePlaylist(unittest.TestCase):
     """Each file appended has its own title: `force-media-title` as a property is global, and setting it after an append
     renamed the episode that was playing (and every one after it) to the title of the last one appended."""

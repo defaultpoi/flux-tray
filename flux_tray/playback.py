@@ -80,6 +80,12 @@ def clear_media_playing(source_url=None, episode_id=None):
             _media_playing = None
 
 
+def playing_media_episode(source_url):
+    """The id of the episode of this media source that mpv is playing, or None."""
+    with _media_playing_lock:
+        return _media_playing[1] if _media_playing is not None and _media_playing[0] == source_url else None
+
+
 def is_media_playing(source_url):
     """True if mpv is currently playing an episode from this media source."""
     with _media_playing_lock:

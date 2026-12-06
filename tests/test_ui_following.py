@@ -706,6 +706,40 @@ class TestPlaying(Episodes):
         self.assertIsNone(self.stub._follow_library_playback(self.echo, session, '/somewhere/else.mp4'))
         self.assertIsNone(self.stub._follow_library_playback(self.echo, object(), os.path.join(self.dir, '2.mp4')))
 
+    def test_going_on_to_the_next_episode_with_mpvs_next_counts_the_downloads_from_it_and_the_row_says_it(self):
+        """ep 1 and 2 are on disk, ep 1 is played a few scenes and mpv's next goes to ep 2: ep 1 is not watched (it keeps
+        its place) but it is behind: ep 3 is downloaded, and the row says ep 2 is playing, not ep 1."""
+        self.settings['ahead'] = 2
+        self.have(1, 2)
+        self.stub.on_library_row_clicked(self.echo)
+        with mock.patch.object(self.stub.library_queue, 'enqueue') as enqueue:
+            self.stub._plan_library_downloads()
+            enqueue.assert_not_called()  # while ep 1 is the one: [1, 2] are both there
+            self.assertEqual(self.stub.library_row_view(self.echo, self.store.watch_counts()[self.echo])[1:3],
+                             ('S01E01 Name 1', 'playing'))
+            got = self.stub._follow_library_playback(self.echo, self.stub._library_session, os.path.join(self.dir, '2.mp4'))
+            self.assertIsNotNone(got)
+            self.assertIn((self.stub._library_moved_on, ()), self.idle)  # the watcher thread asks the main loop to do it
+            self.run_idle()
+        self.assertEqual([job.key for job in enqueue.call_args.args[0]], [(self.echo, self.ident(3))])
+        self.assertEqual(self.stub.library_row_view(self.echo, self.store.watch_counts()[self.echo])[1:3], ('S01E02 Name 2', 'playing'))
+        self.assertIsNone(self.store.episode(self.echo, self.ident(1))['played'])  # skipped, not watched
+
+    def test_when_nothing_is_playing_the_row_and_the_plan_start_at_the_first_episode_to_watch(self):
+        self.settings['ahead'] = 2
+        self.have(1, 2)
+        self.assertEqual(self.stub.library_row_view(self.echo, self.store.watch_counts()[self.echo])[1:3], ('S01E01 Name 1', 'ready'))
+        with mock.patch.object(self.stub.library_queue, 'enqueue') as enqueue:
+            self.stub._plan_library_downloads()
+        enqueue.assert_not_called()
+
+    def test_when_the_playing_ends_the_row_goes_back_to_what_is_next_to_watch(self):
+        self.have(1, 2)
+        self.stub.on_library_row_clicked(self.echo)
+        self.stub._follow_library_playback(self.echo, self.stub._library_session, os.path.join(self.dir, '2.mp4'))
+        self.stub._on_library_played(self.echo, self.ident(2), 100.0, 0.0)
+        self.assertEqual(self.stub.library_row_view(self.echo, self.store.watch_counts()[self.echo])[1:3], ('S01E01 Name 1', 'ready'))
+
     def test_a_followed_episode_is_marked_when_it_is_watched_through(self):
         self.have(1, 2)
         self.stub.on_library_row_clicked(self.echo)

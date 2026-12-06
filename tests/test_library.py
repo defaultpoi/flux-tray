@@ -553,6 +553,18 @@ class TestTheEpisodesOfATrackedShow(unittest.TestCase):
         self.assertEqual(store.counts('tv:1'), (2, 0, 2))
         self.assertEqual([e['episode'] for e in store.next_unwatched('tv:1', 5)], [1, 2])
 
+    def test_the_episodes_to_watch_can_be_counted_from_the_one_that_is_playing(self):
+        store = tracked_show(self)
+        store.merge_episodes('tv:1', [episode(1, n) for n in (1, 2, 3, 4)])
+        ids = {n: f'https://site/s1-e{n}' for n in (1, 2, 3, 4)}
+        self.assertEqual([e['episode'] for e in store.next_unwatched('tv:1', 2)], [1, 2])
+        self.assertEqual([e['episode'] for e in store.next_unwatched('tv:1', 2, ids[2])], [2, 3])  # 1 was left behind, unwatched
+        self.assertEqual([e['episode'] for e in store.next_unwatched('tv:1', 9, ids[3])], [3, 4])
+        self.assertEqual([e['episode'] for e in store.next_unwatched('tv:1', 2, 'https://site/not-there')], [1, 2])
+        self.assertEqual([e['episode'] for e in store.next_unwatched('tv:1', 2, None)], [1, 2])
+        store.mark_watched('tv:1', ids[2], 1.0)
+        self.assertEqual([e['episode'] for e in store.next_unwatched('tv:1', 3, ids[2])], [3, 4])  # (it is not offered again)
+
     def test_an_episode_that_appears_later_is_new_until_it_is_watched(self):
         store = tracked_show(self)
         store.merge_episodes('tv:1', [episode(1, 1)])

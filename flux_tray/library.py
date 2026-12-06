@@ -587,10 +587,13 @@ class LibraryStore:
         row = self.db.one('SELECT * FROM lib_episodes WHERE title = ? AND id = ?', (key, episode_id))
         return _lib_episode(row) if row else None
 
-    def next_unwatched(self, key, count=1):
-        """The next `count` episodes to watch: not watched, not skipped, in watching order."""
+    def next_unwatched(self, key, count=1, from_episode=None):
+        """The next `count` episodes to watch: not watched, not skipped, in watching order. With `from_episode` (an episode
+        id of the title), those before it are left out: they are behind whoever is on it. An id the title does not have
+        changes nothing."""
+        at = self.db.value('SELECT pos FROM lib_episodes WHERE title = ? AND id = ?', (key, from_episode), default=0) if from_episode else 0
         rows = self.db.all('SELECT * FROM lib_episodes WHERE title = ? AND gone = 0 AND played IS NULL AND skipped = 0 '
-                           'ORDER BY pos LIMIT ?', (key, count))
+                           'AND pos >= ? ORDER BY pos LIMIT ?', (key, at, count))
         return [_lib_episode(r) for r in rows]
 
     def counts(self, key):
