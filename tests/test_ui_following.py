@@ -522,7 +522,7 @@ class TestDownloading(Episodes):
         self.addCleanup(rt.clear_media_playing, self.echo, self.ident(1))
         with mock.patch.object(rt, 'mpv_append_playlist') as append:
             self.run_job(2)
-        append.assert_called_once_with(self.path(2), 'Echo \u00b7 S01E02 Name 2')
+        append.assert_called_once_with(self.path(2), 'Echo \u00b7 S01E02 Name 2', stop_at_end=True)
 
     def test_it_does_not_when_mpv_is_playing_something_else(self):
         with mock.patch.object(rt, 'mpv_append_playlist') as append:
@@ -554,6 +554,8 @@ class TestPlaying(Episodes):
         self.assertIsNone(self.play().call_args.kwargs['start'])
         self.assertEqual([c.args for c in self.mocks['mpv_append_playlist'].call_args_list],
                          [(os.path.join(self.dir, '2.mp4'), 'Echo \u00b7 S01E02 Name 2'), (os.path.join(self.dir, '3.mp4'), 'Echo \u00b7 S01E03 Name 3')])
+        self.assertEqual([c.kwargs for c in self.mocks['mpv_append_playlist'].call_args_list], [{'stop_at_end': True}] * 2)
+        self.assertTrue(self.play().call_args.kwargs['stop_at_end'])  # no episode rolls into the next by itself
         self.stub.popup.hide.assert_called_once_with()
         self.assertTrue(rt.is_media_playing(self.echo))
 
@@ -739,6 +741,62 @@ class TestPlaying(Episodes):
         self.stub._follow_library_playback(self.echo, self.stub._library_session, os.path.join(self.dir, '2.mp4'))
         self.stub._on_library_played(self.echo, self.ident(2), 100.0, 0.0)
         self.assertEqual(self.stub.library_row_view(self.echo, self.store.watch_counts()[self.echo])[1:3], ('S01E01 Name 1', 'ready'))
+
+    def info(self, went_on_to=None, **more):
+        return {'position': 300.0, 'played': 120.0, 'duration': 1000.0, 'went_on_to': went_on_to, **more}
+
+    def test_an_episode_left_with_next_for_a_later_one_counts_as_watched(self):
+        self.have(1, 2)
+        self.store.set_resume(self.echo, self.ident(1), 50.0)
+        self.stub._on_library_played(self.echo, self.ident(1), 12.0, 880.0, self.info(os.path.join(self.dir, '2.mp4')))
+        episode = self.store.episode(self.echo, self.ident(1))
+        self.assertIsNotNone(episode['played'])
+        self.assertIsNone(episode['resume'])  # watched: nowhere to carry on from
+        self.assertEqual([e['episode'] for e in self.store.next_unwatched(self.echo, 9)], [2, 3])
+
+    def test_even_a_few_seconds_of_it_count_when_next_is_pressed(self):
+        self.have(1, 2)
+        self.stub._on_library_played(self.echo, self.ident(1), 0.2, 995.0, self.info(os.path.join(self.dir, '2.mp4'), played=2.0, position=2.0))
+        self.assertIsNotNone(self.store.episode(self.echo, self.ident(1))['played'])
+
+    def test_going_back_to_an_earlier_episode_does_not_count_the_one_left(self):
+        self.have(1, 2)
+        self.stub._on_library_played(self.echo, self.ident(2), 12.0, 880.0, self.info(os.path.join(self.dir, '1.mp4')))
+        self.assertIsNone(self.store.episode(self.echo, self.ident(2))['played'])
+        self.assertEqual(self.store.episode(self.echo, self.ident(2))['resume'], rt.resume_point(300.0, watched=False))
+
+    def test_playing_something_else_or_another_title_does_not_count_it(self):
+        self.have(1, 2)
+        for went_on_to in ('/somewhere/else.mp4', None, ''):
+            self.stub._on_library_played(self.echo, self.ident(1), 12.0, 880.0, self.info(went_on_to))
+            self.assertIsNone(self.store.episode(self.echo, self.ident(1))['played'], went_on_to)
+
+    def test_moving_to_a_later_episode_whose_file_is_not_this_titles_is_not_next(self):
+        other = self.track('tv', 6, 'Zulu')
+        self.store.merge_episodes(other, rt.episode_rows([site_episode(1, 1)]))
+        self.store.set_file(other, site_episode(1, 1)['id'], '/other/z1.mp4')
+        self.stub._on_library_played(self.echo, self.ident(1), 12.0, 880.0, self.info('/other/z1.mp4'))
+        self.assertIsNone(self.store.episode(self.echo, self.ident(1))['played'])
+
+    def test_closing_mpv_part_way_still_keeps_the_place_and_marks_nothing(self):
+        self.have(1, 2)
+        self.stub._on_library_played(self.echo, self.ident(1), 30.0, 700.0, self.info(None))
+        episode = self.store.episode(self.echo, self.ident(1))
+        self.assertEqual((episode['played'], episode['resume']), (None, rt.resume_point(300.0, watched=False)))
+
+    def test_the_whole_way_press_next_on_episode_1_and_episode_2_plays_with_1_watched_and_3_on_its_way(self):
+        self.settings['ahead'] = 2
+        self.have(1, 2)
+        self.stub.on_library_row_clicked(self.echo)
+        second = os.path.join(self.dir, '2.mp4')
+        got = self.stub._follow_library_playback(self.echo, self.stub._library_session, second)
+        got['on_stopped']({})
+        with mock.patch.object(self.stub.library_queue, 'enqueue') as enqueue:
+            self.stub._on_library_played(self.echo, self.ident(1), 8.0, 900.0, self.info(second))
+            self.run_idle()
+        self.assertIsNotNone(self.store.episode(self.echo, self.ident(1))['played'])
+        self.assertEqual(self.stub.library_row_view(self.echo, self.store.watch_counts()[self.echo])[1:3], ('S01E02 Name 2', 'playing'))
+        self.assertIn((self.echo, self.ident(3)), [job.key for call in enqueue.call_args_list for job in call.args[0]])
 
     def test_a_followed_episode_is_marked_when_it_is_watched_through(self):
         self.have(1, 2)

@@ -198,7 +198,7 @@ class FollowingMixin:
             raise
         store.set_file(key, episode_id, saved['video'], saved['subs'])
         if is_media_playing(key):  # mpv is on this title: the new episode joins its playlist
-            mpv_append_playlist(saved['video'], self._library_play_title(key, episode))
+            mpv_append_playlist(saved['video'], self._library_play_title(key, episode), stop_at_end=True)
 
     def _library_downloading(self, key):
         return any(k[0] == key and status.get('state') in ('queued', 'downloading')
@@ -249,9 +249,10 @@ class FollowingMixin:
                         on_stopped=stopped.update, sleep_seconds=load_media_settings()['sleep'],
                         on_finished=(lambda percent, remaining: GLib.idle_add(self._on_library_played, key, episode_id, percent,
                                                                               remaining, dict(stopped), start)) if track else None,
-                        follow=(lambda new_path: self._follow_library_playback(key, session, new_path)) if track and playlist else None)
-        for later, title in playlist[1:]:  # the first is playing; mpv goes on to the others by itself
-            mpv_append_playlist(later, title)
+                        follow=(lambda new_path: self._follow_library_playback(key, session, new_path)) if track and playlist else None,
+                        stop_at_end=True)  # an episode that ends is not followed by the next one: that is for next to do
+        for later, title in playlist[1:]:  # the first is playing; next goes on to the others
+            mpv_append_playlist(later, title, stop_at_end=True)
 
     def _on_library_played(self, key, episode_id, percent, remaining, info=None, start=None):
         """Playback of an episode ended. `info` says where it stopped and how much of it was played (seeking over parts is
@@ -260,7 +261,7 @@ class FollowingMixin:
         info = info or {}
         played, duration = info.get('played'), info.get('duration')
         fraction = (played + (start or 0.0)) / duration if isinstance(played, (int, float)) and duration else None
-        if counts_as_watched(percent, remaining, fraction):
+        if counts_as_watched(percent, remaining, fraction) or self._library_left_for_a_later(key, episode_id, info.get('went_on_to')):
             self.mark_library_watched(key, episode_id)
             title = self.library.title(key)
             if title and title['type'] == 'movie':
@@ -270,6 +271,16 @@ class FollowingMixin:
         clear_media_playing(key, episode_id)  # only if mpv has not gone on to another episode, which keeps its own mark
         GLib.idle_add(self._refresh_library_rows)
         return False
+
+    def _library_left_for_a_later(self, key, episode_id, went_on_to):
+        """True when mpv was taken from this episode to a later one of the same title (next was pressed, whatever of it was
+        seen): that counts as watching it. Going back to an earlier one, or to a file of another title, does not."""
+        if not went_on_to:
+            return False
+        episodes = self.library.episodes(key)
+        ids = [e['id'] for e in episodes]
+        later = next((e['id'] for e in episodes if e['video'] == went_on_to), None)
+        return later is not None and episode_id in ids and ids.index(later) > ids.index(episode_id)
 
     def _follow_library_playback(self, key, session, new_path):
         """Called by the watcher (a thread) when mpv went on by itself, through its playlist, to `new_path`. If that is a

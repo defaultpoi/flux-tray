@@ -255,10 +255,11 @@ def _mpv_loadfile_has_index():
 VIDEO_START_HOOKS = []  # called, with no arguments, before anything is played in the shared video mpv (the music pauses)
 
 
-def _load_in_mpv(stream_url, title, start=None):
+def _load_in_mpv(stream_url, title, start=None, stop_at_end=False):
     """Plays stream_url in the shared mpv window (replacing what's there), from
-    `start` seconds in if given. If mpv does not take the start (a form of the command
-    it does not know), the file is played from the beginning rather than not at all."""
+    `start` seconds in if given. With `stop_at_end`, mpv does not go on to the next file of its playlist when this one
+    ends but stays on its last frame (`keep-open=always`, for this file alone). If mpv does not take the options (a form
+    of the command it does not know), the file is played from the beginning, and goes on at its end, rather than not at all."""
     for hook in VIDEO_START_HOOKS:
         try:
             hook()
@@ -266,15 +267,16 @@ def _load_in_mpv(stream_url, title, start=None):
             _log(f'a hook before playing failed: {error!r}')
     plain = ['loadfile', stream_url, 'replace']
     load = plain
-    if start:
-        load = plain + ([-1] if _mpv_loadfile_has_index() else []) + [f'start={start:.1f}']
+    options = ([f'start={start:.1f}'] if start else []) + (['keep-open=always'] if stop_at_end else [])
+    if options:
+        load = plain + ([-1] if _mpv_loadfile_has_index() else []) + [','.join(options)]
     for _attempt in range(2):  # 2nd try covers mpv quitting right after the probe
         if not _ensure_mpv():
             return False
         if _mpv_ipc([['set_property', 'force-media-title', title], load]):
             return True
         if load is not plain and _mpv_ipc([['set_property', 'force-media-title', title], plain]):
-            _log(f'mpv did not take start={start:.1f}; playing from the beginning')
+            _log(f'mpv did not take {",".join(options)}; playing {"from the beginning" if start else "without it"}')
             return True
         time_module.sleep(0.5)
     return False
@@ -286,15 +288,17 @@ def _mpv_option_value(text):
     return f'%{len(text.encode())}%{text}'
 
 
-def mpv_append_playlist(path, title):
+def mpv_append_playlist(path, title, stop_at_end=False):
     """Appends a file to the shared mpv's playlist via IPC, under its own title.
     Used for series: when a new episode is downloaded or when starting a series,
     append subsequent episodes so 'next' in mpv works. The title is an option of that file
     alone: `force-media-title` as a property is global, and setting it here renamed the
     episode that was playing, and every one after it, to the title of the last one appended.
-    If mpv does not take the option the file is appended with the title mpv gives it."""
+    With `stop_at_end`, mpv stays on the last frame when that file ends instead of going on to the next.
+    If mpv does not take the options the file is appended with the title mpv gives it."""
     index = [-1] if _mpv_loadfile_has_index() else []
-    titled = ['loadfile', path, 'append-play'] + index + [f'force-media-title={_mpv_option_value(title)}']
+    options = f'force-media-title={_mpv_option_value(title)}' + (',keep-open=always' if stop_at_end else '')
+    titled = ['loadfile', path, 'append-play'] + index + [options]
     return _mpv_ipc([titled]) or _mpv_ipc([['loadfile', path, 'append-play']])
 
 
@@ -358,7 +362,7 @@ def counts_as_watched(percent, remaining, played_fraction=None):
 
 
 def _watch_one_file(path, on_finished, poll=WATCH_POLL_SECONDS, total_seconds=None,
-                    on_stopped=None, sleep_seconds=0, idle_seconds=None):
+                    on_stopped=None, sleep_seconds=0, idle_seconds=None, stop_at_end=False):
     """Follows `path` in the shared mpv until it is replaced or mpv quits, then calls
     on_finished(furthest_percent, least_seconds_remaining) (None where never seen),
     after on_stopped({'position', 'played', 'duration'}) in seconds: where it stopped,
@@ -376,6 +380,12 @@ def _watch_one_file(path, on_finished, poll=WATCH_POLL_SECONDS, total_seconds=No
     that nobody is watching does not run to its end. idle_seconds() tells the time since
     the last input (None when unknown).
 
+    With stop_at_end, the file was loaded to stay on its last frame (see _load_in_mpv): when it gets there mpv is
+    quit, as it is when a single file ends, so playback never rolls into the next file by itself.
+
+    on_stopped's dict also has 'went_on_to': the path of the file that took its place in mpv (somebody pressed next or
+    previous, or played something else), None when mpv quit or the file never loaded.
+
     Returns the path of the file that took its place in mpv, None when mpv quit or
     the file never loaded."""
     percent = remaining = None
@@ -389,7 +399,8 @@ def _watch_one_file(path, on_finished, poll=WATCH_POLL_SECONDS, total_seconds=No
     max_step = poll * WATCH_MAX_PLAY_SPEED + 1
     taken_by = None
     while True:
-        values = _mpv_get_properties(['path', 'percent-pos', 'time-remaining', 'time-pos', 'duration', 'pause'])
+        values = _mpv_get_properties(['path', 'percent-pos', 'time-remaining', 'time-pos', 'duration', 'pause']
+                                     + (['eof-reached'] if stop_at_end else []))
         if values is None:
             misses += 1
             if misses >= WATCH_MAX_MISSES:
@@ -424,19 +435,22 @@ def _watch_one_file(path, on_finished, poll=WATCH_POLL_SECONDS, total_seconds=No
                 elif idle is not None and idle < sleep_seconds and paused_by_us:
                     _mpv_ipc([['set_property', 'pause', False]])
                     paused_by_us = False
+            if stop_at_end and values.get('eof-reached') is True:
+                _mpv_ipc([['quit']])  # it has reached its end, and stays there: ends like a file played on its own
+                break
         elif loaded or time_module.monotonic() - started > WATCH_LOAD_TIMEOUT_SECONDS:
             if loaded:
                 taken_by = values.get('path')  # another file took its place (or it never loaded)
             break
         time_module.sleep(poll)
     if on_stopped:
-        on_stopped({'position': position, 'played': played, 'duration': duration})
+        on_stopped({'position': position, 'played': played, 'duration': duration, 'went_on_to': taken_by})
     on_finished(percent, remaining)
     return taken_by
 
 
 def _watch_local_playback(path, on_finished, poll=WATCH_POLL_SECONDS, total_seconds=None,
-                          on_stopped=None, sleep_seconds=0, idle_seconds=None, follow=None):
+                          on_stopped=None, sleep_seconds=0, idle_seconds=None, follow=None, stop_at_end=False):
     """Follows `path` in the shared mpv (see _watch_one_file, which says what on_finished,
     on_stopped, total_seconds and sleep_seconds do), and goes on with the next file when
     mpv moves to one by itself, as it does through a playlist: `follow(path)` is asked
@@ -445,7 +459,7 @@ def _watch_local_playback(path, on_finished, poll=WATCH_POLL_SECONDS, total_seco
     for watching that file in the same way. mpv quitting ends the watch."""
     while True:
         taken_by = _watch_one_file(path, on_finished, poll=poll, total_seconds=total_seconds, on_stopped=on_stopped,
-                                   sleep_seconds=sleep_seconds, idle_seconds=idle_seconds)
+                                   sleep_seconds=sleep_seconds, idle_seconds=idle_seconds, stop_at_end=stop_at_end)
         claimed = follow(taken_by) if follow and taken_by else None
         if not claimed:
             return
@@ -462,7 +476,8 @@ def resume_point(position, watched):
     return max(0.0, position - RESUME_REWIND_SECONDS)
 
 
-def play_media_file(path, title, on_finished=None, total_seconds=None, start=None, on_stopped=None, sleep_seconds=0, follow=None):
+def play_media_file(path, title, on_finished=None, total_seconds=None, start=None, on_stopped=None, sleep_seconds=0, follow=None,
+                    stop_at_end=False):
     """Plays a local file in the shared mpv window (replacing a stream or another
     file in it, the way one stream replaces another); subtitles saved next to it with
     the same name load on their own. True when it was handed to a player. With
@@ -470,21 +485,22 @@ def play_media_file(path, title, on_finished=None, total_seconds=None, start=Non
     playback got (see _watch_local_playback, which also says what on_stopped and
     sleep_seconds do; total_seconds is the length of a file that is still being
     downloaded). With follow, the file mpv goes on to by itself (the next of a
-    playlist) is watched too when follow(path) claims it. Without mpv the file goes to the desktop's default
-    player, untracked."""
+    playlist) is watched too when follow(path) claims it. With stop_at_end, mpv does not roll on into the next file of
+    its playlist when a file ends: it is quit there (pressing next still goes on). Without mpv the file goes to the
+    desktop's default player, untracked."""
     if not shutil.which('mpv'):
         try:
             subprocess.Popen(['xdg-open', path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return True
         except OSError:
             return False
-    if not _load_in_mpv(path, title, start=start):
+    if not _load_in_mpv(path, title, start=start, **({'stop_at_end': True} if stop_at_end else {})):
         return False
     _retire_stream()  # a stream that was in the window has nothing left to serve
     if on_finished:
         threading.Thread(target=_watch_local_playback, args=(path, on_finished),
                          kwargs={'total_seconds': total_seconds, 'on_stopped': on_stopped, 'sleep_seconds': sleep_seconds,
-                                 'follow': follow},
+                                 'follow': follow, **({'stop_at_end': True} if stop_at_end else {})},
                          daemon=True).start()
     return True
 

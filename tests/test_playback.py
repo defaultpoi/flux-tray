@@ -612,7 +612,7 @@ class TestWatchingTime(WatcherCase):
 
     def test_without_times_from_mpv_nothing_is_claimed_about_playing(self):
         self.watch([self.at(30, 70), self.at(35, 65)])
-        self.assertEqual(self.stopped, [{'position': None, 'played': None, 'duration': None}])
+        self.assertEqual(self.stopped, [{'position': None, 'played': None, 'duration': None, 'went_on_to': None}])
 
     def test_on_stopped_comes_before_on_finished(self):
         order = []
@@ -768,6 +768,103 @@ class TestWhichEpisodeIsPlaying(unittest.TestCase):
         self.assertEqual(rt.playing_media_episode('tv:5'), 'e2')
 
 
+class TestStoppingAtTheEndOfAFile(WatcherCase):
+    """A file loaded with `stop_at_end` stays on its last frame when it ends (mpv's keep-open, for that file alone) and the
+    watcher quits mpv there, so a playlist never rolls into the next file by itself; pressing next still goes on."""
+
+    def eof(self, percent=100.0, remaining=0.0, path='/v/a.mp4'):
+        return {**self.at(percent, remaining, path), 'eof-reached': True}
+
+    def test_at_its_end_mpv_is_quit_and_the_file_is_finished(self):
+        with mock.patch.object(rt, '_mpv_ipc') as ipc:
+            done = self.watch([self.at(60, 40), self.eof()], stop_at_end=True)
+        self.assertEqual(done, [(100.0, 0.0)])
+        ipc.assert_called_once_with([['quit']])
+
+    def test_it_asks_mpv_whether_the_end_was_reached_only_when_told_to(self):
+        self.watch([self.at(60, 40), None])
+        self.assertNotIn('eof-reached', self.asked[0])
+        self.watch([self.at(60, 40), None], stop_at_end=True)
+        self.assertIn('eof-reached', self.asked[0])
+
+    def test_without_the_flag_the_end_is_left_to_mpv(self):
+        with mock.patch.object(rt, '_mpv_ipc') as ipc:
+            self.watch([self.eof(), None])
+        ipc.assert_not_called()
+
+    def test_a_file_not_yet_at_its_end_is_left_playing(self):
+        with mock.patch.object(rt, '_mpv_ipc') as ipc:
+            self.watch([{**self.at(60, 40), 'eof-reached': False}, {**self.at(61, 39), 'eof-reached': None}, None], stop_at_end=True)
+        ipc.assert_not_called()
+
+    def test_the_end_of_another_file_is_not_the_end_of_this_one(self):
+        asked = []
+        with mock.patch.object(rt, '_mpv_ipc') as ipc:
+            self.watch([self.at(60, 40), self.eof(path='/v/b.mp4'), None], stop_at_end=True, follow=lambda p: asked.append(p))
+        ipc.assert_not_called()
+        self.assertEqual(asked, ['/v/b.mp4'])
+
+    def test_the_next_files_of_a_playlist_are_watched_to_their_end_too(self):
+        finished = {}
+        with mock.patch.object(rt, '_mpv_ipc') as ipc:
+            self.watch([self.at(40, 60), self.at(3, 97, path='/v/b.mp4'), self.eof(path='/v/b.mp4')], stop_at_end=True,
+                       follow=lambda path: {'on_finished': lambda percent, remaining: finished.update({path: percent})})
+        self.assertEqual(finished, {'/v/b.mp4': 100.0})
+        ipc.assert_called_once_with([['quit']])
+
+    def test_a_file_that_somebody_moved_on_from_says_which_file_took_its_place(self):
+        self.watch([self.at(30, 70), self.at(1, 99, path='/v/b.mp4')], stop_at_end=True)
+        self.assertEqual(self.stopped[0]['went_on_to'], '/v/b.mp4')
+
+    def test_a_file_that_ended_with_mpv_quitting_went_on_to_nothing(self):
+        self.watch([self.at(30, 70), None])
+        self.assertIsNone(self.stopped[0]['went_on_to'])
+
+
+class TestLoadingToStayAtTheEnd(unittest.TestCase):
+    def setUp(self):
+        rt._mpv_version_cache[:] = [(0, 41)]
+        self.addCleanup(rt._mpv_version_cache.clear)
+
+    def load(self, **kw):
+        sent = []
+        with mock.patch.object(rt, '_ensure_mpv', return_value=True), \
+                mock.patch.object(rt, '_mpv_ipc', side_effect=lambda cmds, **k: sent.append(cmds[1]) or True):
+            self.assertTrue(rt._load_in_mpv('/v/a.mp4', 'T', **kw))
+        return sent
+
+    def test_the_option_is_one_of_that_file_alone(self):
+        self.assertEqual(self.load(stop_at_end=True), [['loadfile', '/v/a.mp4', 'replace', -1, 'keep-open=always']])
+
+    def test_with_a_start_both_options_go_in_one_string(self):
+        self.assertEqual(self.load(start=95.0, stop_at_end=True), [['loadfile', '/v/a.mp4', 'replace', -1, 'start=95.0,keep-open=always']])
+
+    def test_an_older_mpv_gets_it_straight_after_the_flags(self):
+        rt._mpv_version_cache[:] = [(0, 37)]
+        self.assertEqual(self.load(stop_at_end=True), [['loadfile', '/v/a.mp4', 'replace', 'keep-open=always']])
+
+    def test_without_the_flag_nothing_changes(self):
+        self.assertEqual(self.load(), [['loadfile', '/v/a.mp4', 'replace']])
+        self.assertEqual(self.load(start=95.0), [['loadfile', '/v/a.mp4', 'replace', -1, 'start=95.0']])
+
+    def test_an_mpv_that_refuses_the_option_plays_the_file_plain(self):
+        sent, answers = [], iter([False, True])
+        with mock.patch.object(rt, '_ensure_mpv', return_value=True), mock.patch.object(rt, '_log') as log, \
+                mock.patch.object(rt, '_mpv_ipc', side_effect=lambda cmds, **k: sent.append(cmds[1]) or next(answers)):
+            self.assertTrue(rt._load_in_mpv('/v/a.mp4', 'T', stop_at_end=True))
+        self.assertEqual(sent[1], ['loadfile', '/v/a.mp4', 'replace'])
+        self.assertIn('without it', log.call_args[0][0])
+
+    def test_play_media_file_hands_the_flag_to_the_loader_and_the_watcher_only_when_given(self):
+        for flag, expected in ((True, {'stop_at_end': True}), (False, {})):
+            with mock.patch.object(rt.shutil, 'which', return_value='/usr/bin/mpv'), \
+                    mock.patch.object(rt, '_load_in_mpv', return_value=True) as load, mock.patch.object(rt, '_retire_stream'), \
+                    mock.patch.object(rt.threading, 'Thread') as thread:
+                rt.play_media_file('/v/a.mp4', 'T', mock.Mock(), stop_at_end=flag)
+            self.assertEqual(load.call_args.kwargs, {'start': None, **expected})
+            self.assertEqual({k: v for k, v in thread.call_args.kwargs['kwargs'].items() if k == 'stop_at_end'}, expected)
+
+
 class TestAppendingToThePlaylist(unittest.TestCase):
     """Each file appended has its own title: `force-media-title` as a property is global, and setting it after an append
     renamed the episode that was playing (and every one after it) to the title of the last one appended."""
@@ -790,6 +887,12 @@ class TestAppendingToThePlaylist(unittest.TestCase):
     def test_an_mpv_older_than_0_38_gets_it_straight_after_the_flags(self):
         _result, calls = self.append('mpv 0.37.0')
         self.assertEqual(calls[0][0][:4], ['loadfile', '/v/b.mp4', 'append-play', 'force-media-title=%19%Echo \u00b7 S01E02 Name'])
+
+    def test_the_end_option_is_added_to_that_file_when_asked_for(self):
+        with mock.patch.object(rt.subprocess, 'run', return_value=mock.Mock(stdout='mpv 0.41.0')), \
+                mock.patch.object(rt, '_mpv_ipc', return_value=True) as ipc:
+            rt.mpv_append_playlist('/v/b.mp4', 'T', stop_at_end=True)
+        self.assertEqual(ipc.call_args.args[0][0][-1], 'force-media-title=%1%T,keep-open=always')
 
     def test_the_global_property_is_never_set(self):
         for version in ('mpv 0.41.0', 'mpv 0.37.0'):
