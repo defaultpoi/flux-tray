@@ -14,7 +14,7 @@ import urllib.parse
 
 import feedparser
 
-from .media import AUDIO_EXTENSIONS, USER_AGENT, VIDEO_EXTENSIONS, clean_title, episode_label, feed_episodes, season_episode
+from .mediafiles import AUDIO_EXTENSIONS, USER_AGENT, VIDEO_EXTENSIONS, clean_title, episode_label, feed_episodes, season_episode
 from .ytdlp import is_youtube_url, list_ytdlp
 
 

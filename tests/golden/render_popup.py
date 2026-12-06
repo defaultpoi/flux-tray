@@ -358,7 +358,7 @@ def library_scenario(tray):
         return {'header': describe(tray.media_accordion_header), 'rows': describe(tray.media_accordion_revealer)}
 
     from flux_tray.library import TMDB_ATTRIBUTION, hover_meta
-    from flux_tray.ui.media import create_metadata_tooltip
+    from flux_tray.ui.rows import create_metadata_tooltip
 
     def hover(key):
         return describe(create_metadata_tooltip(hover_meta(tray.library.title(key), tray.library.genres()), footer=TMDB_ATTRIBUTION))

@@ -14,7 +14,8 @@ import subprocess
 import urllib.parse
 from datetime import datetime, timezone
 
-from .media import DownloadCancelled, SUBTITLE_EXTENSIONS
+from .hls import DownloadCancelled
+from .mediafiles import SUBTITLE_EXTENSIONS
 from .updates import topgrade_env  # the environment for a tool run from the tray: UTF-8, plus ~/.local/bin on PATH
 
 

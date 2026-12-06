@@ -19,6 +19,9 @@ MEDIA_PLUGIN_DIR = os.path.join(REPO_DIR, 'addons', 'media-plugins')
 DEFAULT_HIGHLIGHT_WORDS = ('breaking',)
 
 
+MEDIA_CONFIG_DEBOUNCE_MS = 800  # an editor may write config.conf in several steps
+
+
 # ---- per-channel check schedules -------------------------------------------
 # 'wed 18:00-23:00', 'tue-sun 13:00-', 'mon,wed,fri 20:00-02:00; sat 10:00-12:00'
 _DAY_NAMES = ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')

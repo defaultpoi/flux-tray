@@ -20,7 +20,7 @@ import urllib.parse
 from .config import load_media_settings
 from .hls import DEFAULT_EXTENSION, FORMATS, is_hls
 from .log import _log
-from .media import archive_identifier, list_archive, list_feed
+from .mediafiles import archive_identifier, list_archive, list_feed
 from .screen import media_target_size
 from .ytdlp import download_ytdlp, is_youtube_url, list_ytdlp
 

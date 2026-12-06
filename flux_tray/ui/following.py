@@ -14,7 +14,7 @@ from ..gi_env import GLib, Gtk, Pango
 from ..hls import DownloadCancelled, is_hls
 from ..library import follow_due, is_released, look_due, today
 from ..log import _log
-from ..media import clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files, resolve_files
+from ..mediafiles import PLAY_PARTIAL_MIN_BYTES, clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files, resolve_files
 from ..mediasources import NoDriver, normalize_files, normalize_saved
 from ..playback import (
     clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, play_media_file, playing_media_episode,
@@ -24,7 +24,7 @@ from ..providers import episode_rows, find_page
 from ..screen import media_target_size
 from ..tmdb import TmdbError, read_follow
 from ..watching import is_listed_in_watch, watch_row_view
-from .media import PLAY_PARTIAL_MIN_BYTES, describe_media_error, duration_text
+from .rows import describe_media_error, duration_text
 
 
 class FollowingMixin:

@@ -13,14 +13,14 @@ from ..config import load_media_settings, load_music_settings, load_music_source
 from ..desktop import move_to_trash
 from ..dlqueue import DownloadJob, DownloadQueue
 from ..log import _log
-from ..media import partial_files
+from ..mediafiles import partial_files
 from ..music import (
     SAVED, SAVED_NAME, downloaded_song, needs_network, playable, playlist_row_view, read_playlist, saved_basepath, music_source_kind,
     track_label, track_row_view, write_saved_m3u,
 )
 from ..network import run_when_online
 from ..ytdlp import download_ytdlp_audio
-from .media import MEDIA_MARKER_COLORS, _destroy_rows, describe_media_error
+from .rows import MEDIA_MARKER_COLORS, _destroy_rows, describe_media_error
 
 
 MUSIC_REREAD_SECONDS = 24 * 3600  # a playlist that is opened and was read longer ago than this is read again

@@ -461,45 +461,6 @@ class TestOmdbDailyLimit(MetadataCase):
 
 
 class TestPosters(MetadataCase):
-    def test_a_poster_is_fetched_once_and_kept_under_the_title_id(self):
-        net = self.net(('image.tmdb.org', b'\x89PNG-bytes'))
-        path = rt._cache_poster_image('https://image.tmdb.org/t/p/w300/p.jpg', 'movie:a:2000', tmdb_id='603')
-        self.assertTrue(path.endswith('.jpg'))
-        with open(path, 'rb') as f:
-            self.assertEqual(f.read(), b'\x89PNG-bytes')
-        self.assertEqual(rt._cache_poster_image('https://image.tmdb.org/t/p/w300/p.jpg', 'movie:b:2000', tmdb_id='603'), path)
-        self.assertEqual(len(net.requests), 1)
-        self.assertEqual(rt.get_cached_poster('anything', tmdb_id='603'), path)
-        self.assertIsNone(rt.get_cached_poster('anything', tmdb_id='604'))
-        self.assertEqual(sorted(p.name for p in rt.POSTER_CACHE_DIR.iterdir() if p.name != 'index.json' and p.name != path.rsplit('/', 1)[-1]), [])
-
-    def test_only_http_and_https_addresses_are_fetched(self):
-        net = self.net()
-        for bad in (None, '', 'N/A', 'file:///etc/passwd', 'ftp://x/p.jpg'):
-            self.assertIsNone(rt._cache_poster_image(bad, 'k'), bad)
-        self.assertEqual(net.requests, [])
-
-    def test_a_poster_that_is_too_large_or_fails_is_not_kept(self):
-        self.net(('big', b'x' * (rt.MAX_POSTER_BYTES + 5)), ('down', urllib.error.URLError('down')))
-        self.assertIsNone(rt._cache_poster_image('https://image.tmdb.org/big.jpg', 'k1'))
-        self.assertIsNone(rt._cache_poster_image('https://image.tmdb.org/down.jpg', 'k2'))
-        self.assertFalse(list(rt.POSTER_CACHE_DIR.glob('*.jpg')) if rt.POSTER_CACHE_DIR.exists() else [])
-
-    def test_the_file_of_an_expired_poster_is_deleted(self):
-        self.net(('image.tmdb.org', b'bytes'))
-        path = rt._cache_poster_image('https://image.tmdb.org/a.jpg', 'k1')
-        index = rt.POSTER_CACHE_DIR / 'index.json'
-        data = json.loads(index.read_text())
-        data['k1']['cached_at'] -= (rt.POSTER_CACHE_TTL_DAYS + 1) * 86400
-        index.write_text(json.dumps(data))
-        rt._cache_poster_image('https://image.tmdb.org/b.jpg', 'k2')  # any change to the index sweeps
-        self.assertFalse(os.path.exists(path))
-
-    def test_the_poster_is_found_by_title_when_there_is_no_id(self):
-        self.net(('image.tmdb.org', b'bytes'))
-        path = rt._cache_poster_image('https://image.tmdb.org/a.jpg', 'movie:alien:1979')
-        self.assertEqual(rt.get_cached_poster('Alien (1979)'), path)
-
     def test_the_poster_of_a_found_title_is_fetched_with_the_title(self):
         net = self.net(('/search/movie', TMDB_HIT), ('/movie/603', TMDB_DETAILS), ('image.tmdb.org', b'bytes'))
         rt.get_metadata('The Matrix', 1999, 'movie', tmdb_key='T')

@@ -8,12 +8,9 @@ whole (fileutil.write_atomic), one thread at a time, and re-read only when the f
 changed, so the hover path costs a stat call.
 """
 
-import hashlib
 import html
 import json
-import os
 import re
-import threading
 import time
 import urllib.error
 import urllib.parse
@@ -22,25 +19,21 @@ from pathlib import Path
 
 from .config import _media_setting, omdb_daily_limit, tmdb_key
 from .constants import CONFIG_DIR
-from .fileutil import write_atomic
 from .log import _log
+from .posters import (
+    POSTER_USER_AGENT, _cache_lock, _cache_poster_image, _make_key, _parse_title_year, _read_store, _write_store,
+)
 
 
 METADATA_CACHE_FILE = Path(CONFIG_DIR) / 'metadata_cache.json'
-POSTER_CACHE_DIR = Path(CONFIG_DIR) / 'posters'
 OMDB_QUOTA_FILE = Path(CONFIG_DIR) / 'omdb_quota.json'
 METADATA_CACHE_TTL_DAYS = 30
-POSTER_CACHE_TTL_DAYS = 90
 # Only a service's own "not found" is cached, for this many days
 NEGATIVE_CACHE_TTL_DAYS = 7
 # Most titles looked up per refresh cycle (OMDb's daily limit is what really bounds them)
 MAX_API_CALLS_PER_CYCLE = 50
 MAX_REPLY_BYTES = 2_000_000
-MAX_POSTER_BYTES = 5_000_000
 
-# A browser-like User-Agent, sent with every request this module makes: the poster downloads (image hosts
-# refuse programs) and the TMDb and OMDb API calls too. A choice made on purpose; leave it as it is.
-METADATA_USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 OMDB_BASE = 'https://www.omdbapi.com/'
 TMDB_BASE = 'https://api.themoviedb.org/3'  # called with a v4 "API Read Access Token" as a Bearer token
 TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/w300'
@@ -51,8 +44,6 @@ OMDB_ENRICH_FIELDS = ('imdb_rating', 'imdb_votes', 'metascore', 'ratings', 'dire
 DETAIL_FIELDS = ('runtime', 'total_seasons', 'total_episodes', 'director', 'actors', 'status', 'tagline',
                  'homepage', 'production_companies', 'production_countries', 'spoken_languages')
 
-_cache_lock = threading.RLock()
-_memo = {}  # file path -> ((mtime_ns, size), parsed JSON), so an unchanged file is not read again
 _tmdb_rate_limit_until = 0.0
 
 
@@ -62,37 +53,6 @@ class LookupFailed(Exception):
 
 
 # --- The caches on disk ---------------------------------------------------------
-
-
-def _read_store(path):
-    """The JSON object in `path` ({} if it is missing or unreadable), parsed again
-    only when the file changed. The result is shared: callers must not change it."""
-    try:
-        st = os.stat(path)
-    except OSError:
-        return {}
-    stamp = (st.st_mtime_ns, st.st_size)
-    with _cache_lock:
-        hit = _memo.get(str(path))
-        if hit and hit[0] == stamp:
-            return hit[1]
-        try:
-            with open(path, encoding='utf-8') as f:
-                data = json.load(f)
-        except (OSError, ValueError):
-            data = {}
-        if not isinstance(data, dict):
-            data = {}
-        _memo[str(path)] = (stamp, data)
-        return data
-
-
-def _write_store(path, data):
-    with _cache_lock:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        write_atomic(path, lambda f: json.dump(data, f))
-        st = os.stat(path)
-        _memo[str(path)] = ((st.st_mtime_ns, st.st_size), data)
 
 
 _pruned = {'raw': None, 'at': 0.0, 'valid_until': 0.0, 'data': {}}  # the cache without its expired entries, and when that holds
@@ -142,80 +102,6 @@ def _mark_negative_cache(title, year, media_type, imdb_id=None):
     _update_metadata_cache(lambda c: c.__setitem__(neg_key, {'negative': True, 'cached_at': time.time()}))
 
 
-def _poster_index():
-    """The poster index without its expired entries (a new dict)."""
-    now = time.time()
-    return {k: v for k, v in _read_store(POSTER_CACHE_DIR / 'index.json').items()
-            if isinstance(v, dict) and now - v.get('cached_at', 0) < POSTER_CACHE_TTL_DAYS * 86400}
-
-
-def _update_poster_index(change):
-    """Like _update_metadata_cache for the poster index; the files of entries that
-    have expired are deleted."""
-    with _cache_lock:
-        old = _read_store(POSTER_CACHE_DIR / 'index.json')
-        index = _poster_index()
-        change(index)
-        _write_store(POSTER_CACHE_DIR / 'index.json', index)
-        for k, v in old.items():
-            if k not in index and isinstance(v, dict) and v.get('path'):
-                try:
-                    os.unlink(v['path'])
-                except OSError:
-                    pass
-
-
-def _get_poster_extension(url):
-    ext = os.path.splitext(urllib.parse.urlparse(url or '').path)[1]
-    return ext if ext in ('.jpg', '.jpeg', '.png', '.webp') else '.jpg'
-
-
-def _cache_poster_image(poster_url, media_key, imdb_id=None, tmdb_id=None):
-    """Downloads a poster into the poster cache (once per TMDb or IMDb id where there
-    is one, else per `media_key`). Returns the file's path, or None."""
-    if not poster_url or poster_url == 'N/A' or urllib.parse.urlparse(poster_url).scheme not in ('http', 'https'):
-        return None
-    cache_key = f'tmdb:{tmdb_id}' if tmdb_id else f'imdb:{imdb_id}' if imdb_id else media_key
-    have = _poster_index().get(cache_key)
-    if have and have.get('path') and os.path.exists(have['path']):
-        return have['path']
-    try:
-        req = urllib.request.Request(poster_url, headers={'User-Agent': METADATA_USER_AGENT})
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            data = resp.read(MAX_POSTER_BYTES + 1)
-        if len(data) > MAX_POSTER_BYTES:
-            return None
-        return _save_poster_data(data, poster_url, cache_key)
-    except (OSError, ValueError) as e:
-        _log(f'poster not cached: {e}')
-        return None
-
-
-def _save_poster_data(data, poster_url, cache_key):
-    """Saves already-downloaded poster data to the cache. Returns the file's path, or None."""
-    if len(data) > MAX_POSTER_BYTES:
-        return None
-    POSTER_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    path = POSTER_CACHE_DIR / (hashlib.sha1(cache_key.encode()).hexdigest() + _get_poster_extension(poster_url))
-    write_atomic(path, lambda f: f.write(data), binary=True)
-    entry = {'path': str(path), 'url': poster_url, 'cached_at': time.time()}
-    _update_poster_index(lambda index: index.__setitem__(cache_key, entry))
-    return str(path)
-
-
-def get_cached_poster(title, media_type='movie', imdb_id=None, tmdb_id=None):
-    """The cached poster's file path for a title (by TMDb id, IMDb id, then title and
-    year), or None. Only what is cached: it never goes to the network."""
-    index = _poster_index()
-    clean_title, year = _parse_title_year(title)
-    for key in (f'tmdb:{tmdb_id}' if tmdb_id else None, f'imdb:{imdb_id}' if imdb_id else None,
-                _make_key(clean_title, year, media_type)):
-        path = index.get(key, {}).get('path') if key else None
-        if path and os.path.exists(path):
-            return path
-    return None
-
-
 # --- OMDb's daily limit -------------------------------------------------------------
 
 
@@ -256,26 +142,6 @@ def _omdb_used_up():
 # --- Titles ------------------------------------------------------------------------
 
 
-def _make_key(title, year, media_type):
-    """Cache key from title, year, and type (movie/series)."""
-    return f'{media_type}:{title.lower()}:{year or "unknown"}'
-
-
-def _parse_title_year(title):
-    """Extract year from title like 'Movie Name (2023)' or 'Show Name 2023'.
-    Also decodes HTML entities (e.g., &#8211; -> –)."""
-    title = html.unescape(title.strip())
-    # Match (YYYY) at end
-    match = re.search(r'\(?(19\d{2}|20\d{2})\)?$', title)
-    if match:
-        return title[:match.start()].strip(), match.group(1)
-    # Match YYYY at end (space separated)
-    match = re.search(r'\s+(19\d{2}|20\d{2})$', title)
-    if match:
-        return title[:match.start()].strip(), match.group(1)
-    return title, None
-
-
 def _extract_year_from_url(url):
     """Extract year from URL slug like '/film/sentient-2026-online-subtitrat/'. """
     if not url:
@@ -304,7 +170,7 @@ def _tmdb_get(path, api_key, **params):
         raise LookupFailed('TMDb is rate limiting')
     url = TMDB_BASE + path + ('?' + urllib.parse.urlencode(params) if params else '')
     try:
-        return _get_json(url, {'User-Agent': METADATA_USER_AGENT, 'Authorization': f'Bearer {api_key}',
+        return _get_json(url, {'User-Agent': POSTER_USER_AGENT, 'Authorization': f'Bearer {api_key}',
                                'Accept': 'application/json'})
     except urllib.error.HTTPError as e:
         if e.code == 404:
@@ -329,7 +195,7 @@ def _omdb_get(api_key, **params):
         raise LookupFailed('OMDb: the daily limit is reached')
     try:
         data = _get_json(OMDB_BASE + '?' + urllib.parse.urlencode({'apikey': api_key, **params}),
-                         {'User-Agent': METADATA_USER_AGENT})
+                         {'User-Agent': POSTER_USER_AGENT})
     except (OSError, ValueError) as e:
         raise LookupFailed(f'OMDb: {type(e).__name__}') from e
     if not isinstance(data, dict):

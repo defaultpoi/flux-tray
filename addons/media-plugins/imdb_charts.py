@@ -10,7 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from flux_tray.media import USER_AGENT, HTTP_TIMEOUT_SECONDS
+from flux_tray.mediafiles import USER_AGENT, HTTP_TIMEOUT_SECONDS
 
 NAME = 'imdb-charts'
 ORDER = 'newest'

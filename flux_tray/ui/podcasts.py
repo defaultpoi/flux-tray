@@ -8,11 +8,11 @@ import time as time_module
 
 from ..gi_env import GLib, Gdk, Gio, Gtk, Pango
 from ..config import load_media_settings, load_podcast_sources, remove_podcast_sources
-from ..constants import CONFIG_FILE
+from ..constants import CONFIG_FILE, MEDIA_CONFIG_DEBOUNCE_MS
 from ..dlqueue import DownloadJob, DownloadQueue
 from ..hls import DownloadCancelled
 from ..log import _log
-from ..media import clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files
+from ..mediafiles import clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files
 from ..mediasources import normalize_files, normalize_saved
 from ..network import run_when_online
 from ..playback import (
@@ -23,7 +23,7 @@ from ..podcasts import downloaded_file, podcast_row_view, read_podcast, source_k
 from ..screen import media_target_size
 from ..ytdlp import download_ytdlp
 from ..desktop import play_notification_sound
-from .media import MEDIA_CONFIG_DEBOUNCE_MS, MEDIA_MARKER_COLORS, _destroy_rows, describe_media_error
+from .rows import MEDIA_MARKER_COLORS, _destroy_rows, describe_media_error
 
 
 NOTICE_NAMES_SHOWN = 4  # the lines left in [media] that the notice names; the rest are counted

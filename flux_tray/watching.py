@@ -5,7 +5,7 @@ files, no network. The data comes from `library.LibraryStore`; `ui/following.py`
 import html
 
 from .library import ENDED, start_label
-from .media import clean_title, episode_label
+from .mediafiles import clean_title, episode_label
 
 
 def site_name(provider):

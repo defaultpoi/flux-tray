@@ -9,7 +9,7 @@ import inspect
 import re
 
 from .log import _log
-from .media import season_episode
+from .mediafiles import season_episode
 
 KINDS = ('movie', 'series')
 DEFAULT_FIND_PRIORITY = 100

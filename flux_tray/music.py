@@ -13,7 +13,7 @@ import re
 import urllib.parse
 
 from .fileutil import write_atomic
-from .media import AUDIO_EXTENSIONS, safe_name
+from .mediafiles import AUDIO_EXTENSIONS, safe_name
 from .ytdlp import list_ytdlp_tracks
 
 

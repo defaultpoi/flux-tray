@@ -299,7 +299,7 @@ class TestLoadingPlugins(PluginCase):
     def test_a_plugin_may_use_dataclasses_and_the_apps_own_helpers(self):
         self.plugin('fancy.py', '''
             from dataclasses import dataclass
-            from flux_tray.media import season_episode
+            from flux_tray.mediafiles import season_episode
 
             @dataclass
             class Item:

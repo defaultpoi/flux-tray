@@ -19,7 +19,8 @@ from ..omdb import OmdbError, OmdbQuota, read_omdb
 from ..tmdb import TmdbError, read_details, read_genres, read_list, read_trending
 from ..watching import track_line
 from .following import FollowingMixin
-from .media import MEDIA_MARKER_COLORS, MediaAccordion, _destroy_rows, create_metadata_tooltip
+from .media import MediaAccordion
+from .rows import MEDIA_MARKER_COLORS, _destroy_rows, create_metadata_tooltip
 
 NO_KEY_NOTICE = 'Discover needs tmdb_key in [media] (the API Read Access Token of themoviedb.org).'
 

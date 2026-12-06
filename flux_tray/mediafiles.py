@@ -25,6 +25,7 @@ ARCHIVE_MAX_ITEMS = 1000  # episodes read from one archive.org collection
 VIDEO_EXTENSIONS = ('.mp4', '.m4v', '.mkv', '.webm', '.avi', '.mov', '.mpg', '.mpeg', '.ogv')
 AUDIO_EXTENSIONS = ('.mp3', '.m4a', '.ogg', '.opus', '.flac', '.wav')
 SUBTITLE_EXTENSIONS = ('.srt', '.vtt', '.ass')
+PLAY_PARTIAL_MIN_BYTES = 1_500_000  # enough of a download for mpv to start on (about a minute of video)
 
 
 # ---- sources ---------------------------------------------------------------
