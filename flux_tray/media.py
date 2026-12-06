@@ -73,8 +73,8 @@ def clean_title(title, names=()):
     front and the number in the middle ('Show S01E05 Pilot'), which the row and the
     file name already carry. Falls back to the full title when nothing is left."""
     text = title or ''
-    for name in names:
-        if name and text.lower().startswith(name.lower()):
+    for name in sorted((n for n in names if n), key=len, reverse=True):  # 'Show' must not cut 'Show (site)' to '(site)'
+        if text.lower().startswith(name.lower()):
             text = text[len(name):]
             break
     text = _EPISODE_RE.sub('', text, count=1)

@@ -238,7 +238,6 @@ class TestWhatTheOwnerDid(unittest.TestCase):
         self.store.mark('tv:3', 'track', 1.0, (1, 4))
         row, = self.store.marked('track')
         self.assertEqual((row['start_season'], row['start_episode']), (1, 4))
-        self.assertEqual(rt.track_status(row, '2026-12-04'), 'From S01E04')
 
 
 class TestTheQueueList(unittest.TestCase):
@@ -373,15 +372,6 @@ class TestTheRowOfATitle(unittest.TestCase):
     def test_a_title_without_votes_or_genres_is_just_its_kind(self):
         row = self.row(make_title('tv', 4, 'Quiet', vote=0.0, votes=0, genre_ids=()))
         self.assertEqual(rt.discover_item(row, self.genres, '2026-12-04')['line'], 'series')
-
-    def test_what_a_tracked_title_says_under_its_name(self):
-        row = self.row(make_title('movie', 5, 'Later', date='2026-12-16'))
-        row.update(start_season=None, start_episode=None)
-        self.assertEqual(rt.track_status(row, '2026-12-04'), 'Out 2026-12-16')
-        self.assertEqual(rt.track_status(row, '2026-12-16'), 'Tracked')  # out that day
-        self.assertEqual(rt.track_status(row, '2026-12-20'), 'Tracked')
-        row.update(start_season=2, start_episode=10)
-        self.assertEqual(rt.track_status(row, '2026-12-04'), 'From S02E10')
 
 
 class TestWhatTheHoverShows(unittest.TestCase):
@@ -713,6 +703,55 @@ class TestWhatIsKeptOfFollowingATitle(unittest.TestCase):
         self.assertEqual(store.watch_keys(), ['movie:2', 'tv:1'])
         store.mark('movie:2', 'seen', 6.0)
         self.assertEqual(store.watch_keys(), ['tv:1'])
+
+
+class TestWhatTheTabsCount(unittest.TestCase):
+    def test_what_is_to_watch_new_and_listed_for_every_title_that_has_episodes(self):
+        store = tracked_show(self)
+        store.upsert_titles([make_title('tv', 2, 'Other')], 1.0)
+        store.merge_episodes('tv:1', [episode(1, 1)])
+        store.merge_episodes('tv:1', [episode(1, 1), episode(1, 2), episode(1, 3)])
+        store.mark_watched('tv:1', 'https://site/s1-e1', 5.0)
+        store.merge_episodes('tv:2', [episode(1, 1)])
+        store.merge_episodes('tv:2', [])  # gone: not counted
+        self.assertEqual(store.watch_counts(), {'tv:1': (2, 2, 3)})
+
+    def test_track_lists_what_is_tracked_but_for_a_film_a_site_has(self):
+        store = tracked_show(self)
+        store.upsert_titles([make_title('movie', 2, 'A Film'), make_title('movie', 3, 'Another')], 1.0)
+        store.mark('movie:2', 'track', 3.0)
+        store.mark('movie:3', 'track', 4.0)
+        self.assertEqual(store.track_count(), 3)
+        store.merge_episodes('movie:2', [episode(None, None, 'A Film', ident='https://site/film')])
+        self.assertEqual(store.track_count(), 2)
+        store.merge_episodes('tv:1', [episode(1, 1)])  # a show stays, whatever a site has
+        self.assertEqual(store.track_count(), 2)
+        store.mark('movie:3', 'seen', 5.0)
+        self.assertEqual(store.track_count(), 1)
+
+    def test_how_many_episodes_tmdb_says_a_show_has(self):
+        store = tracked_show(self)
+        self.assertIsNone(store.total_episodes('tv:1'))
+        store.set_details('tv:1', {'total_episodes': 73}, 1.0)
+        self.assertEqual(store.total_episodes('tv:1'), 73)
+        self.assertIsNone(store.total_episodes('tv:404'))
+        store.set_details('tv:1', {'total_episodes': 0}, 1.0)
+        self.assertIsNone(store.total_episodes('tv:1'))
+
+    def test_what_the_site_calls_the_title(self):
+        store = tracked_show(self)
+        self.assertEqual(store.page_title('tv:1'), '')
+        store.set_page('tv:1', 'fsonline_one', 'https://site/show', 'The Show (online)', 5.0)
+        self.assertEqual(store.page_title('tv:1'), 'The Show (online)')
+        self.assertEqual(store.page_title('tv:404'), '')
+
+    def test_when_a_film_goes_is_kept_even_for_a_title_nothing_was_asked_about(self):
+        store = tracked_show(self)
+        self.assertIsNone(store.remove_at('tv:1'))
+        store.set_remove_at('tv:1', 99.0)
+        self.assertEqual(store.remove_at('tv:1'), 99.0)
+        store.set_remove_at('tv:1', None)
+        self.assertIsNone(store.remove_at('tv:1'))
 
 
 if __name__ == '__main__':

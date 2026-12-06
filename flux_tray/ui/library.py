@@ -1,29 +1,30 @@
 """The library in the popup, for `engine=new` in [media]: the checks that read TMDb, the hover, and the Media accordion with
-its Discover, Track and Seen tabs. What a title is and what is kept of it is in ../library.py, ../tmdb.py and ../omdb.py
-(docs/MEDIA-PLAN.md, sections 2 to 4); this is the part that draws it and runs the checks in their threads.
-
-Watch is still the old stack's tab until the library takes over the watch list: nothing is looked for or downloaded for a
-tracked title yet.
+its Watch, Discover, Track and Seen tabs. What a title is and what is kept of it is in ../library.py, ../tmdb.py and
+../omdb.py (docs/MEDIA-PLAN.md, sections 2 to 4); this is the part that draws it and runs the checks in their threads.
+Following a tracked title (looking for it on the sites, downloading, playing) is in following.py, whose mixin this one
+extends; the words of the rows are in ../watching.py.
 """
 
 import threading
 import time
 
 from ..config import load_catalog_sources, load_media_settings, omdb_daily_limit, queue_list_id, tmdb_key
-from ..gi_env import GLib, Gtk, Pango
+from ..gi_env import Gdk, GLib, Gtk, Pango
 from ..library import (
-    GENRES_MAX_AGE, TMDB_ATTRIBUTION, catalog_due, details_due, discover_item, hover_meta, queue_snapshot, today,
-    track_status,
+    GENRES_MAX_AGE, TMDB_ATTRIBUTION, catalog_due, check_start, details_due, discover_item, hover_meta, queue_snapshot,
+    start_label, today,
 )
 from ..log import _log
 from ..omdb import OmdbError, OmdbQuota, read_omdb
 from ..tmdb import TmdbError, read_details, read_genres, read_list, read_trending
-from .media import MediaAccordion, _destroy_rows, create_metadata_tooltip
+from ..watching import track_line
+from .following import FollowingMixin
+from .media import MEDIA_MARKER_COLORS, MediaAccordion, _destroy_rows, create_metadata_tooltip
 
 NO_KEY_NOTICE = 'Discover needs tmdb_key in [media] (the API Read Access Token of themoviedb.org).'
 
 
-class LibraryMixin:
+class LibraryMixin(FollowingMixin):
     """The library's part of FluxTray. The old media code hands over to it where `media_engine() == 'new'` (see the
     methods `library_*` and `start_library_check`)."""
 
@@ -35,6 +36,7 @@ class LibraryMixin:
         self._library_details_lock = threading.Lock()  # guards the set below
         self._library_details_busy = set()  # titles whose details are being asked for
         self.library_notice = None  # why Discover may be empty: no key, a key TMDb refuses, a list it cannot read
+        self.init_following()
 
     def _library_catalog_ids(self):
         return [source[0] for source in load_catalog_sources()]
@@ -46,7 +48,7 @@ class LibraryMixin:
         return ['library'] if self.library.discover_count(self._library_catalog_ids()) else []
 
     def library_track_count(self):
-        return self.library.marked_count('track')
+        return self.library.track_count()
 
     # ---- the check ---------------------------------------------------------------
 
@@ -71,6 +73,7 @@ class LibraryMixin:
         if not token:
             self.library_notice = NO_KEY_NOTICE
             GLib.idle_add(self._discovery_refresh)
+            self.start_library_follow()  # titles can be followed without TMDb's key, but for what it says of them
             return
         store, now, problems = self.library, time.time(), []
         sources = load_catalog_sources()
@@ -103,6 +106,7 @@ class LibraryMixin:
             _log(f'library: {problem}')
         self.library_notice = '; '.join(problems) or None
         GLib.idle_add(self._discovery_refresh)
+        self.start_library_follow()
 
     # ---- what the owner does ------------------------------------------------------
 
@@ -110,14 +114,30 @@ class LibraryMixin:
         """A left click on a title of Discover or Seen: it is tracked."""
         if self.library.mark(key, 'track', time.time()):
             self._library_load_details(key)
+            self.start_library_follow()  # looked for at once, not at the next check
 
     def library_dismiss(self, key):
         """A right click on a title of Discover: it is seen, and is not offered again."""
         self.library.mark(key, 'seen', time.time())
 
     def library_stop(self, key):
-        """Stop tracking: the title goes to Seen, as a title the old stack stopped tracking did."""
+        """Stop tracking: the title goes to Seen, as a title the old stack stopped tracking did. What it was downloading
+        is stopped; the files and the episodes it has stay, for when it is tracked again."""
         self.library.mark(key, 'seen', time.time())
+        self.library_queue.cancel_group(key)
+
+    # ---- keeping the rows in line ---------------------------------------------------
+
+    def _refresh_library_rows(self, rebuild=False):
+        """Brings the Watch rows in line with the downloads and what was watched: in place, which is all a download tick
+        asks; with `rebuild` (a title came or went, something was found) the Watch and Track tabs are made again."""
+        accordion = getattr(self, '_media_accordion', None)
+        if self.popup and accordion is not None and getattr(accordion, 'watch_listbox', None) is not None:
+            if rebuild:
+                accordion.refresh_following()
+            else:
+                accordion.refresh_watch_rows()
+        return False
 
     # ---- the hover ----------------------------------------------------------------
 
@@ -209,7 +229,7 @@ class LibraryAccordion(MediaAccordion):
     def _counts(self):
         store = self.parent.library
         return {0: len(self.watch_listbox.get_children()), 1: store.discover_count(self.parent._library_catalog_ids()),
-                2: store.marked_count('track'), 3: store.marked_count('seen')}
+                2: store.track_count(), 3: store.marked_count('seen')}
 
     def refresh(self):
         self._refresh_watch_tab()
@@ -302,13 +322,19 @@ class LibraryAccordion(MediaAccordion):
 
     def _refresh_track_tab(self):
         self._clear_listbox(self.track_listbox)
-        for data in self.parent.library.marked('track'):
-            self.track_listbox.add(self._library_track_row(data))
+        store = self.parent.library
+        counts = store.watch_counts()
+        for item in store.following():
+            listed = counts.get(item['key'], (0, 0, 0))[2]
+            if item['type'] == 'movie' and listed:
+                continue  # a film that a site has is in Watch, not here
+            self.track_listbox.add(self._library_track_row(item, listed))
         self.track_listbox.show_all()
         self._update_tab_counts()
 
-    def _library_track_row(self, data):
-        """A tracked title: what it is, what is known of it, and a button to stop. (Nothing is looked for yet.)"""
+    def _library_track_row(self, data, listed):
+        """A tracked title: what it is, where it is followed or why not yet, a button for where a show is started from, and a
+        button to stop."""
         key = data['key']
         row = Gtk.ListBoxRow()
         row.set_selectable(False)
@@ -334,12 +360,24 @@ class LibraryAccordion(MediaAccordion):
         title_label.set_ellipsize(Pango.EllipsizeMode.END)
         title_label.set_hexpand(True)
         text_box.pack_start(title_label, False, False, 0)
+        status = track_line(data, listed, today(), self.parent.library_errors.get(key))
         status_label = Gtk.Label()
-        status_label.set_markup(f'<span size="small"><i>{GLib.markup_escape_text(track_status(data, today()))}</i></span>')
+        status_label.set_markup(f'<span size="small"><i>{GLib.markup_escape_text(status)}</i></span>')
         status_label.set_xalign(0)
+        status_label.set_ellipsize(Pango.EllipsizeMode.END)
         status_label.get_style_context().add_class('menu-text')
         text_box.pack_start(status_label, False, False, 0)
         box.pack_start(text_box, True, True, 0)
+
+        if data['type'] == 'tv':
+            start = start_label(data['start'])
+            start_btn = Gtk.Button(label=f'From {start}' if start else 'Start from…')
+            start_btn.set_relief(Gtk.ReliefStyle.NONE)
+            start_btn.get_style_context().add_class('menu-text')
+            start_btn.set_tooltip_text('Skips the episodes before the one you choose: they are not downloaded '
+                                       'and not counted as new.')
+            start_btn.connect('clicked', self._on_start_from_clicked, data)
+            box.pack_start(start_btn, False, False, 0)
 
         stop_btn = Gtk.Button(label='Stop tracking')
         stop_btn.set_relief(Gtk.ReliefStyle.NONE)
@@ -350,6 +388,162 @@ class LibraryAccordion(MediaAccordion):
         box.popover_data = {'type': 'library', 'key': key}
         row.add(box)
         return row
+
+    # ---- Start from… ---------------------------------------------------------------------
+
+    def _on_start_from_clicked(self, button, data):
+        """A popover on the button to choose the season and episode a show is to be watched from."""
+        popover = Gtk.Popover.new(button)
+        popover.add(self._start_from_content(data, popover))
+        popover.connect('closed', self.parent.on_launcher_closed)
+        self.parent._launcher_open = True  # the guard the media menu uses: the popup stays under it
+        popover.show_all()
+        popover.popup()
+
+    def _start_from_content(self, data, popover):
+        current = data['start']
+        start = current or (1, 1)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        for margin in ('start', 'end', 'top', 'bottom'):
+            getattr(box, f'set_margin_{margin}')(8)
+        heading = Gtk.Label()
+        heading.set_markup(f'<b>{GLib.markup_escape_text(data["title"])}</b>')
+        heading.set_xalign(0)
+        heading.set_ellipsize(Pango.EllipsizeMode.END)
+        heading.set_max_width_chars(36)
+        heading.get_style_context().add_class('menu-text')
+        box.pack_start(heading, False, False, 0)
+
+        fields = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        spins = {}
+        for index, (name, top) in enumerate((('season', 99), ('episode', 999))):
+            spin = Gtk.SpinButton.new_with_range(0, top, 1)
+            spin.set_numeric(True)
+            spin.set_width_chars(3)
+            spin.set_value(start[index])
+            spins[name] = spin
+            label = Gtk.Label(label=name.title())
+            label.get_style_context().add_class('menu-text')
+            fields.pack_start(label, False, False, 0)
+            fields.pack_start(spin, False, False, 0)
+        box.pack_start(fields, False, False, 0)
+
+        problem = Gtk.Label()  # what TMDb's seasons say against the numbers chosen
+        problem.set_xalign(0)
+        problem.set_line_wrap(True)
+        problem.set_max_width_chars(36)
+        problem.get_style_context().add_class('menu-text')
+        box.pack_start(problem, False, False, 0)
+
+        here = Gtk.Button(label='Start here')
+        here.set_tooltip_text('The episodes before this one are not downloaded and not counted as new.')
+        here.connect('clicked', self._on_start_chosen, data, popover, spins, problem)
+        box.pack_start(here, False, False, 0)
+        beginning = Gtk.Button(label='From the beginning')
+        beginning.set_sensitive(current is not None)
+        beginning.connect('clicked', self._on_start_cleared, data['key'], popover)
+        box.pack_start(beginning, False, False, 0)
+        return box
+
+    def _on_start_chosen(self, _btn, data, popover, spins, problem):
+        spins['season'].update()  # a number that was typed and not yet taken
+        spins['episode'].update()
+        start = (spins['season'].get_value_as_int(), spins['episode'].get_value_as_int())
+        message = check_start(start, data['seasons'])
+        if message:  # the popover stays, with the reason
+            problem.set_text(message)
+            return
+        popover.popdown()
+        self._start_changed(data['key'], start)
+
+    def _on_start_cleared(self, _btn, key, popover):
+        popover.popdown()
+        self._start_changed(key, None)
+
+    def _start_changed(self, key, start):
+        self.parent.library_set_start(key, start)
+        GLib.idle_add(self.refresh_following)
+
+    # ---- Watch ---------------------------------------------------------------------------
+
+    def _refresh_watch_tab(self):
+        """The tracked titles that have something to watch or are being downloaded."""
+        self._clear_listbox(self.watch_listbox)
+        parent = self.parent
+        counts = parent.library.watch_counts()
+        for key in parent.library_watch_keys(counts):
+            self.watch_listbox.add(self._library_watch_row(key, counts.get(key, (0, 0, 0))))
+        self.watch_listbox.show_all()
+        self._update_tab_counts()
+
+    def refresh_following(self):
+        """The Watch and Track tabs made again, with the counts: a title came, went or was found."""
+        self._refresh_watch_tab()
+        if self._built:
+            self._refresh_track_tab()
+        self._update_tab_counts()
+        self._update_header_label()
+        return False
+
+    def refresh_watch_rows(self):
+        """The Watch rows brought in line in place (a download ticks often); made again when the titles listed changed."""
+        parent = self.parent
+        counts = parent.library.watch_counts()
+        rows = [row for row in self.watch_listbox.get_children() if hasattr(row, 'library_key')]
+        if [row.library_key for row in rows] != parent.library_watch_keys(counts):
+            return self.refresh_following()
+        for row in rows:
+            self._update_library_row(row, counts.get(row.library_key, (0, 0, 0)))
+        return False
+
+    def _library_watch_row(self, key, counts):
+        row = Gtk.ListBoxRow()
+        row.set_selectable(False)
+        row.set_activatable(True)
+        row.library_key = key
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        box.set_margin_start(3)
+        box.set_margin_end(3)
+        row.media_marker = Gtk.Label()
+        box.pack_start(row.media_marker, False, False, 0)
+        row.media_label = Gtk.Label()
+        row.media_label.set_xalign(0)
+        row.media_label.set_ellipsize(Pango.EllipsizeMode.END)  # a long title shrinks, the stats stay visible
+        box.pack_start(row.media_label, False, False, 0)
+        row.media_stats = Gtk.Label()
+        box.pack_start(row.media_stats, False, False, 0)
+        filler = Gtk.Box()
+        filler.set_hexpand(True)
+        box.pack_start(filler, True, True, 0)
+        row.add(box)
+        # a ListBoxRow has no window of its own: the box gets the pointer's coming and going, once (a row is updated at
+        # every download tick)
+        box.set_events(box.get_events() | Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        box.connect('enter-notify-event', self.parent._on_media_row_enter)
+        box.connect('leave-notify-event', self.parent._on_media_row_leave)
+        box.popover_data = {'type': 'library', 'key': key}
+        self._update_library_row(row, counts)
+        return row
+
+    def _update_library_row(self, row, counts):
+        name, text, stats, tooltip, color = self.parent.library_row_view(row.library_key, counts)
+        escape = GLib.markup_escape_text
+        row.media_marker.set_markup(f'<span foreground="{MEDIA_MARKER_COLORS[color]}">\u25cf</span>')
+        row.media_label.set_markup(f'<span foreground="#000000"><b>{escape(name)}</b>{f" - {escape(text)}" if text else ""}</span>')
+        row.media_stats.set_markup(f'<span foreground="#000000">- {escape(stats)}</span>' if stats else '')
+        row.set_tooltip_markup(tooltip or None)
+
+    def _on_watch_row_activated(self, _listbox, row):
+        if hasattr(row, 'library_key'):
+            self.parent.on_library_row_clicked(row.library_key)
+
+    def _on_watch_button_press(self, _listbox, event):
+        if event.button == 3:  # right-click
+            row = self.watch_listbox.get_row_at_y(int(event.y))
+            if row and hasattr(row, 'library_key'):
+                self.parent.show_library_menu(row, event)
+                return True
+        return False
 
     # ---- the clicks ------------------------------------------------------------------
 

@@ -73,6 +73,9 @@ class Stub(rt.LibraryMixin):
         self.popup = mock.MagicMock()
         self.popup.get_visible.return_value = True
         self.shown, self.hidden, self.refreshed = [], 0, 0
+        self.start_library_follow = mock.Mock()  # the passes of the following are tested in test_ui_following
+        self._on_media_row_enter = mock.Mock()
+        self._on_media_row_leave = mock.Mock()
 
     def media_source_urls(self):
         return []
@@ -184,8 +187,8 @@ class TestTheAccordion(LibraryCase):
     def test_a_track_row_says_what_the_title_is_and_where_it_starts(self):
         self.accordion.expand()
         echo, delta = self.rows(self.accordion.track_listbox)
-        self.assertEqual(label_texts(echo), ['📺', 'Echo', 'From S02E05', 'Stop tracking'])
-        self.assertEqual(label_texts(delta), ['🎬', 'Delta', 'Tracked', 'Stop tracking'])
+        self.assertEqual(label_texts(echo), ['📺', 'Echo', 'Looking for a site… (from S02E05)', 'From S02E05', 'Stop tracking'])
+        self.assertEqual(label_texts(delta), ['🎬', 'Delta', 'Looking for a site…', 'Stop tracking'])
         self.assertEqual(delta.get_child().popover_data, {'type': 'library', 'key': 'movie:4'})
 
     def test_a_click_on_a_title_of_discover_tracks_it(self):
@@ -261,6 +264,249 @@ class TestTheAccordion(LibraryCase):
         self.stub._on_media_row_enter = mock.Mock()
         self.accordion._on_listbox_motion(self.accordion.discover_listbox, mock.Mock(y=5))
         self.stub._on_media_row_enter.assert_called_once_with(alpha.get_child(), None)
+
+
+def find_all(widget, kind):
+    found = []
+
+    def walk(w):
+        if isinstance(w, kind):
+            found.append(w)
+        if isinstance(w, rt.Gtk.Container):
+            for child in w.get_children():
+                walk(child)
+    walk(widget)
+    return found
+
+
+def site_episode(season, number, title=None):
+    ident = f'https://site/s{season}-e{number}'
+    return {'id': ident, 'name': title or f'Episode {number}', 'season': season, 'episode': number, 'date': '',
+            'data': {'id': ident, 'ref': ident, 'title': title or f'Episode {number}', 'driver': 'one'}}
+
+
+@REAL_GTK
+class TestTheWatchAndTrackTabs(LibraryCase):
+    """Echo (a show, from S01E02, three episodes read) and Delta (a film a site has) are tracked; Foxtrot waits for a site."""
+
+    def setUp(self):
+        super().setUp()
+        self.conf(f'[media]\nengine=new\ntmdb_key={TOKEN}\n')
+        self.store.upsert_titles([title('tv', 5, 'Echo'), title('movie', 4, 'Delta'), title('tv', 8, 'Foxtrot')], 1.0)
+        self.store.mark('tv:5', 'track', 5.0, (1, 2))
+        self.store.mark('movie:4', 'track', 6.0)
+        self.store.mark('tv:8', 'track', 4.0)
+        self.store.set_follow('tv:5', {'imdb_id': None, 'status': 'Returning Series', 'next_air': '', 'seasons': [[1, 3], [2, 8]]}, 1.0)
+        self.store.set_page('tv:5', 'fsonline_one', 'https://site/echo', 'Echo', 1.0)
+        self.store.merge_episodes('tv:5', [site_episode(1, n) for n in (1, 2, 3)], (1, 2))
+        self.store.merge_episodes('movie:4', [{**site_episode(None, None, 'Delta'), 'season': None, 'episode': None}])
+        self.accordion = rt.LibraryAccordion(self.stub)
+        self.header, self.revealer = self.accordion.build()
+        self.stub._media_accordion = self.accordion
+
+    def watch_rows(self):
+        return self.accordion.watch_listbox.get_children()
+
+    def test_the_watch_tab_lists_what_a_site_has_with_something_to_watch_even_with_the_accordion_closed(self):
+        self.accordion.refresh()
+        self.assertEqual([r.library_key for r in self.watch_rows()], ['movie:4', 'tv:5'])  # the one tracked last first
+        self.assertEqual(self.accordion._tab_labels[0].get_text(), 'Watch (2)')
+        self.assertEqual(self.accordion.header_label.get_text(), 'Media (2)')
+
+    def test_a_row_says_the_title_its_next_episode_and_what_is_done_about_it(self):
+        self.accordion.refresh()
+        film, show = self.watch_rows()
+        self.assertEqual(label_texts(film), ['\u25cf', 'Delta', '- not downloaded'])
+        self.assertEqual(label_texts(show), ['\u25cf', 'Echo - S01E02 Episode 2', '- not downloaded'])  # the first is before the start
+        self.assertEqual(show.get_child().popover_data, {'type': 'library', 'key': 'tv:5'})
+
+    def test_a_row_that_is_downloading_shows_the_percent_in_place_without_being_made_again(self):
+        self.accordion.refresh()
+        film, show = self.watch_rows()
+        with mock.patch.object(self.stub.library_queue, 'state', side_effect=lambda key: {'state': 'downloading', 'percent': 42}
+                               if key == ('tv:5', 'https://site/s1-e2') else None):
+            self.accordion.refresh_watch_rows()
+        self.assertEqual(self.watch_rows(), [film, show])  # the same rows
+        self.assertEqual(label_texts(show)[2], '- 42%')
+
+    def test_when_the_titles_listed_change_the_tab_is_made_again(self):
+        self.accordion.refresh()
+        self.store.mark_watched('movie:4', self.store.episodes('movie:4')[0]['id'], 9.0)
+        self.accordion.refresh_watch_rows()
+        self.assertEqual([r.library_key for r in self.watch_rows()], ['tv:5'])
+        self.assertEqual(self.accordion._tab_labels[0].get_text(), 'Watch (1)')
+        self.assertEqual(self.accordion.header_label.get_text(), 'Media (1)')
+
+    def test_a_click_plays_it_and_a_right_click_opens_its_menu(self):
+        self.accordion.refresh()
+        self.stub.on_library_row_clicked = mock.Mock()
+        self.stub.show_library_menu = mock.Mock()
+        row = self.watch_rows()[1]
+        self.accordion._on_watch_row_activated(None, row)
+        self.stub.on_library_row_clicked.assert_called_once_with('tv:5')
+        event = mock.Mock(button=3, y=0)
+        with mock.patch.object(self.accordion.watch_listbox, 'get_row_at_y', return_value=row):
+            self.assertTrue(self.accordion._on_watch_button_press(None, event))
+        self.stub.show_library_menu.assert_called_once_with(row, event)
+        event.button = 1
+        self.assertFalse(self.accordion._on_watch_button_press(None, event))
+
+    def test_the_hover_of_a_watch_row_is_the_hover_of_its_title(self):
+        self.accordion.refresh()
+        box = self.watch_rows()[1].get_child()
+        self.assertEqual(box.popover_data['key'], 'tv:5')
+
+    def test_the_track_tab_has_the_shows_and_the_films_no_site_has_and_not_the_film_a_site_has(self):
+        self.accordion.expand()
+        self.assertEqual([r.track_key for r in self.accordion.track_listbox.get_children()], ['tv:5', 'tv:8'])
+        self.assertEqual(self.accordion._tab_labels[2].get_text(), 'Track (2)')
+
+    def test_a_track_row_says_where_the_show_is_followed_and_where_it_starts(self):
+        self.accordion.expand()
+        echo, foxtrot = self.accordion.track_listbox.get_children()
+        self.assertEqual(label_texts(echo), ['\U0001f4fa', 'Echo', 'On fsonline.one - from S01E02', 'From S01E02', 'Stop tracking'])
+        self.assertEqual(label_texts(foxtrot), ['\U0001f4fa', 'Foxtrot', 'Looking for a site\u2026', 'Start from\u2026', 'Stop tracking'])
+
+    def test_a_site_that_cannot_be_read_is_said_in_the_row(self):
+        self.stub.library_errors['tv:5'] = 'HTTP 500'
+        self.accordion.expand()
+        echo = self.accordion.track_listbox.get_children()[0]
+        self.assertEqual(label_texts(echo)[2], 'Last check failed: HTTP 500')
+
+    def test_stopping_takes_the_title_out_of_both_tabs(self):
+        self.accordion.expand()
+        self.accordion._on_stop_tracking_clicked(None, 'tv:5', None)
+        self.run_idle()
+        self.assertEqual([r.library_key for r in self.watch_rows()], ['movie:4'])
+        self.assertEqual([r.track_key for r in self.accordion.track_listbox.get_children()], ['tv:8'])
+
+
+@REAL_GTK
+class TestStartFrom(LibraryCase):
+    def setUp(self):
+        super().setUp()
+        self.conf(f'[media]\nengine=new\ntmdb_key={TOKEN}\n')
+        self.store.upsert_titles([title('tv', 5, 'Echo')], 1.0)
+        self.store.mark('tv:5', 'track', 5.0, (2, 3))
+        self.store.set_follow('tv:5', {'imdb_id': None, 'status': 'Ended', 'next_air': '', 'seasons': [[1, 10], [2, 8]]}, 1.0)
+        self.accordion = rt.LibraryAccordion(self.stub)
+        self.accordion.build()
+        self.stub._media_accordion = self.accordion
+        self.stub.library_set_start = mock.Mock(return_value=True)
+        self.popover = mock.Mock()
+        self.data = self.store.follow('tv:5')
+        self.content = self.accordion._start_from_content(self.data, self.popover)
+        self.spins = dict(zip(('season', 'episode'), find_all(self.content, rt.Gtk.SpinButton)))
+        self.buttons = {b.get_label(): b for b in find_buttons(self.content)}
+        self.problem = next(label for label in find_all(self.content, rt.Gtk.Label) if label.get_text() == '')
+
+    def test_it_starts_on_where_the_title_is_started_from(self):
+        self.assertEqual((self.spins['season'].get_value_as_int(), self.spins['episode'].get_value_as_int()), (2, 3))
+
+    def test_a_title_started_from_the_beginning_offers_the_first_episode(self):
+        self.store.set_start('tv:5', None)
+        content = self.accordion._start_from_content(self.store.follow('tv:5'), self.popover)
+        spins = find_all(content, rt.Gtk.SpinButton)
+        self.assertEqual([s.get_value_as_int() for s in spins], [1, 1])
+        self.assertFalse({b.get_label(): b for b in find_buttons(content)}['From the beginning'].get_sensitive())
+
+    def test_a_start_the_seasons_allow_is_set_and_the_popover_goes(self):
+        self.spins['season'].set_value(1)
+        self.spins['episode'].set_value(10)
+        self.buttons['Start here'].clicked()
+        self.stub.library_set_start.assert_called_once_with('tv:5', (1, 10))
+        self.popover.popdown.assert_called_once_with()
+
+    def test_a_season_the_show_lacks_is_said_and_nothing_is_set(self):
+        self.spins['season'].set_value(3)
+        self.buttons['Start here'].clicked()
+        self.assertEqual(self.problem.get_text(), 'The show has 2 seasons, not 3.')
+        self.stub.library_set_start.assert_not_called()
+        self.popover.popdown.assert_not_called()
+
+    def test_an_episode_a_season_lacks_and_season_zero_are_said(self):
+        self.spins['season'].set_value(2)
+        self.spins['episode'].set_value(9)
+        self.buttons['Start here'].clicked()
+        self.assertEqual(self.problem.get_text(), 'Season 2 has 8 episodes, not 9.')
+        self.spins['season'].set_value(0)
+        self.buttons['Start here'].clicked()
+        self.assertIn('specials', self.problem.get_text())
+        self.stub.library_set_start.assert_not_called()
+
+    def test_the_beginning_clears_the_start(self):
+        self.buttons['From the beginning'].clicked()
+        self.stub.library_set_start.assert_called_once_with('tv:5', None)
+        self.popover.popdown.assert_called_once_with()
+
+    def test_before_the_seasons_are_known_only_the_numbers_are_checked(self):
+        self.store.upsert_titles([title('tv', 6, 'Golf')], 1.0)
+        self.store.mark('tv:6', 'track', 6.0)
+        content = self.accordion._start_from_content(self.store.follow('tv:6'), self.popover)
+        spins = find_all(content, rt.Gtk.SpinButton)
+        spins[0].set_value(7)
+        spins[1].set_value(40)
+        {b.get_label(): b for b in find_buttons(content)}['Start here'].clicked()
+        self.stub.library_set_start.assert_called_once_with('tv:6', (7, 40))
+
+
+@REAL_GTK
+class TestTheMenuOfAWatchRow(LibraryCase):
+    def setUp(self):
+        super().setUp()
+        self.conf(f'[media]\nengine=new\ntmdb_key={TOKEN}\n')
+        self.store.upsert_titles([title('tv', 5, 'Echo'), title('movie', 4, 'Delta')], 1.0)
+        self.store.mark('tv:5', 'track', 5.0)
+        self.store.mark('movie:4', 'track', 6.0)
+        self.store.merge_episodes('tv:5', [site_episode(1, 1), site_episode(1, 2)])
+        self.store.merge_episodes('movie:4', [{**site_episode(None, None, 'Delta'), 'season': None, 'episode': None}])
+        self.popover = mock.Mock()
+
+    def buttons(self, key):
+        self.content = self.stub._library_menu_content(key, self.popover)  # (kept: a menu that is gone takes its buttons with it)
+        return {b.get_label(): b for b in find_buttons(self.content)}
+
+    def test_a_show_has_stop_tracking_and_nothing_to_take_back_before_anything_was_watched(self):
+        self.assertEqual(list(self.buttons('tv:5')), ['Stop tracking'])
+
+    def test_what_was_watched_last_can_be_taken_back(self):
+        self.store.mark_watched('tv:5', 'https://site/s1-e1', 5.0)
+        self.assertEqual(list(self.buttons('tv:5')), ['Mark as not watched', 'Stop tracking'])
+        self.stub.mark_library_unwatched = mock.Mock()
+        self.buttons('tv:5')['Mark as not watched'].clicked()
+        self.stub.mark_library_unwatched.assert_called_once_with('tv:5', 'https://site/s1-e1')
+        self.popover.popdown.assert_called_once_with()
+
+    def test_a_film_cannot_be_removed_before_it_is_watched(self):
+        buttons = self.buttons('movie:4')
+        self.assertEqual(list(buttons), ['Remove movie and its file', 'Stop tracking'])
+        self.assertFalse(buttons['Remove movie and its file'].get_sensitive())
+
+    def test_a_film_that_was_watched_can_be_removed_at_once_or_kept(self):
+        film_id = self.store.episodes('movie:4')[0]['id']
+        self.store.mark_watched('movie:4', film_id, 5.0)
+        self.store.set_remove_at('movie:4', 99.0)
+        buttons = self.buttons('movie:4')
+        self.assertEqual(list(buttons), ["I didn't finish it", 'Remove movie and its file', 'Stop tracking'])
+        self.assertTrue(buttons['Remove movie and its file'].get_sensitive())
+        with mock.patch.object(rt.threading, 'Thread') as thread:
+            buttons['Remove movie and its file'].clicked()
+        thread.assert_called_once_with(target=self.stub._remove_film_now, args=('movie:4',), daemon=True)
+
+    def test_stopping_from_the_menu_stops_tracking(self):
+        self.stub.library_stop = mock.Mock()
+        self.buttons('tv:5')['Stop tracking'].clicked()
+        self.stub.library_stop.assert_called_once_with('tv:5')
+        self.popover.popdown.assert_called_once_with()
+
+    def test_the_menu_opens_on_the_row(self):
+        row = mock.Mock(library_key='tv:5')
+        self.stub._show_row_menu = mock.Mock()
+        event = mock.Mock()
+        self.stub.show_library_menu(row, event)
+        (shown_row, shown_event, content), _ = self.stub._show_row_menu.call_args
+        self.assertEqual((shown_row, shown_event), (row, event))
+        self.assertEqual([b.get_label() for b in find_buttons(content(self.popover))], ['Stop tracking'])
 
 
 @REAL_GTK

@@ -9,7 +9,7 @@
        "hexpand": true,
        "markup": true,
        "sensitive": true,
-       "text": "<b>Media</b> <span size=\"small\">(2)</span>",
+       "text": "<b>Media</b> <span size=\"small\">(3)</span>",
        "type": "Label",
        "visible": true,
        "wrap": false,
@@ -46,6 +46,70 @@
         {
          "children": [
           {
+           "children": [
+            {
+             "activatable": true,
+             "attrs": {
+              "library_key": "tv:42009"
+             },
+             "children": [
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": true,
+                 "sensitive": true,
+                 "text": "<span foreground=\"#808080\">●</span>",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                },
+                {
+                 "ellipsize": "end",
+                 "markup": true,
+                 "sensitive": true,
+                 "text": "<span foreground=\"#000000\"><b>Black Mirror</b> - S02E04 Episode 4</span>",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.0
+                },
+                {
+                 "ellipsize": "none",
+                 "markup": true,
+                 "sensitive": true,
+                 "text": "<span foreground=\"#000000\">- not downloaded</span>",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                },
+                {
+                 "hexpand": true,
+                 "sensitive": true,
+                 "type": "Box",
+                 "visible": true
+                }
+               ],
+               "margins": [
+                3,
+                3,
+                0,
+                0
+               ],
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              }
+             ],
+             "selectable": false,
+             "sensitive": true,
+             "tooltip": "S02E04 Episode 4\nClick to download\n1 unwatched\nLast watched: S02E03 Episode 3",
+             "type": "ListBoxRow",
+             "visible": true
+            }
+           ],
            "sensitive": true,
            "type": "ListBox",
            "visible": true
@@ -1183,7 +1247,7 @@
        "hexpand": true,
        "markup": true,
        "sensitive": true,
-       "text": "<b>Media</b> <span size=\"small\">(2)</span>",
+       "text": "<b>Media</b> <span size=\"small\">(3)</span>",
        "type": "Label",
        "visible": true,
        "wrap": false,
@@ -1220,6 +1284,70 @@
         {
          "children": [
           {
+           "children": [
+            {
+             "activatable": true,
+             "attrs": {
+              "library_key": "tv:42009"
+             },
+             "children": [
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": true,
+                 "sensitive": true,
+                 "text": "<span foreground=\"#808080\">●</span>",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                },
+                {
+                 "ellipsize": "end",
+                 "markup": true,
+                 "sensitive": true,
+                 "text": "<span foreground=\"#000000\"><b>Black Mirror</b> - S02E04 Episode 4</span>",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.0
+                },
+                {
+                 "ellipsize": "none",
+                 "markup": true,
+                 "sensitive": true,
+                 "text": "<span foreground=\"#000000\">- not downloaded</span>",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                },
+                {
+                 "hexpand": true,
+                 "sensitive": true,
+                 "type": "Box",
+                 "visible": true
+                }
+               ],
+               "margins": [
+                3,
+                3,
+                0,
+                0
+               ],
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              }
+             ],
+             "selectable": false,
+             "sensitive": true,
+             "tooltip": "S02E04 Episode 4\nClick to download\n1 unwatched\nLast watched: S02E03 Episode 3",
+             "type": "ListBoxRow",
+             "visible": true
+            }
+           ],
            "sensitive": true,
            "type": "ListBox",
            "visible": true
@@ -1465,10 +1593,10 @@
                    "classes": [
                     "menu-text"
                    ],
-                   "ellipsize": "none",
+                   "ellipsize": "end",
                    "markup": true,
                    "sensitive": true,
-                   "text": "<span size=\"small\"><i>Tracked</i></span>",
+                   "text": "<span size=\"small\"><i>Looking for a site…</i></span>",
                    "type": "Label",
                    "visible": true,
                    "wrap": false,
@@ -1565,10 +1693,10 @@
                    "classes": [
                     "menu-text"
                    ],
-                   "ellipsize": "none",
+                   "ellipsize": "end",
                    "markup": true,
                    "sensitive": true,
-                   "text": "<span size=\"small\"><i>From S02E03</i></span>",
+                   "text": "<span size=\"small\"><i>On fsonline.one - from S02E03 - next episode 2999-01-01</i></span>",
                    "type": "Label",
                    "visible": true,
                    "wrap": false,
@@ -1581,6 +1709,30 @@
                  "hexpand": true,
                  "sensitive": true,
                  "type": "Box",
+                 "visible": true
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "none",
+                   "markup": false,
+                   "sensitive": true,
+                   "text": "From S02E03",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.5
+                  }
+                 ],
+                 "classes": [
+                  "flat",
+                  "menu-text",
+                  "text-button"
+                 ],
+                 "sensitive": true,
+                 "text": "From S02E03",
+                 "tooltip": "Skips the episodes before the one you choose: they are not downloaded and not counted as new.",
+                 "type": "Button",
                  "visible": true
                 },
                 {
@@ -1754,6 +1906,80 @@
    "visible": true
   }
  },
+ "watch_menu": {
+  "children": [
+   {
+    "classes": [
+     "menu-text"
+    ],
+    "ellipsize": "end",
+    "markup": true,
+    "sensitive": true,
+    "text": "<b>Black Mirror</b>",
+    "type": "Label",
+    "visible": false,
+    "wrap": false,
+    "xalign": 0.0
+   },
+   {
+    "children": [
+     {
+      "ellipsize": "none",
+      "markup": false,
+      "sensitive": true,
+      "text": "Mark as not watched",
+      "type": "Label",
+      "visible": true,
+      "wrap": false,
+      "xalign": 0.5
+     }
+    ],
+    "classes": [
+     "text-button"
+    ],
+    "sensitive": true,
+    "text": "Mark as not watched",
+    "tooltip": "Puts \"S02E03 Episode 3\" back as not watched.",
+    "tooltip_markup": "Puts &quot;S02E03 Episode 3&quot; back as not watched.",
+    "type": "Button",
+    "visible": false
+   },
+   {
+    "children": [
+     {
+      "ellipsize": "none",
+      "markup": false,
+      "sensitive": true,
+      "text": "Stop tracking",
+      "type": "Label",
+      "visible": true,
+      "wrap": false,
+      "xalign": 0.5
+     }
+    ],
+    "classes": [
+     "text-button"
+    ],
+    "sensitive": true,
+    "text": "Stop tracking",
+    "tooltip": "Puts the title in Seen. Downloaded files stay on disk.",
+    "type": "Button",
+    "visible": false
+   }
+  ],
+  "classes": [
+   "vertical"
+  ],
+  "margins": [
+   4,
+   4,
+   4,
+   4
+  ],
+  "sensitive": true,
+  "type": "Box",
+  "visible": false
+ },
  "with_a_notice": {
   "header": {
    "children": [
@@ -1764,7 +1990,7 @@
        "hexpand": true,
        "markup": true,
        "sensitive": true,
-       "text": "<b>Media</b> <span size=\"small\">(2)</span>",
+       "text": "<b>Media</b> <span size=\"small\">(3)</span>",
        "type": "Label",
        "visible": true,
        "wrap": false,
@@ -1801,6 +2027,70 @@
         {
          "children": [
           {
+           "children": [
+            {
+             "activatable": true,
+             "attrs": {
+              "library_key": "tv:42009"
+             },
+             "children": [
+              {
+               "children": [
+                {
+                 "ellipsize": "none",
+                 "markup": true,
+                 "sensitive": true,
+                 "text": "<span foreground=\"#808080\">●</span>",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                },
+                {
+                 "ellipsize": "end",
+                 "markup": true,
+                 "sensitive": true,
+                 "text": "<span foreground=\"#000000\"><b>Black Mirror</b> - S02E04 Episode 4</span>",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.0
+                },
+                {
+                 "ellipsize": "none",
+                 "markup": true,
+                 "sensitive": true,
+                 "text": "<span foreground=\"#000000\">- not downloaded</span>",
+                 "type": "Label",
+                 "visible": true,
+                 "wrap": false,
+                 "xalign": 0.5
+                },
+                {
+                 "hexpand": true,
+                 "sensitive": true,
+                 "type": "Box",
+                 "visible": true
+                }
+               ],
+               "margins": [
+                3,
+                3,
+                0,
+                0
+               ],
+               "sensitive": true,
+               "type": "Box",
+               "visible": true
+              }
+             ],
+             "selectable": false,
+             "sensitive": true,
+             "tooltip": "S02E04 Episode 4\nClick to download\n1 unwatched\nLast watched: S02E03 Episode 3",
+             "type": "ListBoxRow",
+             "visible": true
+            }
+           ],
            "sensitive": true,
            "type": "ListBox",
            "visible": true
@@ -2074,10 +2364,10 @@
                    "classes": [
                     "menu-text"
                    ],
-                   "ellipsize": "none",
+                   "ellipsize": "end",
                    "markup": true,
                    "sensitive": true,
-                   "text": "<span size=\"small\"><i>Tracked</i></span>",
+                   "text": "<span size=\"small\"><i>Looking for a site…</i></span>",
                    "type": "Label",
                    "visible": true,
                    "wrap": false,
@@ -2174,10 +2464,10 @@
                    "classes": [
                     "menu-text"
                    ],
-                   "ellipsize": "none",
+                   "ellipsize": "end",
                    "markup": true,
                    "sensitive": true,
-                   "text": "<span size=\"small\"><i>From S02E03</i></span>",
+                   "text": "<span size=\"small\"><i>On fsonline.one - from S02E03 - next episode 2999-01-01</i></span>",
                    "type": "Label",
                    "visible": true,
                    "wrap": false,
@@ -2190,6 +2480,30 @@
                  "hexpand": true,
                  "sensitive": true,
                  "type": "Box",
+                 "visible": true
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "none",
+                   "markup": false,
+                   "sensitive": true,
+                   "text": "From S02E03",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.5
+                  }
+                 ],
+                 "classes": [
+                  "flat",
+                  "menu-text",
+                  "text-button"
+                 ],
+                 "sensitive": true,
+                 "text": "From S02E03",
+                 "tooltip": "Skips the episodes before the one you choose: they are not downloaded and not counted as new.",
+                 "type": "Button",
                  "visible": true
                 },
                 {

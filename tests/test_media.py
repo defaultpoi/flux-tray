@@ -115,6 +115,10 @@ class TestTitlesAndOrder(unittest.TestCase):
         self.assertEqual(rt.clean_title('Classic Show S01E01 Pilot', ['Classic Show']), 'Pilot')
         self.assertEqual(rt.clean_title('Show - 1x05 - The Fifth', ['Show']), 'The Fifth')
         self.assertEqual(rt.clean_title('classic show s01e01 pilot', ['Classic Show']), 'pilot')
+        # the longest name that begins the title is the one cut, whichever comes first
+        self.assertEqual(rt.clean_title('Echo (the site) S01E01 Name', ['Echo', 'Echo (the site)']), 'Name')
+        self.assertEqual(rt.clean_title('Echo (the site) S01E01 Name', ['Echo (the site)', 'Echo']), 'Name')
+        self.assertEqual(rt.clean_title('Echo S01E01 Name', ['Echo (the site)', 'Echo', None]), 'Name')
         self.assertEqual(rt.clean_title('Something: S02E10 \u2013 Finale'), 'Something - Finale')
 
     def test_a_title_that_would_vanish_stays_whole(self):

@@ -339,6 +339,14 @@ def seed_library():
                                                 'genres': [{'name': 'Sci-Fi & Fantasy'}, {'name': 'Drama'}],
                                                 'content_ratings': {'results': [{'iso_3166_1': 'US', 'rating': 'TV-MA'}]}}, 'tv'), NOW)
     store.mark('tv:42009', 'track', NOW - 20, (2, 3))
+    # Black Mirror is followed: a site has it, TMDb says another episode is coming, three episodes are read (one is before the
+    # start) and one of those was watched, so Watch lists it and Track says where it is followed
+    store.set_follow('tv:42009', {'imdb_id': None, 'status': 'Returning Series', 'next_air': '2999-01-01', 'seasons': [[1, 3], [2, 4]]}, NOW)
+    store.set_page('tv:42009', 'fsonline_one', 'https://site.example/black-mirror/', 'Black Mirror', NOW)
+    store.merge_episodes('tv:42009', [{'id': f'https://site.example/bm-{n}', 'name': f'Black Mirror S02E0{n} Episode {n}', 'season': 2,
+                                       'episode': n, 'date': '', 'data': {'id': f'https://site.example/bm-{n}', 'driver': 'fsonline_one'}}
+                                      for n in (2, 3, 4)], (2, 3))
+    store.mark_watched('tv:42009', 'https://site.example/bm-3', NOW - 5)
     store.mark('movie:77', 'track', NOW - 10)
     store.mark('movie:1003596', 'seen', NOW - 5)
     db.close()
@@ -363,6 +371,7 @@ def library_scenario(tray):
     tray.library_notice = 'TMDb refused the key (HTTP 401)'
     tray._media_accordion.refresh()
     out['with_a_notice'] = snapshot()
+    out['watch_menu'] = describe(tray._library_menu_content('tv:42009', Gtk.Popover()))
     return out
 
 

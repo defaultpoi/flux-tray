@@ -223,17 +223,6 @@ def hover_meta(row, genres):
     return meta
 
 
-def track_status(row, today_):
-    """The line under a tracked title: where it is to be started (`From S02E05`), when it comes out if it has not, else
-    that it is tracked. (Nothing is looked for yet: that is the watch list's, which is not the library's yet.)"""
-    start = _start_of(row)
-    if start:
-        return f'From S{start[0]:02d}E{start[1]:02d}'
-    if row['date'] and row['date'] > today_:
-        return f'Out {row["date"]}'
-    return 'Tracked'
-
-
 def details_due(at, now):
     """True when what was asked at `at` (None: never) is to be asked again."""
     return at is None or now - at >= DETAILS_MAX_AGE or at > now
@@ -516,8 +505,17 @@ class LibraryStore:
         self.db.run('INSERT INTO lib_follow (key) VALUES (?) ON CONFLICT (key) DO NOTHING', (key,))
         self.db.run('UPDATE lib_follow SET looked = ? WHERE key = ?', (when, key))
 
+    def page_title(self, key):
+        """What the site calls the title ('' before one has it)."""
+        return self.db.value('SELECT page_title FROM lib_follow WHERE key = ?', (key,), default='') or ''
+
+    def remove_at(self, key):
+        """When a film that was watched through is to be removed, or None."""
+        return self.db.value('SELECT remove_at FROM lib_follow WHERE key = ?', (key,))
+
     def set_remove_at(self, key, when):
         """When a film that was watched through is to be removed; None puts it back."""
+        self.db.run('INSERT INTO lib_follow (key) VALUES (?) ON CONFLICT (key) DO NOTHING', (key,))
         self.db.run('UPDATE lib_follow SET remove_at = ? WHERE key = ?', (when, key))
 
     def forget(self, key):
@@ -644,6 +642,25 @@ class LibraryStore:
         """[(episode id, {'video', 'subs'})] of every episode that has files."""
         rows = self.db.all('SELECT id, video, subs FROM lib_episodes WHERE title = ? AND video IS NOT NULL', (key,))
         return [(r['id'], {'video': r['video'], 'subs': _loads(r['subs'], [])}) for r in rows]
+
+    def watch_counts(self):
+        """{title key: (episodes to watch, those of them that are new, episodes listed)} for every title that has episodes."""
+        rows = self.db.all('SELECT title, COALESCE(SUM(played IS NULL AND skipped = 0), 0), '
+                           'COALESCE(SUM(played IS NULL AND skipped = 0 AND new), 0), COUNT(*) '
+                           'FROM lib_episodes WHERE gone = 0 GROUP BY title')
+        return {row[0]: (row[1], row[2], row[3]) for row in rows}
+
+    def track_count(self):
+        """How many titles the Track tab lists: those tracked, but for a film that a site has (it is in Watch)."""
+        return self.db.value("SELECT COUNT(*) FROM lib_marks m JOIN lib_titles t ON t.key = m.key WHERE m.state = 'track' "
+                             "AND NOT (t.type = 'movie' AND EXISTS (SELECT 1 FROM lib_episodes e WHERE e.title = t.key AND e.gone = 0))",
+                             default=0)
+
+    def total_episodes(self, key):
+        """How many episodes TMDb says a show has (None before its details were asked, and for a film)."""
+        row = self.db.one('SELECT details FROM lib_titles WHERE key = ?', (key,))
+        total = _loads(row['details'], {}).get('total_episodes') if row else None
+        return total if isinstance(total, int) and not isinstance(total, bool) and total > 0 else None
 
     def watch_keys(self):
         """The tracked titles that a site lists episodes for, the one marked last first: what the Watch tab may show."""

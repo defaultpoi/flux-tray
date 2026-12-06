@@ -1,0 +1,918 @@
+import os
+import shutil
+import tempfile
+import threading
+import time
+import types
+import unittest
+from unittest import mock
+
+from facade import rt
+from fakes_tmdb import result
+from helpers import isolate_media_caches
+from test_ui_podcasts import FileSite
+
+TOKEN = 'tmdb-read-access-token'
+ECHO_PAGE = 'https://site.example/serial/echo-2020/'
+ZULU_PAGE = 'https://site.example/serial/zulu-2021/'
+FILM_PAGE = 'https://site.example/film/delta-2022/'
+
+
+def site_episode(season, number, title=None, **more):
+    """An episode as a provider lists it (what `normalize_episodes` makes of it)."""
+    ident = f'https://site.example/e/s{season}-e{number}'
+    return {'id': ident, 'title': title or f'Episode {number}', 'season': season, 'episode': number, 'date': '', 'ref': ident,
+            'driver': 'one', 'subs': [], **more}
+
+
+def film_episode(title='Delta'):
+    return {'id': FILM_PAGE, 'title': title, 'date': '', 'ref': FILM_PAGE, 'driver': 'one', 'subs': []}
+
+
+class FakeRegistry:
+    """The plugin registry: providers by name, whatever they do being a function of the test's."""
+
+    def __init__(self):
+        self.providers, self.refreshed, self.asked = {}, 0, []
+
+    def add(self, name, pages=None, episodes=None, resolve=None, download=None, find=None):
+        """A provider that has the titles in `pages` ({title: address}) and the episodes in `episodes` ({address: (title, [..])})."""
+        pages, episodes = pages if pages is not None else {}, episodes if episodes is not None else {}
+
+        def listed(page):
+            self.asked.append(('list', name, page))
+            value = episodes[page]
+            if isinstance(value, Exception):
+                raise value
+            return value
+
+        def found(title, year=None, imdb_id=None, kind='movie', tmdb_id=None):
+            self.asked.append(('find', name, title, year, imdb_id, kind, tmdb_id))
+            return pages.get(title)
+        module = types.SimpleNamespace(find=find or found)
+        driver = types.SimpleNamespace(name=name, module=module, list_episodes=listed, resolve=resolve, download=download,
+                                       order='oldest')
+        self.providers[name] = driver
+        return driver
+
+    def refresh(self):
+        self.refreshed += 1
+
+    def finders(self):
+        return list(self.providers.values())
+
+    def by_name(self, name):
+        return self.providers.get(name)
+
+    def driver_of(self, episode):
+        driver = self.by_name(episode.get('driver'))
+        if driver is None:
+            raise rt.NoDriver(f'the {episode.get("driver")} source plugin is not loaded')
+        return driver
+
+    def problems(self):
+        return ''
+
+
+class Stub(rt.LibraryMixin):
+    """What the library mixin needs of the rest of the app; the Trash, the connectivity probe and the popover are mocks."""
+
+    def __init__(self, db, registry):
+        self.init_library(rt.LibraryStore(db))
+        self.media_registry = registry
+        self.popup = mock.MagicMock()
+        self.popup.get_visible.return_value = False
+        self.note_request_failure = mock.Mock()
+        self._trash_episode_files = mock.Mock(return_value=True)
+        self._show_row_menu = mock.Mock()
+
+
+class FollowingCase(unittest.TestCase):
+    def setUp(self):
+        isolate_media_caches(self)
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        self.db = rt.Db(':memory:', rt.MIGRATIONS + rt.LIBRARY_MIGRATIONS)
+        self.addCleanup(self.db.close)
+        self.settings = {'path': self.dir, 'interval': 3600, 'ahead': 0, 'behind': None, 'grace': 3600, 'sleep': 0, 'ytdlp': [],
+                         'screen': None, 'omdb_key': None}
+        self.token, self.idle, self.logs = TOKEN, [], []
+        self.read_follow = mock.Mock(return_value=None)
+        for name, value in (('load_media_settings', mock.Mock(side_effect=lambda: dict(self.settings))),
+                            ('tmdb_key', mock.Mock(side_effect=lambda: self.token)),
+                            ('read_follow', self.read_follow), ('media_target_size', mock.Mock(return_value=None)),
+                            ('_log', mock.Mock(side_effect=self.logs.append))):
+            patcher = mock.patch.object(rt, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(rt.GLib, 'idle_add', side_effect=lambda f, *a: self.idle.append((f, a)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.registry = FakeRegistry()
+        self.stub = Stub(self.db, self.registry)
+        self.store = self.stub.library
+        self.queue = self.stub.library_queue  # (a test may put a mock in its place)
+        self.addCleanup(self.cancel_downloads)
+
+    def cancel_downloads(self):
+        for key in {k[0] for k in self.queue.states()} | {'tv:5', 'movie:4', 'tv:6'}:
+            self.queue.cancel_group(key, wait=5)
+
+    def track(self, kind, ident, name, start=None, date='2020-01-01', when=5.0):
+        self.store.upsert_titles([rt.parse_result(result(kind, ident, name, date=date))], 1.0)
+        self.store.mark(f'{kind}:{ident}', 'track', when, start)
+        return f'{kind}:{ident}'
+
+    def info(self, **more):
+        return {'imdb_id': 'tt500', 'status': 'Returning Series', 'next_air': '', 'seasons': [[1, 3], [2, 8]], **more}
+
+    def settle(self):
+        self.assertTrue(self.stub.library_queue.wait_idle(15))
+
+    def run_idle(self):
+        pending, self.idle[:] = list(self.idle), []
+        for function, args in pending:
+            function(*args)
+
+    def follow(self):
+        self.stub._library_follow()
+
+    def force(self, key):
+        """Makes the site due: asked a long time ago."""
+        self.store.set_looked(key, 0.0)
+
+
+class TestFollowing(FollowingCase):
+    def setUp(self):
+        super().setUp()
+        self.echo = self.track('tv', 5, 'Echo')
+        self.registry.add('one', {'Echo': ECHO_PAGE}, {ECHO_PAGE: ('Echo (the site)', [site_episode(1, 1), site_episode(1, 2), site_episode(1, 3)])})
+
+    def test_a_tracked_show_is_looked_for_and_its_episodes_are_read(self):
+        self.follow()
+        found = self.store.follow(self.echo)
+        self.assertEqual((found['provider'], found['page'], found['page_title']), ('one', ECHO_PAGE, 'Echo (the site)'))
+        self.assertEqual(self.store.counts(self.echo), (3, 0, 3))  # the first reading sets what there is: nothing is new
+        self.assertEqual(self.registry.refreshed, 1)  # the plugins are looked at again at every pass
+        self.assertEqual(self.stub.library_errors, {})
+
+    def test_the_provider_is_given_what_is_known_of_the_title_and_the_show_is_asked_for_as_a_series(self):
+        self.read_follow.return_value = self.info()
+        self.follow()
+        self.assertEqual(self.registry.asked[0], ('find', 'one', 'Echo', '2020', 'tt500', 'series', 5))
+
+    def test_a_title_no_site_has_is_no_error_and_is_asked_again_at_the_next_check_not_before(self):
+        self.track('movie', 4, 'Delta')
+        self.follow()
+        self.assertEqual(self.stub.library_errors, {})
+        self.assertIsNone(self.store.follow('movie:4')['page'])
+        self.follow()
+        self.assertEqual([a for a in self.registry.asked if a[:3] == ('find', 'one', 'Delta')].__len__(), 1)
+        self.force('movie:4')
+        self.follow()
+        self.assertEqual([a for a in self.registry.asked if a[:3] == ('find', 'one', 'Delta')].__len__(), 2)
+
+    def test_a_show_a_site_has_is_read_again_by_the_rhythm_and_not_before(self):
+        self.follow()
+        self.follow()
+        self.assertEqual([a for a in self.registry.asked if a[0] == 'list'].__len__(), 1)
+        self.store.set_looked(self.echo, time.time() - 2 * rt.DAY)
+        self.follow()
+        self.assertEqual([a for a in self.registry.asked if a[0] == 'list'].__len__(), 2)
+
+    def test_near_the_air_date_it_is_read_at_every_check(self):
+        self.read_follow.return_value = self.info(next_air=rt.today())
+        self.follow()
+        self.store.set_looked(self.echo, time.time() - 2 * 3600)  # an interval ago, not a day
+        self.follow()
+        self.assertEqual([a for a in self.registry.asked if a[0] == 'list'].__len__(), 2)
+
+    def test_an_episode_that_appears_later_is_new(self):
+        self.follow()
+        self.registry.providers['one'].list_episodes.__closure__  # (the listing is a closure over this dict)
+        episodes = {ECHO_PAGE: ('Echo', [site_episode(1, n) for n in (1, 2, 3, 4)])}
+        self.registry.add('one', {'Echo': ECHO_PAGE}, episodes)
+        self.force(self.echo)
+        self.follow()
+        self.assertEqual(self.store.counts(self.echo), (4, 1, 4))
+
+    def test_tmdb_is_asked_once_for_what_it_says_and_again_a_day_later(self):
+        self.read_follow.return_value = self.info()
+        self.follow()
+        self.follow()
+        self.assertEqual(self.read_follow.call_args_list, [mock.call(TOKEN, 'tv', 5)])
+        found = self.store.follow(self.echo)
+        self.assertEqual((found['status'], found['seasons'], found['asked'] > 0), ('Returning Series', [[1, 3], [2, 8]], True))
+        self.assertEqual(self.store.title(self.echo)['imdb_id'], 'tt500')
+        self.store.set_follow(self.echo, self.info(), time.time() - 2 * rt.DAY)
+        self.follow()
+        self.assertEqual(self.read_follow.call_count, 2)
+
+    def test_without_a_key_tmdb_is_not_asked_and_the_site_still_is(self):
+        self.token = None
+        self.follow()
+        self.read_follow.assert_not_called()
+        self.assertEqual(self.store.counts(self.echo), (3, 0, 3))
+
+    def test_a_tmdb_that_fails_is_logged_and_the_site_is_still_asked(self):
+        self.read_follow.side_effect = rt.TmdbError('TMDb said no')
+        self.follow()
+        self.assertTrue(any('TMDb said no' in line for line in self.logs))
+        self.assertEqual(self.stub.library_errors, {})
+        self.assertEqual(self.store.counts(self.echo), (3, 0, 3))
+
+    def test_a_title_that_is_not_out_yet_is_not_looked_for_but_tmdb_is_asked(self):
+        later = self.track('tv', 6, 'Zulu', date='2999-01-01')
+        self.registry.add('one', {'Echo': ECHO_PAGE, 'Zulu': ZULU_PAGE})
+        self.follow()
+        self.assertFalse([a for a in self.registry.asked if a[:3] == ('find', 'one', 'Zulu')])
+        self.assertIn(mock.call(TOKEN, 'tv', 6), self.read_follow.call_args_list)
+        self.assertIsNone(self.store.follow(later)['page'])
+
+    def test_where_to_start_skips_what_comes_before(self):
+        self.store.mark(self.echo, 'track', 6.0, (1, 2))
+        self.follow()
+        self.assertEqual([e['episode'] for e in self.store.next_unwatched(self.echo, 9)], [2, 3])
+        self.assertEqual(self.store.counts(self.echo)[1], 0)
+
+    def test_a_film_a_site_has_without_an_hd_copy_stays_in_track_and_one_with_a_copy_leaves_it(self):
+        film = self.track('movie', 4, 'Delta')
+        self.registry.add('one', {'Echo': ECHO_PAGE, 'Delta': FILM_PAGE}, {ECHO_PAGE: ('Echo', []), FILM_PAGE: ('Delta', [])})
+        self.follow()
+        self.assertEqual((self.store.follow(film)['page'], self.store.watch_keys(), self.store.track_count()), (FILM_PAGE, [], 2))
+        self.registry.add('one', {'Echo': ECHO_PAGE, 'Delta': FILM_PAGE},
+                          {ECHO_PAGE: ('Echo', []), FILM_PAGE: ('Delta', [film_episode()])})
+        self.force(film)
+        self.follow()
+        self.assertEqual((self.store.watch_keys(), self.store.track_count()), ([film], 1))
+
+    def test_a_site_that_cannot_be_read_says_why_keeps_what_is_known_and_the_others_go_on(self):
+        film = self.track('movie', 4, 'Delta', when=6.0)
+        self.registry.add('one', {'Echo': ECHO_PAGE, 'Delta': FILM_PAGE},
+                          {ECHO_PAGE: OSError('connection reset'), FILM_PAGE: ('Delta', [film_episode()])})
+        self.follow()
+        self.assertEqual(self.stub.library_errors[self.echo], 'OSError: connection reset')
+        self.stub.note_request_failure.assert_called_once_with()
+        self.assertEqual(self.store.counts(film), (1, 0, 1))
+        self.assertIsNone(self.store.follow(self.echo)['looked'])  # asked again at the next check, not tomorrow
+
+    def test_a_readers_own_complaint_is_shown_as_it_is_and_is_no_network_failure(self):
+        self.registry.add('one', {'Echo': ECHO_PAGE}, {ECHO_PAGE: ValueError('the page has no episodes')})
+        self.follow()
+        self.assertEqual(self.stub.library_errors[self.echo], 'the page has no episodes')
+        self.stub.note_request_failure.assert_not_called()
+
+    def test_a_provider_that_is_gone_is_said_to_be(self):
+        self.follow()
+        del self.registry.providers['one']
+        self.force(self.echo)
+        self.follow()
+        self.assertEqual(self.stub.library_errors[self.echo], 'the one source plugin is not loaded')
+        self.stub.note_request_failure.assert_not_called()
+
+    def test_a_title_that_reads_again_loses_its_error(self):
+        self.stub.library_errors[self.echo] = 'old'
+        self.follow()
+        self.assertEqual(self.stub.library_errors, {})
+
+    def test_what_a_title_that_is_no_longer_tracked_was_downloading_is_stopped(self):
+        self.store.mark(self.echo, 'seen', 9.0)  # (what the queue list does when the title leaves it)
+        with mock.patch.object(self.stub.library_queue, 'states', return_value={(self.echo, 'x'): {'state': 'queued'}}), \
+                mock.patch.object(self.stub.library_queue, 'cancel_group') as cancel:
+            self.follow()
+        cancel.assert_called_once_with(self.echo)
+
+    def test_a_title_that_is_still_tracked_is_not_stopped(self):
+        with mock.patch.object(self.stub.library_queue, 'states', return_value={(self.echo, 'x'): {'state': 'queued'}}), \
+                mock.patch.object(self.stub.library_queue, 'cancel_group') as cancel:
+            self.follow()
+        cancel.assert_not_called()
+
+    def test_a_pass_is_followed_by_the_rows_being_made_again_and_the_downloads_planned(self):
+        self.stub._plan_library_downloads = mock.Mock()
+        self.follow()
+        self.stub._plan_library_downloads.assert_called_once_with()
+        self.assertIn((self.stub._refresh_library_rows, (True,)), self.idle)
+
+
+class TestPassesOfTheFollowing(FollowingCase):
+    def test_a_pass_asked_for_while_one_runs_is_not_lost(self):
+        started, release, calls = threading.Event(), threading.Event(), []
+
+        def one_pass():
+            calls.append(len(calls))
+            if len(calls) == 1:
+                started.set()
+                release.wait(10)
+        self.stub._library_follow = one_pass
+        self.stub.start_library_follow()
+        self.assertTrue(started.wait(10))
+        self.stub.start_library_follow()  # asked while it runs: one more pass follows it, not two
+        self.stub.start_library_follow()
+        release.set()
+        deadline = time.time() + 10
+        while self.stub._library_follow_running and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(calls, [0, 1])
+
+    def test_a_pass_that_dies_lets_the_next_one_start(self):
+        self.stub._library_follow = mock.Mock(side_effect=[RuntimeError('boom'), None])
+        self.stub.start_library_follow()
+        deadline = time.time() + 10
+        while self.stub._library_follow_running and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(any('boom' in line for line in self.logs))
+        self.stub.start_library_follow()
+        deadline = time.time() + 10
+        while self.stub._library_follow_running and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(self.stub._library_follow.call_count, 2)
+
+
+class Episodes(FollowingCase):
+    """A tracked show with three episodes read, on a site that can be downloaded from."""
+
+    def setUp(self):
+        super().setUp()
+        self.site = FileSite({'/1.mp4': b'video-1', '/2.mp4': b'video-2', '/3.mp4': b'video-3'})
+        self.addCleanup(self.site.close)
+        self.echo = self.track('tv', 5, 'Echo')
+
+        def resolve(episode):
+            return {'video': {'url': self.site.base + '/' + str(episode['episode']) + '.mp4', 'ext': '.mp4'}, 'subs': []}
+        self.registry.add('one', {'Echo': ECHO_PAGE},
+                          {ECHO_PAGE: ('Echo (the site)', [site_episode(1, n, f'Echo (the site) S01E0{n} Name {n}') for n in (1, 2, 3)])},
+                          resolve=resolve)
+        self.follow()
+
+    def ident(self, number):
+        return f'https://site.example/e/s1-e{number}'
+
+    def path(self, number):
+        return os.path.join(self.dir, 'Echo', f'Echo - S01E0{number} - Name {number}.mp4')
+
+    def run_job(self, number):
+        self.stub.library_queue.enqueue([self.stub._library_job(self.echo, self.ident(number))])
+        self.settle()
+
+    def have(self, *numbers):
+        for number in numbers:
+            path = os.path.join(self.dir, f'{number}.mp4')
+            open(path, 'wb').close()
+            self.store.set_file(self.echo, self.ident(number), path)
+
+
+class TestPlanning(Episodes):
+    def wanted(self):
+        return [key for key in self.stub.library_queue.states()]
+
+    def test_nothing_is_downloaded_with_ahead_zero_and_no_number_is_taken_for_all(self):
+        for ahead in (0, -1):  # (SQLite's LIMIT -1 is no limit)
+            self.settings['ahead'] = ahead
+            with mock.patch.object(self.stub.library_queue, 'enqueue') as enqueue:
+                self.stub._plan_library_downloads()
+            enqueue.assert_not_called()
+
+    def test_the_next_ahead_episodes_to_watch_are_wanted_in_watching_order(self):
+        self.settings['ahead'] = 2
+        with mock.patch.object(self.stub.library_queue, 'enqueue') as enqueue:
+            self.stub._plan_library_downloads()
+        (jobs,), _kwargs = enqueue.call_args
+        self.assertEqual([job.key for job in jobs], [(self.echo, self.ident(1)), (self.echo, self.ident(2))])
+        self.assertEqual({job.group for job in jobs}, {self.echo})  # of the title, so that all can be cancelled at once
+
+    def test_watched_ones_are_not_wanted_and_the_next_ones_are(self):
+        self.settings['ahead'] = 1
+        self.store.mark_watched(self.echo, self.ident(1), 1.0)
+        with mock.patch.object(self.stub.library_queue, 'enqueue') as enqueue:
+            self.stub._plan_library_downloads()
+        self.assertEqual([job.key for job in enqueue.call_args.args[0]], [(self.echo, self.ident(2))])
+
+    def test_ones_before_the_start_are_not_wanted(self):
+        self.settings['ahead'] = 1
+        self.store.set_start(self.echo, (1, 3))
+        with mock.patch.object(self.stub.library_queue, 'enqueue') as enqueue:
+            self.stub._plan_library_downloads()
+        self.assertEqual([job.key for job in enqueue.call_args.args[0]], [(self.echo, self.ident(3))])
+
+    def test_an_episode_on_disk_is_not_queued_and_one_whose_file_was_taken_away_is(self):
+        self.settings['ahead'] = 1
+        self.have(1)
+        with mock.patch.object(self.stub.library_queue, 'enqueue') as enqueue:
+            self.stub._plan_library_downloads()
+        enqueue.assert_not_called()
+        os.remove(os.path.join(self.dir, '1.mp4'))
+        with mock.patch.object(self.stub.library_queue, 'enqueue') as enqueue:
+            self.stub._plan_library_downloads()
+        self.assertEqual([job.key for job in enqueue.call_args.args[0]], [(self.echo, self.ident(1))])
+
+    def test_a_title_that_is_no_longer_tracked_is_not_wanted(self):
+        self.settings['ahead'] = 2
+        self.store.mark(self.echo, 'seen', 9.0)
+        with mock.patch.object(self.stub.library_queue, 'enqueue') as enqueue:
+            self.stub._plan_library_downloads()
+        enqueue.assert_not_called()
+
+    def test_a_failed_one_is_tried_again_by_the_next_plan(self):
+        self.settings['ahead'] = 1
+        self.site.files.pop('/1.mp4')
+        self.stub._plan_library_downloads()
+        self.settle()
+        self.assertEqual(self.stub.library_queue.state((self.echo, self.ident(1)))['state'], 'failed')
+        self.site.files['/1.mp4'] = b'video-1'
+        self.stub._plan_library_downloads()
+        self.settle()
+        self.assertIsNone(self.stub.library_queue.state((self.echo, self.ident(1))))
+        self.assertTrue(os.path.exists(self.store.episode(self.echo, self.ident(1))['video']))
+
+
+class TestDownloading(Episodes):
+    def test_an_episode_is_saved_in_a_folder_of_the_title_under_its_number_and_its_own_name(self):
+        self.run_job(1)
+        with open(self.path(1), 'rb') as f:
+            self.assertEqual(f.read(), b'video-1')
+        self.assertEqual(self.store.episode(self.echo, self.ident(1))['video'], self.path(1))
+        self.assertEqual(self.stub.library_queue.states(), {})
+        self.assertEqual(os.listdir(os.path.join(self.dir, 'Echo')), [os.path.basename(self.path(1))])
+
+    def test_two_episodes_with_one_name_do_not_share_a_file(self):
+        self.registry.add('one', {'Echo': ECHO_PAGE},
+                          {ECHO_PAGE: ('Echo', [site_episode(1, 1, 'Same'), site_episode(1, 2, 'Same')])},
+                          resolve=lambda e: {'video': {'url': self.site.base + '/1.mp4', 'ext': '.mp4'}, 'subs': []})
+        self.force(self.echo)
+        self.follow()
+        self.stub.library_queue.enqueue([self.stub._library_job(self.echo, self.ident(1)),
+                                         self.stub._library_job(self.echo, self.ident(2))])
+        self.settle()
+        videos = {self.store.episode(self.echo, self.ident(n))['video'] for n in (1, 2)}
+        self.assertEqual(len(videos), 2)
+        self.assertTrue(all(os.path.exists(v) for v in videos))
+
+    def test_the_subtitles_come_with_it(self):
+        self.site.files['/1.srt'] = b'1\n00:00:01,000 --> 00:00:02,000\nHi\n'
+        self.registry.providers['one'].resolve = lambda e: {
+            'video': {'url': self.site.base + '/1.mp4', 'ext': '.mp4'}, 'subs': [{'url': self.site.base + '/1.srt', 'ext': '.srt', 'lang': 'ro'}]}
+        self.run_job(1)
+        got = self.store.episode(self.echo, self.ident(1))
+        self.assertEqual(got['subs_files'], [self.path(1)[:-4] + '.ro.srt'])
+        self.assertTrue(os.path.exists(got['subs_files'][0]))
+
+    def test_a_provider_that_downloads_itself_is_given_where_to_put_the_file_and_the_means_to_stop(self):
+        calls = []
+
+        def download(episode, base, progress, cancelled):
+            calls.append((episode['id'], base, callable(progress), callable(cancelled)))
+            os.makedirs(os.path.dirname(base), exist_ok=True)  # the provider makes the folder, as yt-dlp does
+            with open(base + '.mkv', 'wb') as f:
+                f.write(b'own')
+            return {'video': base + '.mkv', 'subs': []}
+        self.registry.providers['one'].download = download
+        self.run_job(2)
+        self.assertEqual(calls, [(self.ident(2), self.path(2)[:-4], True, True)])
+        self.assertEqual(self.store.episode(self.echo, self.ident(2))['video'], self.path(2)[:-4] + '.mkv')
+
+    def test_a_download_that_fails_says_why_keeps_the_partial_file_and_does_not_stop_the_next(self):
+        self.site.files.pop('/1.mp4')
+        self.stub.library_queue.enqueue([self.stub._library_job(self.echo, self.ident(1)),
+                                         self.stub._library_job(self.echo, self.ident(2))])
+        self.settle()
+        state = self.stub.library_queue.state((self.echo, self.ident(1)))
+        self.assertEqual(state['state'], 'failed')
+        self.assertIn('404', state['error'])
+        self.assertIsNone(self.store.episode(self.echo, self.ident(1))['video'])
+        self.assertTrue(self.store.episode(self.echo, self.ident(2))['video'])
+
+    def test_a_cancelled_download_leaves_no_partial_file_behind_and_is_no_failure(self):
+        started, folder = threading.Event(), os.path.join(self.dir, 'Echo')
+
+        def download(paths, files, progress=None, cancelled=None, screen=None):
+            os.makedirs(folder, exist_ok=True)
+            open(paths['video'] + '.part', 'wb').write(b'half')
+            started.set()
+            while not cancelled():
+                threading.Event().wait(0.01)
+            raise rt.DownloadCancelled()
+        with mock.patch.object(rt, 'download_episode', side_effect=download):
+            self.stub.library_queue.enqueue([self.stub._library_job(self.echo, self.ident(1))])
+            self.assertTrue(started.wait(10))
+            self.assertTrue(self.stub.library_queue.cancel_group(self.echo, wait=10))
+        self.assertEqual(os.listdir(folder), [])
+        self.assertIsNone(self.stub.library_queue.state((self.echo, self.ident(1))))
+
+    def test_a_stream_that_is_saved_to_a_growing_file_lets_the_row_play_it_meanwhile(self):
+        seen = {}
+
+        def download(paths, files, progress=None, cancelled=None, screen=None):
+            progress(5, 600)
+            seen.update(self.stub.library_queue.state((self.echo, self.ident(1))))
+            open(paths['video'], 'wb').write(b'x')
+            return {'video': paths['video'], 'subs': []}
+        self.registry.providers['one'].resolve = lambda e: {'video': {'url': 'http://h/x.m3u8', 'ext': '.mkv'}, 'subs': []}
+        with mock.patch.object(rt, 'download_episode', side_effect=download):
+            self.run_job(1)
+        self.assertEqual((seen['part'], seen['length']), (self.path(1)[:-4] + '.mkv.part', 600))
+
+    def test_an_episode_that_left_the_site_before_its_turn_is_skipped_quietly(self):
+        self.stub.library_queue.enqueue([self.stub._library_job(self.echo, 'gone')])
+        self.settle()
+        self.assertEqual(self.stub.library_queue.states(), {})
+
+    def test_a_finished_download_joins_the_playlist_when_mpv_is_on_that_title(self):
+        rt.set_media_playing(self.echo, self.ident(1))
+        self.addCleanup(rt.clear_media_playing, self.echo, self.ident(1))
+        with mock.patch.object(rt, 'mpv_append_playlist') as append:
+            self.run_job(2)
+        append.assert_called_once_with(self.path(2), 'Echo \u00b7 S01E02 Name 2')
+
+    def test_it_does_not_when_mpv_is_playing_something_else(self):
+        with mock.patch.object(rt, 'mpv_append_playlist') as append:
+            self.run_job(2)
+        append.assert_not_called()
+
+    def test_the_queue_tells_the_main_loop_to_redraw_the_rows(self):
+        self.run_job(1)
+        self.assertIn((self.stub._refresh_library_rows, ()), self.idle)
+
+
+class TestPlaying(Episodes):
+    def setUp(self):
+        super().setUp()
+        self.mocks = {}
+        for name in ('play_media_file', 'mpv_append_playlist'):
+            patcher = mock.patch.object(rt, name)
+            self.mocks[name] = patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(rt.clear_media_playing, self.echo, self.ident(1))
+
+    def play(self):
+        return self.mocks['play_media_file']
+
+    def test_a_click_plays_the_next_episode_and_queues_the_downloaded_ones_behind_it(self):
+        self.have(1, 2, 3)
+        self.stub.on_library_row_clicked(self.echo)
+        self.assertEqual(self.play().call_args.args, (os.path.join(self.dir, '1.mp4'), 'Echo \u00b7 S01E01 Name 1'))
+        self.assertIsNone(self.play().call_args.kwargs['start'])
+        self.assertEqual([c.args for c in self.mocks['mpv_append_playlist'].call_args_list],
+                         [(os.path.join(self.dir, '2.mp4'), 'Echo \u00b7 S01E02 Name 2'), (os.path.join(self.dir, '3.mp4'), 'Echo \u00b7 S01E03 Name 3')])
+        self.stub.popup.hide.assert_called_once_with()
+        self.assertTrue(rt.is_media_playing(self.echo))
+
+    def test_the_number_of_episodes_tmdb_gave_follows_the_number(self):
+        self.store.set_details(self.echo, {'total_episodes': 73}, 1.0)
+        self.have(1)
+        self.stub.on_library_row_clicked(self.echo)
+        self.assertEqual(self.play().call_args.args[1], 'Echo \u00b7 S01E01/73 Name 1')
+
+    def test_only_what_is_on_disk_is_in_the_playlist(self):
+        self.have(1, 3)  # 2 is not on disk
+        self.stub.on_library_row_clicked(self.echo)
+        self.assertEqual(self.play().call_args.args[0], os.path.join(self.dir, '1.mp4'))
+        self.assertEqual([c.args[0] for c in self.mocks['mpv_append_playlist'].call_args_list], [os.path.join(self.dir, '3.mp4')])
+
+    def test_a_watched_episode_is_not_played_again(self):
+        self.have(1, 2, 3)
+        self.store.mark_watched(self.echo, self.ident(1), 1.0)
+        self.stub.on_library_row_clicked(self.echo)
+        self.assertEqual(self.play().call_args.args[0], os.path.join(self.dir, '2.mp4'))
+
+    def test_it_carries_on_from_where_it_stopped_and_the_sleep_setting_goes_with_it(self):
+        self.settings['sleep'] = 1800
+        self.have(1)
+        self.store.set_resume(self.echo, self.ident(1), 125.5)
+        self.stub.on_library_row_clicked(self.echo)
+        kwargs = self.play().call_args.kwargs
+        self.assertEqual((kwargs['start'], kwargs['sleep_seconds']), (125.5, 1800))
+
+    def test_an_episode_not_on_disk_is_downloaded_first_at_the_front_of_the_queue(self):
+        self.stub.library_queue = mock.Mock()
+        self.stub.library_queue.state.return_value = None
+        self.stub.on_library_row_clicked(self.echo)
+        self.play().assert_not_called()
+        (jobs,), kwargs = self.stub.library_queue.enqueue.call_args
+        self.assertEqual(([job.key for job in jobs], kwargs), ([(self.echo, self.ident(1))], {'front': True}))
+
+    def test_one_already_queued_or_downloading_is_left_to_it_and_one_that_failed_is_tried_again(self):
+        self.stub.library_queue = mock.Mock()
+        for state in ('queued', 'downloading'):
+            self.stub.library_queue.state.return_value = {'state': state}
+            self.stub.on_library_row_clicked(self.echo)
+        self.stub.library_queue.enqueue.assert_not_called()
+        self.stub.library_queue.state.return_value = {'state': 'failed', 'error': 'x'}
+        self.stub.on_library_row_clicked(self.echo)
+        self.stub.library_queue.enqueue.assert_called_once()
+
+    def test_what_has_come_of_a_stream_so_far_is_played_when_there_is_enough_of_it(self):
+        part = os.path.join(self.dir, '1.mkv.part')
+        with open(part, 'wb') as f:
+            f.write(b'\0' * 1_600_000)
+        self.stub.library_queue = mock.Mock()
+        self.stub.library_queue.state.return_value = {'state': 'downloading', 'percent': 9, 'part': part, 'length': 2400}
+        self.stub.on_library_row_clicked(self.echo)
+        self.assertEqual((self.play().call_args.args[0], self.play().call_args.kwargs['total_seconds']), (part, 2400))
+        self.stub.library_queue.enqueue.assert_not_called()
+
+    def test_a_stream_whose_length_is_not_known_is_played_but_not_counted_as_watched(self):
+        part = os.path.join(self.dir, '1.mkv.part')
+        with open(part, 'wb') as f:
+            f.write(b'\0' * 1_600_000)
+        self.stub.library_queue = mock.Mock()
+        self.stub.library_queue.state.return_value = {'state': 'downloading', 'percent': 9, 'part': part}
+        self.stub.on_library_row_clicked(self.echo)
+        kwargs = self.play().call_args.kwargs
+        self.assertEqual((self.play().call_args.args[0], kwargs['on_finished'], kwargs['follow'], kwargs['total_seconds']),
+                         (part, None, None, None))
+
+    def test_with_too_little_of_a_stream_nothing_is_played_and_nothing_is_started_twice(self):
+        part = os.path.join(self.dir, '1.mkv.part')
+        with open(part, 'wb') as f:
+            f.write(b'\0' * 100)
+        self.stub.library_queue = mock.Mock()
+        self.stub.library_queue.state.return_value = {'state': 'downloading', 'percent': 1, 'part': part, 'length': 2400}
+        self.stub.on_library_row_clicked(self.echo)
+        self.play().assert_not_called()
+        self.stub.library_queue.enqueue.assert_not_called()
+
+    def test_a_title_with_nothing_left_does_nothing_and_one_that_failed_to_read_is_read_again(self):
+        for number in (1, 2, 3):
+            self.store.mark_watched(self.echo, self.ident(number), 1.0)
+        self.stub.start_library_follow = mock.Mock()
+        self.stub.on_library_row_clicked(self.echo)
+        self.play().assert_not_called()
+        self.stub.start_library_follow.assert_not_called()  # it was read, so nothing is wrong
+        fresh = self.track('tv', 6, 'Zulu')
+        self.stub.library_errors[fresh] = 'down'
+        self.store.merge_episodes(fresh, [])
+        self.stub.on_library_row_clicked(fresh)  # nothing to watch and nothing read, with an error: this is the retry
+        self.stub.start_library_follow.assert_called_once_with()
+
+    def test_a_film_has_no_playlist(self):
+        film = self.track('movie', 4, 'Delta')
+        self.store.merge_episodes(film, rt.episode_rows([film_episode()]))
+        path = os.path.join(self.dir, 'delta.mp4')
+        open(path, 'wb').close()
+        self.store.set_file(film, FILM_PAGE, path)
+        self.stub.on_library_row_clicked(film)
+        self.assertEqual(self.play().call_args.args, (path, 'Delta'))
+        self.mocks['mpv_append_playlist'].assert_not_called()
+        self.assertFalse(rt.is_media_playing(film))
+
+    def test_watching_an_episode_through_marks_it_and_keeps_the_next_ones_ready(self):
+        self.settings['ahead'] = 1
+        self.have(1)
+        self.stub.library_queue = mock.Mock()
+        self.stub._on_library_played(self.echo, self.ident(1), 100.0, 0.0)
+        self.assertEqual([e['episode'] for e in self.store.next_unwatched(self.echo, 9)], [2, 3])
+        self.assertEqual([job.key for job in self.stub.library_queue.enqueue.call_args.args[0]], [(self.echo, self.ident(2))])
+
+    def test_stopping_part_of_the_way_remembers_the_place_and_marks_nothing(self):
+        self.stub._on_library_played(self.echo, self.ident(1), 30.0, 600.0, {'position': 300.0, 'played': 300.0, 'duration': 1000.0})
+        episode = self.store.episode(self.echo, self.ident(1))
+        self.assertEqual((episode['resume'], episode['played']), (rt.resume_point(300.0, watched=False), None))
+
+    def test_where_it_carried_on_from_counts_as_seen(self):
+        """40 s played of a 100 s file is not half of it, unless it carried on from 55 s: then 95 % of it was seen."""
+        info = {'played': 40.0, 'duration': 100.0, 'position': 99.0}
+        self.stub._on_library_played(self.echo, self.ident(1), 99.0, 1, dict(info), None)
+        self.assertIsNone(self.store.episode(self.echo, self.ident(1))['played'])  # only 40 % of it was played
+        self.stub._on_library_played(self.echo, self.ident(1), 99.0, 1, dict(info), 55.0)
+        self.assertIsNotNone(self.store.episode(self.echo, self.ident(1))['played'])
+
+    def test_nothing_seen_changes_nothing(self):
+        self.store.set_resume(self.echo, self.ident(1), 50.0)
+        self.stub._on_library_played(self.echo, self.ident(1), 0.0, 900.0, {})
+        self.assertEqual(self.store.episode(self.echo, self.ident(1))['resume'], 50.0)
+
+    def test_when_playback_ends_the_row_stops_saying_playing(self):
+        rt.set_media_playing(self.echo, self.ident(1))
+        self.stub._on_library_played(self.echo, self.ident(1), 0.0, 900.0, {})
+        self.assertFalse(rt.is_media_playing(self.echo))
+
+    def test_mark_unwatched_puts_it_back_stops_a_removal_and_replans(self):
+        self.store.mark_watched(self.echo, self.ident(1), 1.0)
+        self.store.set_remove_at(self.echo, 5.0)
+        self.stub._plan_library_downloads = mock.Mock()
+        self.assertTrue(self.stub.mark_library_unwatched(self.echo, self.ident(1)))
+        self.assertFalse(self.stub.mark_library_unwatched(self.echo, self.ident(1)))
+        self.assertEqual(self.store.counts(self.echo)[0], 3)
+        self.assertIsNone(self.store.remove_at(self.echo))
+        self.stub._plan_library_downloads.assert_called_once_with()
+
+    def test_the_watcher_follows_mpv_on_to_the_next_episode_of_the_title(self):
+        self.have(1, 2)
+        self.stub.on_library_row_clicked(self.echo)
+        session = self.stub._library_session
+        got = self.stub._follow_library_playback(self.echo, session, os.path.join(self.dir, '2.mp4'))
+        self.assertEqual(set(got), {'on_stopped', 'on_finished'})
+        self.assertIsNone(self.stub._follow_library_playback(self.echo, session, '/somewhere/else.mp4'))
+        self.assertIsNone(self.stub._follow_library_playback(self.echo, object(), os.path.join(self.dir, '2.mp4')))
+
+    def test_a_followed_episode_is_marked_when_it_is_watched_through(self):
+        self.have(1, 2)
+        self.stub.on_library_row_clicked(self.echo)
+        got = self.stub._follow_library_playback(self.echo, self.stub._library_session, os.path.join(self.dir, '2.mp4'))
+        got['on_finished'](100.0, 0.0)
+        self.run_idle()
+        self.assertIsNotNone(self.store.episode(self.echo, self.ident(2))['played'])
+
+
+class TestPruning(Episodes):
+    def setUp(self):
+        super().setUp()
+        self.have(1, 2, 3)
+        for number in (1, 2, 3):
+            self.store.mark_watched(self.echo, self.ident(number), float(number))
+
+    def test_without_behind_every_file_stays(self):
+        self.stub._prune_library_files(self.echo)
+        self.stub._trash_episode_files.assert_not_called()
+
+    def test_with_behind_only_the_latest_watched_keep_their_files(self):
+        self.settings['behind'] = 1
+        self.stub._prune_library_files(self.echo)
+        self.assertEqual([c.args[0]['video'] for c in self.stub._trash_episode_files.call_args_list],
+                         [os.path.join(self.dir, '1.mp4'), os.path.join(self.dir, '2.mp4')])
+        self.assertEqual([e['video'] is None for e in self.store.episodes(self.echo)], [True, True, False])
+
+    def test_behind_zero_sends_every_watched_file_to_the_trash(self):
+        self.settings['behind'] = 0
+        self.stub._prune_library_files(self.echo)
+        self.assertEqual(self.stub._trash_episode_files.call_count, 3)
+
+    def test_a_file_that_cannot_be_trashed_stays_known(self):
+        self.settings['behind'] = 0
+        self.stub._trash_episode_files.return_value = False
+        self.stub._prune_library_files(self.echo)
+        self.assertTrue(all(e['video'] for e in self.store.episodes(self.echo)))
+
+    def test_a_film_is_not_pruned_this_way(self):
+        film = self.track('movie', 4, 'Delta')
+        self.store.merge_episodes(film, rt.episode_rows([film_episode()]))
+        self.store.set_file(film, FILM_PAGE, '/x.mp4')
+        self.store.mark_watched(film, FILM_PAGE, 1.0)
+        self.settings['behind'] = 0
+        self.stub._trash_episode_files.reset_mock()
+        self.stub._prune_library_files(film)
+        self.stub._trash_episode_files.assert_not_called()
+
+
+class TestFilms(FollowingCase):
+    def setUp(self):
+        super().setUp()
+        self.film = self.track('movie', 4, 'Delta')
+        self.store.merge_episodes(self.film, rt.episode_rows([film_episode()]))
+        self.path = os.path.join(self.dir, 'delta.mp4')
+        open(self.path, 'wb').close()
+        self.store.set_file(self.film, FILM_PAGE, self.path, ['/delta.srt'])
+
+    def watch(self):
+        self.stub._on_library_played(self.film, FILM_PAGE, 100.0, 0.0)
+
+    def test_a_film_watched_through_is_to_be_removed_after_the_grace_period(self):
+        before = time.time()
+        self.watch()
+        self.assertGreaterEqual(self.store.remove_at(self.film), before + 3600)
+        self.assertEqual(self.store.watch_keys(), [self.film])  # still there, so that it can be put back
+        self.stub._trash_episode_files.assert_not_called()
+
+    def test_with_no_grace_it_goes_at_once(self):
+        self.settings['grace'] = 0
+        self.watch()
+        self.assertEqual(self.stub._trash_episode_files.call_args.args[0], {'video': self.path, 'subs': ['/delta.srt']})
+        self.assertEqual(self.store.mark_of(self.film)['state'], 'seen')
+        self.assertEqual((self.store.episodes(self.film), self.store.watch_keys()), ([], []))
+
+    def test_when_the_grace_period_is_over_the_file_goes_to_the_trash_and_the_film_to_seen(self):
+        self.watch()
+        self.assertEqual(self.stub.remove_due_films(), [])
+        self.store.set_remove_at(self.film, time.time() - 1)
+        self.assertEqual(self.stub.remove_due_films(), [self.film])
+        self.assertEqual(self.store.mark_of(self.film)['state'], 'seen')
+        self.assertEqual(self.store.episodes(self.film), [])
+        self.assertIsNone(self.store.follow(self.film))  # not tracked, so not followed
+
+    def test_a_film_whose_file_cannot_go_to_the_trash_is_left_and_tried_again_in_an_hour(self):
+        self.watch()
+        self.store.set_remove_at(self.film, time.time() - 1)
+        self.stub._trash_episode_files.return_value = False
+        before = time.time()
+        self.assertEqual(self.stub.remove_due_films(), [])
+        self.assertGreaterEqual(self.store.remove_at(self.film), before + 3600)
+        self.assertEqual(self.store.mark_of(self.film)['state'], 'track')
+        self.assertEqual(len(self.store.episodes(self.film)), 1)
+
+    def test_a_film_that_is_not_watched_through_any_more_is_not_removed(self):
+        self.watch()
+        self.stub.mark_library_unwatched(self.film, FILM_PAGE)
+        self.store.set_remove_at(self.film, time.time() - 1)  # (a removal left over from before)
+        self.assertEqual(self.stub.remove_due_films(), [])
+        self.stub._trash_episode_files.assert_not_called()
+
+    def test_i_didnt_finish_it_keeps_the_film(self):
+        self.watch()
+        self.stub.mark_library_unwatched(self.film, FILM_PAGE)
+        self.assertIsNone(self.store.remove_at(self.film))
+        self.assertEqual(self.store.counts(self.film)[0], 1)
+
+    def test_a_show_is_never_removed_this_way(self):
+        show = self.track('tv', 5, 'Echo')
+        self.store.merge_episodes(show, rt.episode_rows([site_episode(1, 1)]))
+        self.store.mark_watched(show, site_episode(1, 1)['id'], 1.0)
+        self.store.set_remove_at(show, time.time() - 1)
+        self.stub.remove_due_films()
+        self.assertEqual(self.store.mark_of(show)['state'], 'track')
+
+    def test_removing_it_by_hand_stops_its_download_trashes_the_file_and_puts_it_in_seen(self):
+        self.watch()
+        with mock.patch.object(self.stub.library_queue, 'cancel_group') as cancel:
+            self.assertTrue(self.stub._remove_film(self.film))
+        cancel.assert_called_once_with(self.film, wait=5)
+        self.assertEqual(self.store.mark_of(self.film)['state'], 'seen')
+
+
+class TestStopAndStart(Episodes):
+    def test_stopping_sends_the_title_to_seen_stops_its_downloads_and_keeps_its_episodes_and_files(self):
+        self.have(1)
+        with mock.patch.object(self.stub.library_queue, 'cancel_group') as cancel:
+            self.stub.library_stop(self.echo)
+        cancel.assert_called_once_with(self.echo)
+        self.assertEqual(self.store.mark_of(self.echo)['state'], 'seen')
+        self.assertEqual(len(self.store.episodes(self.echo)), 3)
+        self.assertTrue(self.store.episode(self.echo, self.ident(1))['video'])
+
+    def test_tracking_it_again_goes_on_where_it_was(self):
+        self.store.mark_watched(self.echo, self.ident(1), 1.0)
+        self.stub.library_stop(self.echo)
+        self.stub.library_choose(self.echo)
+        self.assertEqual(self.store.counts(self.echo), (2, 0, 3))
+
+    def test_choosing_a_title_looks_for_it_at_once(self):
+        self.stub.start_library_follow = mock.Mock()
+        self.stub.library_choose(self.echo)
+        self.stub.start_library_follow.assert_called_once_with()
+
+    def test_a_start_skips_what_is_before_it_and_replans_the_downloads(self):
+        self.settings['ahead'] = 1
+        with mock.patch.object(self.stub.library_queue, 'enqueue') as enqueue:
+            self.assertTrue(self.stub.library_set_start(self.echo, (1, 3)))
+            deadline = time.time() + 10
+            while not enqueue.called and time.time() < deadline:
+                time.sleep(0.01)
+        self.assertEqual([job.key for job in enqueue.call_args.args[0]], [(self.echo, self.ident(3))])
+        self.assertEqual(self.store.mark_of(self.echo)['start'], (1, 3))
+        self.assertIn((self.stub._refresh_library_rows, (True,)), self.idle)
+
+    def test_the_beginning_gives_back_what_was_skipped(self):
+        self.stub.library_set_start(self.echo, (1, 3))
+        self.stub.library_set_start(self.echo, None)
+        self.assertEqual(self.store.counts(self.echo)[0], 3)
+
+    def test_a_start_on_a_title_that_is_not_tracked_is_refused(self):
+        self.stub.library_stop(self.echo)
+        self.assertFalse(self.stub.library_set_start(self.echo, (1, 3)))
+
+
+class TestWhatWatchLists(Episodes):
+    def counts(self):
+        return self.store.watch_counts()
+
+    def test_a_title_with_something_to_watch_is_listed(self):
+        self.assertEqual(self.stub.library_watch_keys(self.counts()), [self.echo])
+
+    def test_one_with_everything_watched_is_not_until_something_downloads_or_a_film_waits_to_go(self):
+        for number in (1, 2, 3):
+            self.store.mark_watched(self.echo, self.ident(number), 1.0)
+        self.assertEqual(self.stub.library_watch_keys(self.counts()), [])
+        with mock.patch.object(self.stub.library_queue, 'states', return_value={(self.echo, 'x'): {'state': 'queued'}}):
+            self.assertEqual(self.stub.library_watch_keys(self.counts()), [self.echo])
+
+    def test_a_title_that_is_not_tracked_is_not_listed(self):
+        self.stub.library_stop(self.echo)
+        self.assertEqual(self.stub.library_watch_keys(self.counts()), [])
+
+    def test_what_can_be_watched_now_comes_before_what_is_still_downloading_the_one_tracked_last_first_within_each(self):
+        first = self.track('tv', 6, 'Zulu', when=9.0)
+        self.store.merge_episodes(first, rt.episode_rows([site_episode(1, 1)]))
+        self.assertEqual(self.stub.library_watch_keys(self.counts()), [first, self.echo])
+        self.have(1)
+        self.assertEqual(self.stub.library_watch_keys(self.counts()), [self.echo, first])
+
+    def test_the_view_of_a_row_is_the_one_the_words_make_of_what_is_kept(self):
+        self.store.mark_watched(self.echo, self.ident(1), 1.0)
+        name, text, stats, tooltip, color = self.stub.library_row_view(self.echo, self.counts()[self.echo])
+        self.assertEqual((name, text, stats, color), ('Echo', 'S01E02 Name 2', 'not downloaded', 'idle'))
+        self.assertIn('Last watched: S01E01 Name 1', tooltip)
+        self.stub.library_errors[self.echo] = 'site down'
+        self.assertIn('Last check failed: site down', self.stub.library_row_view(self.echo, self.counts()[self.echo])[3])
+
+    def test_a_film_to_be_removed_says_how_long_it_has_left(self):
+        film = self.track('movie', 4, 'Delta')
+        self.store.merge_episodes(film, rt.episode_rows([film_episode()]))
+        self.store.mark_watched(film, FILM_PAGE, 1.0)
+        self.store.set_remove_at(film, time.time() + 7200)
+        name, text, stats, _tooltip, color = self.stub.library_row_view(film, self.counts()[film])
+        self.assertEqual((text, color), ('all watched', 'idle'))
+        self.assertIn(stats, ('removed in 2 h', 'removed in 1 h 59 m'))
+
+
+if __name__ == '__main__':
+    unittest.main()
