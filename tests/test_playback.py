@@ -744,6 +744,50 @@ class TestResumePoint(unittest.TestCase):
         self.assertEqual(rt.resume_point(rt.RESUME_MIN_SECONDS, watched=False), rt.RESUME_MIN_SECONDS - rt.RESUME_REWIND_SECONDS)
 
 
+class TestAppendingToThePlaylist(unittest.TestCase):
+    """Each file appended has its own title: `force-media-title` as a property is global, and setting it after an append
+    renamed the episode that was playing (and every one after it) to the title of the last one appended."""
+
+    def setUp(self):
+        rt._mpv_version_cache.clear()
+        self.addCleanup(rt._mpv_version_cache.clear)
+
+    def append(self, version, title='Echo \u00b7 S01E02 Name', answers=(True,)):
+        with mock.patch.object(rt.subprocess, 'run', return_value=mock.Mock(stdout=version)), \
+                mock.patch.object(rt, '_mpv_ipc', side_effect=list(answers)) as ipc:
+            result = rt.mpv_append_playlist('/v/b.mp4', title)
+        return result, [call.args[0] for call in ipc.call_args_list]
+
+    def test_a_new_mpv_gets_the_title_as_an_option_of_the_file_after_the_index(self):
+        result, calls = self.append('mpv 0.41.0')
+        self.assertTrue(result)
+        self.assertEqual(calls, [[['loadfile', '/v/b.mp4', 'append-play', -1, 'force-media-title=%19%Echo \u00b7 S01E02 Name']]])
+
+    def test_an_mpv_older_than_0_38_gets_it_straight_after_the_flags(self):
+        _result, calls = self.append('mpv 0.37.0')
+        self.assertEqual(calls[0][0][:4], ['loadfile', '/v/b.mp4', 'append-play', 'force-media-title=%19%Echo \u00b7 S01E02 Name'])
+
+    def test_the_global_property_is_never_set(self):
+        for version in ('mpv 0.41.0', 'mpv 0.37.0'):
+            rt._mpv_version_cache.clear()
+            _result, calls = self.append(version)
+            self.assertFalse([c for batch in calls for c in batch if c[0] == 'set_property'], version)
+
+    def test_a_title_with_commas_colons_and_percent_signs_is_counted_in_bytes(self):
+        title = '\u00c9cho: 50% off, S01E02'
+        _result, calls = self.append('mpv 0.41.0', title)
+        self.assertEqual(calls[0][0][-1], f'force-media-title=%{len(title.encode())}%{title}')
+        self.assertEqual(len(title.encode()), len(title) + 1)  # the byte count is not the character count
+
+    def test_an_mpv_that_refuses_the_option_gets_the_file_without_it_and_the_title_is_left_alone(self):
+        result, calls = self.append('mpv 0.41.0', answers=(False, True))
+        self.assertTrue(result)
+        self.assertEqual(calls[1], [['loadfile', '/v/b.mp4', 'append-play']])
+
+    def test_an_mpv_that_cannot_be_reached_is_false(self):
+        self.assertFalse(self.append('mpv 0.41.0', answers=(False, False))[0])
+
+
 class TestLoadingWithAStart(unittest.TestCase):
     def setUp(self):
         rt._mpv_version_cache.clear()

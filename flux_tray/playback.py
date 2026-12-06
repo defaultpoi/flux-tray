@@ -274,11 +274,22 @@ def _load_in_mpv(stream_url, title, start=None):
     return False
 
 
+def _mpv_option_value(text):
+    """A value for loadfile's options, which are a comma separated list: mpv reads a value that starts with `%n%` as the next
+    n bytes, whatever they hold (commas, colons, percent signs)."""
+    return f'%{len(text.encode())}%{text}'
+
+
 def mpv_append_playlist(path, title):
-    """Appends a file to the shared mpv's playlist via IPC.
+    """Appends a file to the shared mpv's playlist via IPC, under its own title.
     Used for series: when a new episode is downloaded or when starting a series,
-    append subsequent episodes so 'next' in mpv works."""
-    return _mpv_ipc([['loadfile', path, 'append-play'], ['set_property', 'force-media-title', title]])
+    append subsequent episodes so 'next' in mpv works. The title is an option of that file
+    alone: `force-media-title` as a property is global, and setting it here renamed the
+    episode that was playing, and every one after it, to the title of the last one appended.
+    If mpv does not take the option the file is appended with the title mpv gives it."""
+    index = [-1] if _mpv_loadfile_has_index() else []
+    titled = ['loadfile', path, 'append-play'] + index + [f'force-media-title={_mpv_option_value(title)}']
+    return _mpv_ipc([titled]) or _mpv_ipc([['loadfile', path, 'append-play']])
 
 
 def _mpv_get_properties(names, timeout=2.0, socket_path=None):
