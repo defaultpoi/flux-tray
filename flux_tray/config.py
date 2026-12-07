@@ -89,43 +89,25 @@ def ensure_config():
             "# installed as dependencies that nothing needs any more, `xbps-query -O`).\n"
             "\n"
             "[media]\n"
-            "# Series and movies (podcasts are in [podcasts], below): the app checks these\n"
-            "# sources, keeps the next unwatched episodes downloaded (with subtitles) and plays\n"
-            "# them in mpv.\n"
+            "# Series and movies: Discover, Track, Seen and Watch read TMDb (they need tmdb_key); the app looks\n"
+            "# for the titles you track on the sites of the providers (addons/media-plugins of the checkout),\n"
+            "# keeps the next unwatched episodes downloaded (with subtitles) and plays them in mpv.\n"
+            "# Podcasts are in [podcasts], below.\n"
             "# path=<folder> downloads go to (default ~/videos)\n"
             "# interval=<minutes> between checks (default 60, minimum 10)\n"
-            "# ahead=<n> unwatched episodes kept downloaded per source and per podcast (default 2;\n"
+            "# ahead=<n> unwatched episodes kept downloaded per title and per podcast (default 2;\n"
             "# 0 downloads only when you click)\n"
             "# screen=<width>x<height> the video size to download: the best that fits it, or the\n"
             "# smallest there is when none does (default: the monitor's own size)\n"
             "# ytdlp=<arguments> added to every yt-dlp run, e.g. -S res:720 --cookies-from-browser firefox\n"
-            "# discovery=<source> [movie|series], ...: what the discovery list shows, e.g.\n"
-            "# discovery=https://www.imdb.com/chart/moviemeter/ movie, https://www.imdb.com/chart/tvmeter/ series\n"
-            "# (default: what the plugins that have a fetch_discovery function find on their sites)\n"
-            "# discovery_types=movies,series (comma-separated; default: movies,series)\n"
-            "# tmdb_key=<API Read Access Token> (themoviedb.org): with a key, TMDb is asked too, for\n"
-            "# posters, ratings and ids (discovery list, hover preview) and for its own charts:\n"
-            "# discovery=..., tmdb-charts:trending-movie movie, tmdb-charts:trending-tv series\n"
-            "# omdb_key=<key> (omdbapi.com): adds the IMDb rating; alone, it finds titles by name\n"
+            "# tmdb_key=<API Read Access Token> (themoviedb.org): the token Discover and Track read TMDb with\n"
+            "# omdb_key=<key> (omdbapi.com): adds the IMDb rating to the hover of a title\n"
             "# omdb_daily_limit=<n> requests to OMDb a day (default 1000, the free key's)\n"
-            "# One source per line: url|display name (optional)|order (optional)\n"
-            "#   url: an archive.org collection or item (https://archive.org/details/...),\n"
-            "#        a YouTube channel, playlist or video, or the RSS or Atom feed of a series (with\n"
-            "#        |oldest: a feed that starts at its latest episode is a podcast, see [podcasts]).\n"
-            "#        yt-dlp:<url> reads any other site yt-dlp supports, and a plugin in\n"
-            "#        addons/media-plugins of the checkout can add more (see the README)\n"
-            "#   order: oldest (a series, from its first episode; the default for archive.org)\n"
-            "#          A source that starts at its latest episode (newest, the default for feeds) was a\n"
-            "#          podcast: those are read from [podcasts] now, and such a line here is not read.\n"
-            "# https://archive.org/details/some-collection|Some Series\n"
-            "# engine=new: the library being built in its place (docs/MEDIA-PLAN.md): Discover, Track and Seen\n"
-            "# come from TMDb (needs tmdb_key) and what you do with them is kept in media.db. Watch is still\n"
-            "# the old one, and nothing is downloaded for a tracked title yet (default: engine=old)\n"
-            "# queue=<id of your TMDb list>: with engine=new, the list you edit on themoviedb.org. A title on it\n"
+            "# queue=<id of your TMDb list>: the list you edit on themoviedb.org. A title on it\n"
             "# is tracked; a comment on it can say seen, or from S02E05 (where a show is to be started)\n"
             "\n"
             "[catalogs]\n"
-            "# With engine=new: what Discover lists, one per line, source|display name (optional)|order (optional).\n"
+            "# What Discover lists, one per line, source|display name (optional)|order (optional).\n"
             "#   source: trending (TMDb's trending titles of the day, the default when there is no line here)\n"
             "#           or list:<id> (a public TMDb list, or your own private one)\n"
             "#   order: for a list, one of TMDb's, e.g. vote_average.desc (default: the list's own order)\n"
@@ -749,10 +731,25 @@ def tmdb_key():
     return _media_setting('tmdb_key') or None
 
 
-def media_engine():
-    """'new' when [media] has `engine=new` (the library being built instead of the old discovery and watch list), else
-    'old'."""
-    return 'new' if (_media_setting('engine') or '').lower() == 'new' else 'old'
+LEFTOVER_MEDIA_SETTINGS = ('engine', 'discovery', 'discovery_types')  # settings of the old media code: nothing reads them
+
+
+def leftover_media_settings():
+    """[name] of the settings of the old media code (`engine=`, `discovery=`, `discovery_types=`) that [media] still has,
+    in config order: nothing reads them any more."""
+    found = []
+    for line in _read_config_sections()['media']:
+        key, sep, _val = line.partition('=')
+        name = key.strip().lower()
+        if sep and name in LEFTOVER_MEDIA_SETTINGS and name not in found:
+            found.append(name)
+    return found
+
+
+def leftover_media_sources():
+    """[(source, display name or None)] of the source lines [media] still has (podcasts, series and films of the old media
+    code), in config order: nothing reads them any more."""
+    return [(url, name) for url, name, _order in load_media_sources()]
 
 
 def queue_list_id():

@@ -9,8 +9,10 @@ import threading
 import time
 
 from ..config import load_media_settings, tmdb_key
+from ..desktop import move_to_trash, primary_monitor_size
 from ..dlqueue import DownloadJob, DownloadQueue
-from ..gi_env import GLib, Gtk, Pango
+from ..fileutil import remove_empty_dirs
+from ..gi_env import Gdk, GLib, Gtk, Pango
 from ..hls import DownloadCancelled, is_hls
 from ..library import follow_due, is_released, look_due, today
 from ..log import _log
@@ -21,7 +23,7 @@ from ..playback import (
     resume_point, set_media_playing,
 )
 from ..providers import episode_rows, find_page
-from ..screen import media_target_size
+from ..screen import media_target_size, remember_screen_size
 from ..tmdb import TmdbError, read_follow
 from ..watching import is_listed_in_watch, watch_row_view
 from .rows import describe_media_error, duration_text
@@ -38,6 +40,24 @@ class FollowingMixin:
         self._library_follow_running = False
         self._library_follow_again = False  # a pass was asked for while one was running
         self._library_session = None  # what the last click on a row started (see _follow_library_playback)
+
+    def _measure_screen(self):
+        """Remembers the monitor's size for the download threads, which choose how large a video to fetch by it, now and
+        whenever the monitors change."""
+        remember_screen_size(primary_monitor_size())
+        screen = Gdk.Screen.get_default()
+        if screen is not None:
+            screen.connect('monitors-changed', lambda *_: remember_screen_size(primary_monitor_size()))
+
+    def _trash_episode_files(self, files):
+        """Moves the video and subtitles of one episode to the Trash, and the folders that leaves empty. True when none of
+        them is left where it was."""
+        root = load_media_settings()['path']
+        paths = [p for p in [files.get('video')] + list(files.get('subs') or []) if isinstance(p, str)]
+        moved = [move_to_trash(path, root) for path in paths]
+        for path in paths:
+            remove_empty_dirs(os.path.dirname(path), root)
+        return all(moved)
 
     # ---- looking for the titles and their episodes --------------------------------
 

@@ -1637,7 +1637,7 @@
           "hexpand": true,
           "markup": true,
           "sensitive": true,
-          "text": "<b>Media</b> <span size=\"small\">(1)</span>",
+          "text": "<b>Media</b>",
           "type": "Label",
           "visible": true,
           "wrap": false,
@@ -1674,70 +1674,6 @@
            {
             "children": [
              {
-              "children": [
-               {
-                "activatable": true,
-                "attrs": {
-                 "media_source": "https://media.example/series.xml"
-                },
-                "children": [
-                 {
-                  "children": [
-                   {
-                    "ellipsize": "none",
-                    "markup": true,
-                    "sensitive": true,
-                    "text": "<span foreground=\"#808080\">●</span>",
-                    "type": "Label",
-                    "visible": true,
-                    "wrap": false,
-                    "xalign": 0.5
-                   },
-                   {
-                    "ellipsize": "end",
-                    "markup": true,
-                    "sensitive": true,
-                    "text": "<span foreground=\"#000000\"><b>Example Series</b> - S01E01 Pilot</span>",
-                    "type": "Label",
-                    "visible": true,
-                    "wrap": false,
-                    "xalign": 0.0
-                   },
-                   {
-                    "ellipsize": "none",
-                    "markup": true,
-                    "sensitive": true,
-                    "text": "<span foreground=\"#000000\">- not downloaded</span>",
-                    "type": "Label",
-                    "visible": true,
-                    "wrap": false,
-                    "xalign": 0.5
-                   },
-                   {
-                    "hexpand": true,
-                    "sensitive": true,
-                    "type": "Box",
-                    "visible": true
-                   }
-                  ],
-                  "margins": [
-                   3,
-                   3,
-                   0,
-                   0
-                  ],
-                  "sensitive": true,
-                  "type": "Box",
-                  "visible": true
-                 }
-                ],
-                "selectable": false,
-                "sensitive": true,
-                "tooltip": "S01E01 Pilot\nClick to download\n2 unwatched",
-                "type": "ListBoxRow",
-                "visible": true
-               }
-              ],
               "sensitive": true,
               "type": "ListBox",
               "visible": true

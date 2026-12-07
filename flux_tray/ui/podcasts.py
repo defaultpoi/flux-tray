@@ -7,7 +7,7 @@ import threading
 import time as time_module
 
 from ..gi_env import GLib, Gdk, Gio, Gtk, Pango
-from ..config import load_media_settings, load_podcast_sources, remove_podcast_sources
+from ..config import leftover_media_sources, load_media_settings, load_podcast_sources, remove_podcast_sources
 from ..constants import CONFIG_FILE, MEDIA_CONFIG_DEBOUNCE_MS
 from ..dlqueue import DownloadJob, DownloadQueue
 from ..hls import DownloadCancelled
@@ -430,17 +430,17 @@ class PodcastsMixin:
         return shown if self._shown_podcast_urls(errors=False) else []
 
     def podcast_notice(self):
-        """A line for the top of the accordion while podcast lines are still in [media], where they are not read any
-        more (they were podcasts until the podcasts moved to [podcasts]); '' when there are none."""
-        leftover = self._leftover_podcast_lines()
+        """A line for the top of the accordion while source lines are still in [media], where they are not read any more
+        (podcasts moved to [podcasts]; a series or a film is tracked from Discover); '' when there are none."""
+        leftover = leftover_media_sources()
         if not leftover:
             self._podcast_notice_logged = None
             return ''
         names = [name or url for url, name in leftover]
         shown = ', '.join(names[:NOTICE_NAMES_SHOWN]) + (f' and {len(names) - NOTICE_NAMES_SHOWN} more' if len(names) > NOTICE_NAMES_SHOWN else '')
-        text = (f'{_count_text(len(names), "podcast is", "podcasts are")} still in [media], where '
+        text = (f'{_count_text(len(names), "line is", "lines are")} still in [media], where '
                 f'{"it is" if len(names) == 1 else "they are"} not read any more: {shown}. '
-                'Move the line to [podcasts] in config.conf.')
+                'Move a podcast to [podcasts] in config.conf; a series or a film is tracked from Discover.')
         if self._podcast_notice_logged != names:
             self._podcast_notice_logged = names
             _log(text)
@@ -517,7 +517,7 @@ class PodcastsMixin:
 # ===== PodcastAccordion: the podcasts with something to watch ================
 
 class PodcastAccordion:
-    """A slide-up accordion like MediaAccordion, with one list: the podcasts that have episodes to watch, under a notice
+    """A slide-up accordion like LibraryAccordion, with one list: the podcasts that have episodes to watch, under a notice
     while podcast lines are still in [media]. It is not shown at all while there is nothing to show, so it appears only
     when something is new."""
 
@@ -585,7 +585,7 @@ class PodcastAccordion:
 
     def dispose(self):
         """Called before the popup that holds this accordion is destroyed: destroying the popup alone leaves the rows alive
-        (see MediaAccordion.dispose)."""
+        (see LibraryAccordion.dispose)."""
         _destroy_rows(self.listbox)
 
     def refresh(self):

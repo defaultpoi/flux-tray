@@ -1006,5 +1006,27 @@ class TestWhatWatchLists(Episodes):
         self.assertIn(stats, ('removed in 2 h', 'removed in 1 h 59 m'))
 
 
+class TestMeasuringTheScreen(unittest.TestCase):
+    def test_the_monitor_is_measured_at_the_start_and_again_when_monitors_change(self):
+        stub = type('Stub', (), {})()
+        stub._measure_screen = rt.FluxTray._measure_screen.__get__(stub)
+        with mock.patch.object(rt, 'primary_monitor_size', side_effect=[(1366, 768), (1920, 1080)]), mock.patch.object(rt, 'remember_screen_size') as remember, \
+                mock.patch.object(rt.Gdk.Screen, 'get_default') as get_screen:
+            stub._measure_screen()
+            remember.assert_called_once_with((1366, 768))
+            handler = get_screen.return_value.connect.call_args
+            self.assertEqual(handler.args[0], 'monitors-changed')
+            handler.args[1](get_screen.return_value)  # a monitor was plugged in
+        self.assertEqual([c.args[0] for c in remember.call_args_list], [(1366, 768), (1920, 1080)])
+
+    def test_without_a_screen_object_nothing_is_connected_and_nothing_breaks(self):
+        stub = type('Stub', (), {})()
+        stub._measure_screen = rt.FluxTray._measure_screen.__get__(stub)
+        with mock.patch.object(rt, 'primary_monitor_size', return_value=None), mock.patch.object(rt, 'remember_screen_size') as remember, \
+                mock.patch.object(rt.Gdk.Screen, 'get_default', return_value=None):
+            stub._measure_screen()
+        remember.assert_called_once_with(None)
+
+
 if __name__ == '__main__':
     unittest.main()

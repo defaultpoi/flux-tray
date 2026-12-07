@@ -64,7 +64,6 @@ class Stub:
         self.popup = mock.MagicMock()
         self.popup.get_visible.return_value = False
         self.note_request_failure = mock.Mock()
-        self._leftover_podcast_lines = mock.Mock(return_value=[])
         self._trash_episode_files = mock.Mock(return_value=True)
         self._media_rows_removed = mock.Mock(return_value=False)
         self._show_row_menu = mock.Mock()
@@ -88,7 +87,8 @@ class PodcastCase(unittest.TestCase):
         self.idle = []
         for name, value in (('load_podcast_sources', mock.Mock(side_effect=lambda: list(self.sources))),
                             ('load_media_settings', mock.Mock(side_effect=lambda: dict(self.settings))),
-                            ('media_target_size', mock.Mock(return_value=None))):
+                            ('media_target_size', mock.Mock(return_value=None)),
+                            ('leftover_media_sources', mock.Mock(return_value=[]))):
             patcher = mock.patch.object(rt, name, value)
             setattr(self, name, patcher.start())
             self.addCleanup(patcher.stop)
@@ -320,31 +320,32 @@ class TestCheckRequests(PodcastCase):
 
 
 class TestNoticeOfTheNewSection(PodcastCase):
-    def test_nothing_is_said_without_podcast_lines_left_in_media(self):
+    def test_nothing_is_said_without_source_lines_left_in_media(self):
         self.assertEqual(self.stub.podcast_notice(), '')
 
     def test_one_line_left_is_named_and_says_where_to_move_it(self):
-        self.stub._leftover_podcast_lines.return_value = [('https://old.example/feed.xml', 'Old Pod')]
+        self.leftover_media_sources.return_value = [('https://old.example/feed.xml', 'Old Pod')]
         text = self.stub.podcast_notice()
-        self.assertIn('1 podcast is still in [media]', text)
+        self.assertIn('1 line is still in [media]', text)
         self.assertIn('Old Pod', text)
         self.assertIn('[podcasts]', text)
+        self.assertIn('Discover', text)
 
     def test_a_line_without_a_name_is_named_by_its_address_and_many_are_counted(self):
-        self.stub._leftover_podcast_lines.return_value = [(f'https://old.example/{n}.xml', None if n == 0 else f'Pod {n}') for n in range(7)]
+        self.leftover_media_sources.return_value = [(f'https://old.example/{n}.xml', None if n == 0 else f'Pod {n}') for n in range(7)]
         text = self.stub.podcast_notice()
-        self.assertIn('7 podcasts are still in [media]', text)
+        self.assertIn('7 lines are still in [media]', text)
         self.assertIn('https://old.example/0.xml, Pod 1, Pod 2, Pod 3 and 3 more', text)
 
     def test_it_is_written_to_the_log_once_until_the_lines_change(self):
-        self.stub._leftover_podcast_lines.return_value = [('https://old.example/feed.xml', 'Old Pod')]
+        self.leftover_media_sources.return_value = [('https://old.example/feed.xml', 'Old Pod')]
         with mock.patch.object(rt, '_log') as log:
             self.stub.podcast_notice()
             self.stub.podcast_notice()
             self.assertEqual(log.call_count, 1)
-            self.stub._leftover_podcast_lines.return_value = []
+            self.leftover_media_sources.return_value = []
             self.stub.podcast_notice()
-            self.stub._leftover_podcast_lines.return_value = [('https://old.example/feed.xml', 'Old Pod')]
+            self.leftover_media_sources.return_value = [('https://old.example/feed.xml', 'Old Pod')]
             self.stub.podcast_notice()
         self.assertEqual(log.call_count, 2)
 
@@ -1078,7 +1079,7 @@ class TestAccordion(PodcastCase):
         self.assertFalse(self.header.get_visible())
 
     def test_a_notice_stands_over_the_rows_and_by_itself_it_shows_the_accordion_without_a_count(self):
-        self.stub._leftover_podcast_lines.return_value = [('https://old.example/feed.xml', 'Old Pod')]
+        self.leftover_media_sources.return_value = [('https://old.example/feed.xml', 'Old Pod')]
         self.accordion.refresh()
         self.assertEqual(len(self.rows()), 1)
         notice = self.rows()[0]
@@ -1101,7 +1102,7 @@ class TestAccordion(PodcastCase):
     def test_activating_a_row_plays_its_podcast_and_the_notice_does_nothing(self):
         self.stub.on_podcast_row_clicked = mock.Mock()
         self.merge(POD, episode('a', '2026-01-01'))
-        self.stub._leftover_podcast_lines.return_value = [('https://old.example/feed.xml', 'Old Pod')]
+        self.leftover_media_sources.return_value = [('https://old.example/feed.xml', 'Old Pod')]
         self.accordion.refresh()
         notice, row = self.rows()
         self.accordion._on_row_activated(self.accordion.listbox, notice)

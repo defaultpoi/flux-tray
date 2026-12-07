@@ -74,14 +74,7 @@ class Stub(rt.LibraryMixin):
         self.popup.get_visible.return_value = True
         self.shown, self.hidden, self.refreshed = [], 0, 0
         self.start_library_follow = mock.Mock()  # the passes of the following are tested in test_ui_following
-        self._on_media_row_enter = mock.Mock()
         self._on_media_row_leave = mock.Mock()
-
-    def media_source_urls(self):
-        return []
-
-    def build_media_row(self, url):
-        return None
 
     def _show_metadata_popover(self, row, widget):
         self.shown.append((row, widget))
@@ -89,7 +82,7 @@ class Stub(rt.LibraryMixin):
     def _hide_metadata_popover(self):
         self.hidden += 1
 
-    def _discovery_refresh(self):
+    def _library_refresh_popup(self):
         self.refreshed += 1
         return False
 
@@ -140,7 +133,7 @@ class LibraryCase(TmpConfigCase):
 class TestTheAccordion(LibraryCase):
     def setUp(self):
         super().setUp()
-        self.conf(f'[media]\nengine=new\ntmdb_key={TOKEN}\n')
+        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
         self.fill()
         self.accordion = rt.LibraryAccordion(self.stub)
         self.header, self.revealer = self.accordion.build()
@@ -252,7 +245,7 @@ class TestTheAccordion(LibraryCase):
 
     def test_what_a_tab_lists_is_read_from_the_catalogs_in_the_config(self):
         self.store.replace_catalog('list:9', 'Mine', [title('movie', 9, 'Nine')], 3.0, trend=False)
-        self.conf('[media]\nengine=new\n[catalogs]\nlist:9|Mine\ntrending\n')
+        self.conf('[media]\n[catalogs]\nlist:9|Mine\ntrending\n')
         self.accordion.expand()
         self.assertEqual([r.discovery_item['title'] for r in self.rows(self.accordion.discover_listbox)],
                          ['Nine', 'Gamma', 'Alpha', 'Beta'])
@@ -291,7 +284,7 @@ class TestTheWatchAndTrackTabs(LibraryCase):
 
     def setUp(self):
         super().setUp()
-        self.conf(f'[media]\nengine=new\ntmdb_key={TOKEN}\n')
+        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
         self.store.upsert_titles([title('tv', 5, 'Echo'), title('movie', 4, 'Delta'), title('tv', 8, 'Foxtrot')], 1.0)
         self.store.mark('tv:5', 'track', 5.0, (1, 2))
         self.store.mark('movie:4', 'track', 6.0)
@@ -385,7 +378,7 @@ class TestTheWatchAndTrackTabs(LibraryCase):
 class TestStartFrom(LibraryCase):
     def setUp(self):
         super().setUp()
-        self.conf(f'[media]\nengine=new\ntmdb_key={TOKEN}\n')
+        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
         self.store.upsert_titles([title('tv', 5, 'Echo')], 1.0)
         self.store.mark('tv:5', 'track', 5.0, (2, 3))
         self.store.set_follow('tv:5', {'imdb_id': None, 'status': 'Ended', 'next_air': '', 'seasons': [[1, 10], [2, 8]]}, 1.0)
@@ -454,7 +447,7 @@ class TestStartFrom(LibraryCase):
 class TestTheMenuOfAWatchRow(LibraryCase):
     def setUp(self):
         super().setUp()
-        self.conf(f'[media]\nengine=new\ntmdb_key={TOKEN}\n')
+        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
         self.store.upsert_titles([title('tv', 5, 'Echo'), title('movie', 4, 'Delta')], 1.0)
         self.store.mark('tv:5', 'track', 5.0)
         self.store.mark('movie:4', 'track', 6.0)
@@ -513,7 +506,7 @@ class TestTheMenuOfAWatchRow(LibraryCase):
 class TestTheHover(LibraryCase):
     def setUp(self):
         super().setUp()
-        self.conf('[media]\nengine=new\n')  # no key: nothing is asked while these look at what is kept
+        self.conf('[media]\n')  # no key: nothing is asked while these look at what is kept
         self.row = rt.Gtk.ListBoxRow()
         self.box = rt.Gtk.Box()
         self.row.add(self.box)
@@ -531,7 +524,7 @@ class TestTheHover(LibraryCase):
     def enter(self, key):
         data = {'type': 'library', 'key': key}
         self.box.popover_data = data
-        return rt.MediaMixin._on_media_row_enter(self.stub, self.box, None)  # the old method hands over
+        return rt.LibraryMixin._on_media_row_enter(self.stub, self.box, None)
 
     PINNED_FILM = ['Fight Club (1999)', 'IMDb', '8.8/10 (2,500,000 votes)', 'TMDb', '8.4/10 (33478 votes)', 'Metascore', '67/100',
                    'Rotten Tomatoes', '81%', 'Type', 'movie', 'Rated', 'R', 'Genre', 'Drama, Thriller', 'Runtime', '139 min',
@@ -619,7 +612,7 @@ class TestTheHover(LibraryCase):
 class TestTheDetailsOfAHoveredTitle(LibraryCase):
     def setUp(self):
         super().setUp()
-        self.conf(f'[media]\nengine=new\ntmdb_key={TOKEN}\nomdb_key={OMDB_KEY}\n')
+        self.conf(f'[media]\ntmdb_key={TOKEN}\nomdb_key={OMDB_KEY}\n')
         self.store.upsert_titles([title('movie', 550, 'Fight Club', date='1999-10-15')], 1.0)
         self.raw = without_markers(copy.deepcopy(SAMPLES['/3/movie/550']))
         self.api = self.serving({'/3/movie/550': self.raw, '/': lambda q, h: (200, OMDB_FIGHT_CLUB, {})})
@@ -674,20 +667,20 @@ class TestTheDetailsOfAHoveredTitle(LibraryCase):
         self.assertEqual((self.stub.hidden, self.stub.shown), (0, []))
 
     def test_without_an_omdb_key_only_tmdb_is_asked(self):
-        self.conf(f'[media]\nengine=new\ntmdb_key={TOKEN}\n')
+        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
         self.ask()
         self.assertEqual(self.api.asked('/'), [])
         self.assertIsNone(self.store.title('movie:550')['omdb'])
 
     def test_with_omdbs_daily_limit_used_up_omdb_is_not_asked(self):
-        self.conf(f'[media]\nengine=new\ntmdb_key={TOKEN}\nomdb_key={OMDB_KEY}\nomdb_daily_limit=0\n')
+        self.conf(f'[media]\ntmdb_key={TOKEN}\nomdb_key={OMDB_KEY}\nomdb_daily_limit=0\n')
         self.ask()
         self.assertEqual(self.api.asked('/'), [])
         self.assertIsNotNone(self.store.title('movie:550')['details'])
         self.assertTrue(any('daily limit' in text for text in self.logs))
 
     def test_without_a_tmdb_key_nothing_is_asked(self):
-        self.conf('[media]\nengine=new\n')
+        self.conf('[media]\n')
         self.ask()
         self.assertEqual(self.api.requests, [])
 
@@ -735,7 +728,7 @@ class TestTheCheck(LibraryCase):
         }
 
     def config(self, extra=''):
-        self.conf(f'[media]\nengine=new\ntmdb_key={TOKEN}\nqueue=7\n{extra}')
+        self.conf(f'[media]\ntmdb_key={TOKEN}\nqueue=7\n{extra}')
 
     def check(self):
         self.stub._library_running.acquire()  # as start_library_check does
@@ -775,7 +768,7 @@ class TestTheCheck(LibraryCase):
         self.assertEqual({r['key']: r['moved'] for r in self.store.discover(['trending'])}, {'tv:2': 1, 'movie:1': -1})
 
     def test_without_a_key_there_is_a_notice_and_nothing_is_asked(self):
-        self.conf('[media]\nengine=new\n')
+        self.conf('[media]\n')
         api = self.serving(self.routes)
         self.check()
         self.assertIn('tmdb_key', self.stub.library_notice)
@@ -817,7 +810,7 @@ class TestTheCheck(LibraryCase):
         self.assertIsNone(self.store.catalog_read('list:5'))
 
     def test_without_a_queue_line_no_list_is_read(self):
-        self.conf(f'[media]\nengine=new\ntmdb_key={TOKEN}\n')
+        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
         api = self.serving(self.routes)
         self.check()
         self.assertEqual(api.asked('/4/list/7'), [])
@@ -839,49 +832,49 @@ class TestTheCheck(LibraryCase):
         self.assertFalse(self.stub._library_running.locked())
 
 
-class TestTheOldCodeHandsOver(LibraryCase):
-    def test_with_engine_new_the_popups_questions_are_the_librarys(self):
-        self.conf('[media]\nengine=new\n')
-        self.assertEqual(rt.MediaMixin.discovery_source_urls(self.stub), [])
-        self.assertEqual(rt.MediaMixin.track_item_count(self.stub), 0)
+class TestWhatThePopupAsks(LibraryCase):
+    def test_the_popups_questions_are_the_librarys(self):
+        self.assertEqual(self.stub.library_discovery_urls(), [])
+        self.assertEqual(self.stub.library_track_count(), 0)
         self.fill()
-        self.assertEqual(rt.MediaMixin.discovery_source_urls(self.stub), ['library'])
-        self.assertEqual(rt.MediaMixin.track_item_count(self.stub), 2)
+        self.assertEqual(self.stub.library_discovery_urls(), ['library'])
+        self.assertEqual(self.stub.library_track_count(), 2)
 
-    def test_the_refresh_button_and_the_timers_start_the_librarys_check(self):
-        self.conf('[media]\nengine=new\n')
+    def test_the_timers_and_the_refresh_button_start_the_librarys_check(self):
         self.stub.start_library_check = mock.Mock()
-        rt.MediaMixin.start_discovery_fetch(self.stub)
+        with mock.patch.object(rt, 'run_when_online') as when_online:
+            self.assertFalse(self.stub.initial_library_check())
+        when_online.assert_called_once_with(self.stub.start_library_check)
+        with mock.patch.object(rt.GLib, 'timeout_add_seconds') as timer:
+            self.assertFalse(self.stub.periodic_library_check())
         self.stub.start_library_check.assert_called_once_with()
+        timer.assert_called_once_with(rt.load_media_settings()['interval'], self.stub.periodic_library_check)  # re-armed
 
-    def test_with_the_old_engine_none_of_it_is_asked(self):
-        self.conf('[media]\nengine=old\n')
-        old = mock.MagicMock()
-        old.start_library_check = old.library_discovery_urls = old.library_track_count = mock.Mock()
-        old._get_discovery_items_cached.return_value = ([], {}, {})
-        old.media = {'watch': {}}
-        old._media_data_lock = threading.Lock()
-        self.assertEqual(rt.MediaMixin.discovery_source_urls(old), [])
-        self.assertEqual(rt.MediaMixin.track_item_count(old), 0)
-        old.library_discovery_urls.assert_not_called()
+    def test_the_popup_builds_the_librarys_accordion(self):
+        app = with_real_popup_builders(mock.MagicMock())
+        app.timer_remaining_seconds, app.timer_mode, app.timer_visible = 0, 'countdown', False
+        made = mock.Mock()
+        made.return_value.build.return_value = (mock.MagicMock(), mock.MagicMock())
+        with mock.patch.object(rt, 'Gtk', mock.MagicMock()), mock.patch.object(rt, 'Gdk', mock.MagicMock()), \
+                mock.patch.object(rt, 'load_timer_settings', return_value={'max_seconds': 7200, 'step_seconds': 60}), \
+                mock.patch.object(rt, 'LibraryAccordion', made):
+            rt.FluxTray.build_popup_window(app)
+        made.assert_called_once_with(app)
+        self.assertIs(app._media_accordion, made.return_value)
 
-    def test_the_popup_builds_the_librarys_accordion_with_engine_new_and_the_old_one_otherwise(self):
-        for text, wanted, other in (('[media]\nengine=new\n', 'LibraryAccordion', 'MediaAccordion'),
-                                    ('[media]\n', 'MediaAccordion', 'LibraryAccordion')):
-            self.conf(text)
-            app = with_real_popup_builders(mock.MagicMock())
-            app.timer_remaining_seconds, app.timer_mode, app.timer_visible = 0, 'countdown', False
-            made = {name: mock.Mock() for name in ('MediaAccordion', 'LibraryAccordion')}
-            for accordion in made.values():
-                accordion.return_value.build.return_value = (mock.MagicMock(), mock.MagicMock())
-            with mock.patch.object(rt, 'Gtk', mock.MagicMock()), mock.patch.object(rt, 'Gdk', mock.MagicMock()), \
-                    mock.patch.object(rt, 'load_timer_settings', return_value={'max_seconds': 7200, 'step_seconds': 60}), \
-                    mock.patch.object(rt, 'MediaAccordion', made['MediaAccordion']), \
-                    mock.patch.object(rt, 'LibraryAccordion', made['LibraryAccordion']):
-                rt.FluxTray.build_popup_window(app)
-            made[wanted].assert_called_once_with(app)
-            made[other].assert_not_called()
-            self.assertIs(app._media_accordion, made[wanted].return_value)
+    def test_settings_of_the_old_media_code_left_in_media_are_named_once_in_the_log_and_in_a_notice(self):
+        self.conf('[media]\nengine=new\ndiscovery=imdb-charts\npath=~/videos\n')
+        text = self.stub.library_leftover_notice()
+        self.assertEqual(text, 'engine=, discovery= in [media] are not read any more: delete the lines from config.conf.')
+        self.stub.library_leftover_notice()
+        self.assertEqual(self.logs, [text])
+        self.conf('[media]\ndiscovery_types=series\n')
+        self.assertEqual(self.stub.library_leftover_notice(), 'discovery_types= in [media] is not read any more: delete the line from config.conf.')
+
+    def test_without_them_there_is_no_notice(self):
+        self.conf('[media]\npath=~/videos\ntmdb_key=x\n')
+        self.assertEqual(self.stub.library_leftover_notice(), '')
+        self.assertEqual(self.logs, [])
 
     def test_the_app_has_the_library_in_its_bases_and_its_tables_in_the_file(self):
         self.assertTrue(issubclass(rt.FluxTray, rt.LibraryMixin))

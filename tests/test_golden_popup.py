@@ -52,16 +52,13 @@ class TestPopupAppearance(unittest.TestCase):
     def test_nothing_unread_but_a_saved_item(self):
         self.check('quiet')
 
-    def test_the_menu_of_each_kind_of_media_row(self):
-        self.check('media_menu')
+    def test_the_menu_of_a_podcast_row(self):
+        self.check('podcast_menu')
 
     def test_the_media_accordion_and_the_hover_on_the_library(self):
         self.check('library')
 
-    def test_removing_the_watched_sources_through_the_menu_end_to_end(self):
-        self.check('media_removed')
-
-    def test_a_podcast_line_left_in_media_is_named_in_the_podcasts_accordion(self):
+    def test_lines_left_in_media_are_named_in_the_podcasts_accordion_and_discover(self):
         self.check('podcast_notice')
 
     def test_the_music_accordion_closed_with_playlists_open_and_offline(self):

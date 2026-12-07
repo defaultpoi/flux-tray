@@ -265,7 +265,7 @@ def create_metadata_tooltip(meta, footer=None):
 
 
 def _destroy_rows(listbox):
-    """Destroys the rows of a list, so that nothing of them outlives it (see MediaAccordion.dispose)."""
+    """Destroys the rows of a list, so that nothing of them outlives it (see LibraryAccordion.dispose)."""
     if listbox is not None:
         for row in listbox.get_children():
             row.destroy()

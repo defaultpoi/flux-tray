@@ -1,4 +1,4 @@
-"""The library in the popup, for `engine=new` in [media]: the checks that read TMDb, the hover, and the Media accordion with
+"""The library in the popup: the checks that read TMDb, the hover, and the Media accordion with
 its Watch, Discover, Track and Seen tabs. What a title is and what is kept of it is in ../library.py, ../tmdb.py and
 ../omdb.py (docs/MEDIA-PLAN.md, sections 2 to 4); this is the part that draws it and runs the checks in their threads.
 Following a tracked title (looking for it on the sites, downloading, playing) is in following.py, whose mixin this one
@@ -8,26 +8,26 @@ extends; the words of the rows are in ../watching.py.
 import threading
 import time
 
-from ..config import load_catalog_sources, load_media_settings, omdb_daily_limit, queue_list_id, tmdb_key
+from ..config import leftover_media_settings, load_catalog_sources, load_media_settings, omdb_daily_limit, queue_list_id, tmdb_key
 from ..gi_env import Gdk, GLib, Gtk, Pango
 from ..library import (
     GENRES_MAX_AGE, TMDB_ATTRIBUTION, catalog_due, check_start, details_due, discover_item, hover_meta, queue_snapshot,
     start_label, today,
 )
 from ..log import _log
+from ..network import run_when_online
 from ..omdb import OmdbError, OmdbQuota, read_omdb
 from ..tmdb import TmdbError, read_details, read_genres, read_list, read_trending
 from ..watching import track_line
 from .following import FollowingMixin
-from .media import MediaAccordion
 from .rows import MEDIA_MARKER_COLORS, _destroy_rows, create_metadata_tooltip
 
 NO_KEY_NOTICE = 'Discover needs tmdb_key in [media] (the API Read Access Token of themoviedb.org).'
 
 
 class LibraryMixin(FollowingMixin):
-    """The library's part of FluxTray. The old media code hands over to it where `media_engine() == 'new'` (see the
-    methods `library_*` and `start_library_check`)."""
+    """The library's part of FluxTray: the checks that read TMDb and the lists, the hover of a title, and what the popup asks
+    of the library (see the methods `library_*` and `start_library_check`)."""
 
     def init_library(self, store):
         """`store` is a library.LibraryStore. Everything else is in memory only."""
@@ -37,12 +37,13 @@ class LibraryMixin(FollowingMixin):
         self._library_details_lock = threading.Lock()  # guards the set below
         self._library_details_busy = set()  # titles whose details are being asked for
         self.library_notice = None  # why Discover may be empty: no key, a key TMDb refuses, a list it cannot read
+        self._library_leftovers_logged = None  # the settings of the old media code the log has already named
         self.init_following()
 
     def _library_catalog_ids(self):
         return [source[0] for source in load_catalog_sources()]
 
-    # ---- what the old media code asks of the library, with `engine=new` -----------------
+    # ---- what the popup asks of the library ----------------------------------------------
 
     def library_discovery_urls(self):
         """What the popup asks (it only asks whether there is any): no rows are made for that."""
@@ -51,11 +52,41 @@ class LibraryMixin(FollowingMixin):
     def library_track_count(self):
         return self.library.track_count()
 
+    def library_leftover_notice(self):
+        """A line for the top of Discover while settings of the old media code (`engine=`, `discovery=`) are still in [media],
+        where nothing reads them any more; '' when there are none. The log names them once."""
+        names = leftover_media_settings()
+        if not names:
+            self._library_leftovers_logged = None
+            return ''
+        shown = ', '.join(f'{name}=' for name in names)
+        text = (f'{shown} in [media] {"is" if len(names) == 1 else "are"} not read any more: '
+                f'delete {"the line" if len(names) == 1 else "the lines"} from config.conf.')
+        if self._library_leftovers_logged != names:
+            self._library_leftovers_logged = names
+            _log(text)
+        return text
+
+    def _library_refresh_popup(self):
+        if self.popup and self.popup.get_visible():
+            self.refresh_list(keep_open=True)  # nobody asked for it: the popup stays
+        return False
+
     # ---- the check ---------------------------------------------------------------
 
+    def initial_library_check(self):
+        """The first check, a few seconds after the start (the other checks run first), once there is a network."""
+        run_when_online(self.start_library_check)
+        return False
+
+    def periodic_library_check(self):
+        self.start_library_check()
+        GLib.timeout_add_seconds(load_media_settings()['interval'], self.periodic_library_check)  # re-armed with the interval now in config.conf
+        return False
+
     def start_library_check(self):
-        """What `start_discovery_fetch` does with `engine=new` (every timer and the refresh button call that): reads the
-        catalogs and the queue list. A check that is still running is not started again."""
+        """Reads the catalogs and the queue list, then follows the tracked titles (the timers and the refresh button call
+        this). A check that is still running is not started again."""
         if self._library_running.acquire(blocking=False):
             threading.Thread(target=self._library_check_guarded, daemon=True).start()
 
@@ -73,7 +104,7 @@ class LibraryMixin(FollowingMixin):
         token = tmdb_key()
         if not token:
             self.library_notice = NO_KEY_NOTICE
-            GLib.idle_add(self._discovery_refresh)
+            GLib.idle_add(self._library_refresh_popup)
             self.start_library_follow()  # titles can be followed without TMDb's key, but for what it says of them
             return
         store, now, problems = self.library, time.time(), []
@@ -106,7 +137,7 @@ class LibraryMixin(FollowingMixin):
         for problem in problems:
             _log(f'library: {problem}')
         self.library_notice = '; '.join(problems) or None
-        GLib.idle_add(self._discovery_refresh)
+        GLib.idle_add(self._library_refresh_popup)
         self.start_library_follow()
 
     # ---- what the owner does ------------------------------------------------------
@@ -138,6 +169,65 @@ class LibraryMixin(FollowingMixin):
                 accordion.refresh_following()
             else:
                 accordion.refresh_watch_rows()
+        return False
+
+    # ---- the hover's window ------------------------------------------------------------
+
+    def _show_metadata_popover(self, row, content_widget):
+        """Shows the hover of a row to the left of the popup (towards the centre of the screen), in a window of its own:
+        a Gtk.Popover cannot leave its parent window."""
+        if not self.popup or not self.popup.get_visible():
+            return
+        if getattr(self, '_metadata_popover_row', None) == row:
+            return  # already showing for this row
+        self._hide_metadata_popover()
+
+        meta_window = Gtk.Window(type=Gtk.WindowType.POPUP)
+        meta_window.set_decorated(False)
+        meta_window.set_skip_taskbar_hint(True)
+        meta_window.set_skip_pager_hint(True)
+        meta_window.set_type_hint(Gdk.WindowTypeHint.TOOLTIP)
+        meta_window.set_keep_above(True)
+        meta_window.add(content_widget)
+        content_widget.show_all()
+
+        main_x, main_y = self.popup.get_position()
+        main_w, _main_h = self.popup.get_size()
+        meta_window_width = main_w  # as wide as the popup
+        meta_window_height = 400
+        meta_x = main_x - meta_window_width - 12  # 12 px from the popup
+        meta_y = main_y  # its top level with the popup's
+
+        display = Gdk.Display.get_default()
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        geo = monitor.get_geometry()
+        meta_x = max(meta_x, geo.x)
+        meta_y = max(meta_y, geo.y)
+        if meta_y + meta_window_height > geo.y + geo.height:
+            meta_y = geo.y + geo.height - meta_window_height
+
+        meta_window.move(meta_x, meta_y)
+        meta_window.resize(meta_window_width, meta_window_height)
+        meta_window.show_all()
+        self._metadata_popover = meta_window
+        self._metadata_popover_row = row
+
+    def _hide_metadata_popover(self):
+        """Hides the hover if it is showing."""
+        if getattr(self, '_metadata_popover', None):
+            self._metadata_popover.destroy()
+            self._metadata_popover = None
+            self._metadata_popover_row = None
+
+    def _on_media_row_enter(self, widget, event):
+        """The pointer is on a row of the Media accordion: the hover of its title (a row has its data in `popover_data`)."""
+        data = getattr(widget, 'popover_data', None)
+        if data and data.get('type') == 'library':
+            return self.library_row_entered(widget, data)
+        return False
+
+    def _on_media_row_leave(self, widget, event):
+        GLib.timeout_add(100, self._hide_metadata_popover)  # the pointer left the row
         return False
 
     # ---- the hover ----------------------------------------------------------------
@@ -216,16 +306,293 @@ class LibraryMixin(FollowingMixin):
         return False
 
 
-class LibraryAccordion(MediaAccordion):
-    """The Media accordion on the library: Discover, Track and Seen read the store, Watch is the old one. The rows of the
-    three are made when the accordion is opened, not each time the popup is built: a popup that is built with it closed
-    asks the store for counts only."""
+class LibraryAccordion:
+    """The Media accordion: a slide-up accordion (Gtk.Revealer) with a Gtk.Notebook of four tabs, Watch (what can be watched
+    or is downloading), Discover (the catalogs), Track (what is looked for and followed) and Seen (what was seen; a click
+    tracks it again). It is collapsed by default and its header shows the counts. The rows of Discover, Track and Seen are made
+    when the accordion is opened, not each time the popup is built: a popup that is built with it closed asks the store for
+    counts only."""
 
     def __init__(self, parent):
-        super().__init__(parent)
+        self.parent = parent  # The PopupMixin instance
+        self.revealer = None
+        self.notebook = None
+        self.header_button = None
+        self.header_label = None
+        self.watch_scroller = None
+        self.discover_scroller = None
+        self.dismissed_scroller = None
+        self.track_scroller = None
+        self.watch_listbox = None
+        self.discover_listbox = None
+        self.dismissed_listbox = None
+        self.track_listbox = None
+        self._tab_labels = {}  # tab index -> label widget for updating counts
+        self._hovered_row = None
         self._built = False  # the rows of Discover, Track and Seen are there
 
-    # ---- what is counted, what is built, and when ----------------------------------
+    def _on_header_clicked(self, _btn):
+        """Toggle the revealer."""
+        expanded = not self.revealer.get_reveal_child()
+        self.revealer.set_reveal_child(expanded)
+        if expanded:
+            self._ensure_built()
+
+    def expand(self):
+        if not self.revealer.get_reveal_child():
+            self.revealer.set_reveal_child(True)
+        self._ensure_built()
+
+    def build(self):
+        """Build the accordion widget: a header button + revealer with notebook."""
+        # Header button that toggles the revealer (no icon, no chevron, centered text)
+        self.header_button = Gtk.Button()
+        self.header_button.set_relief(Gtk.ReliefStyle.NONE)
+        self.header_button.get_style_context().add_class('media-accordion-header')
+        self.header_button.connect('clicked', self._on_header_clicked)
+
+        header_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        header_box.set_margin_start(6)
+        header_box.set_margin_end(6)
+        header_box.set_margin_top(4)
+        header_box.set_margin_bottom(4)
+        header_box.set_halign(Gtk.Align.CENTER)
+        header_box.set_hexpand(True)
+
+        self.header_label = Gtk.Label(label='Media')
+        self.header_label.set_xalign(0.5)  # centered
+        self.header_label.set_hexpand(True)
+        header_box.pack_start(self.header_label, True, True, 0)
+
+        self.header_button.add(header_box)
+
+        # Revealer with slide-up animation
+        self.revealer = Gtk.Revealer()
+        self.revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_UP)
+        self.revealer.set_transition_duration(200)
+        self.revealer.set_reveal_child(False)  # collapsed by default
+
+        # Notebook with four tabs
+        self.notebook = Gtk.Notebook()
+        self.notebook.set_show_tabs(True)
+        self.notebook.set_show_border(False)
+        self.notebook.set_scrollable(False)  # no arrows: the four tabs share the width of the popup (see _add_tab)
+        self.notebook.get_style_context().add_class('media-tabs')  # narrow tabs: POPUP_CSS
+        self.revealer.add(self.notebook)
+
+        # Tab 0: Watch - downloadable episodes
+        self.watch_listbox = Gtk.ListBox()
+        self.watch_listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.watch_listbox.connect('row-activated', self._on_watch_row_activated)
+        self.watch_listbox.connect('button-press-event', self._on_watch_button_press)
+        self.watch_scroller = Gtk.ScrolledWindow()
+        self.watch_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        # Do NOT set_propagate_natural_height - it breaks scrolling inside Revealer/Notebook
+        self.watch_scroller.add(self.watch_listbox)
+        self._add_tab(self.watch_scroller, 'Watch', 0)
+
+        # Tab 1: Discover - IMDb charts
+        self.discover_listbox = Gtk.ListBox()
+        self.discover_listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.discover_listbox.connect('row-activated', self._on_discover_row_activated)
+        self.discover_listbox.connect('button-press-event', self._on_discover_button_press)
+        self.discover_scroller = Gtk.ScrolledWindow()
+        self.discover_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.discover_scroller.add(self.discover_listbox)
+        self._add_tab(self.discover_scroller, 'Discover', 1)
+
+        # Tab 2: Track - titles being looked for and series being followed
+        self.track_listbox = Gtk.ListBox()
+        self.track_listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.track_listbox.connect('row-activated', self._on_track_row_activated)
+        self.track_listbox.connect('button-press-event', self._on_track_button_press)
+        self.track_scroller = Gtk.ScrolledWindow()
+        self.track_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.track_scroller.add(self.track_listbox)
+        self._add_tab(self.track_scroller, 'Track', 2)
+
+        # Tab 3: Seen - titles that were dismissed; a click puts one back on the watch list (Track)
+        self.dismissed_listbox = Gtk.ListBox()
+        self.dismissed_listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.dismissed_listbox.connect('row-activated', self._on_dismissed_row_activated)
+        self.dismissed_scroller = Gtk.ScrolledWindow()
+        self.dismissed_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.dismissed_scroller.add(self.dismissed_listbox)
+        self._add_tab(self.dismissed_scroller, 'Seen', 3)
+
+        # Constrain the notebook height so scrolled windows can scroll
+        # 75% of screen height minus header/footer space (similar to main scroller)
+        try:
+            display = Gdk.Display.get_default()
+            monitor = display.get_primary_monitor() or display.get_monitor(0)
+            screen_height = monitor.get_geometry().height
+        except Exception:
+            screen_height = 1080
+        max_height = int(screen_height * 0.5)  # accordion gets half the screen
+        self.notebook.set_size_request(-1, max_height)
+
+        # Set up hover events for metadata popovers
+        self._setup_listbox_hover_events()
+
+        return self.header_button, self.revealer
+
+    def _add_tab(self, child, title, index):
+        """Add a tab to the notebook with a label that can be updated for counts."""
+        label = Gtk.Label(label=title)
+        label.set_xalign(0.5)
+        label.set_margin_start(2)
+        label.set_margin_end(2)
+        # A label that can be cut short lets a notebook that cannot scroll be narrower than its tabs: a long
+        # count shortens its title with an ellipsis, and the popup is not made wider (nor arrows shown).
+        label.set_ellipsize(Pango.EllipsizeMode.END)
+        self._tab_labels[index] = label
+        self.notebook.append_page(child, label)
+        self.notebook.child_set_property(child, 'tab-expand', True)
+
+    def _setup_listbox_hover_events(self):
+        """Connect motion and leave events to accordion listboxes for metadata popover tracking."""
+        for listbox in (self.watch_listbox, self.discover_listbox, self.track_listbox, self.dismissed_listbox):
+            listbox.connect('motion-notify-event', self._on_listbox_motion)
+            listbox.connect('leave-notify-event', self._on_listbox_leave)
+            # Enable motion and leave events
+            listbox.set_events(listbox.get_events() | Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        self._hovered_row = None
+
+    def _on_listbox_motion(self, listbox, event):
+        """Track mouse motion over a list to show the hover of the row the pointer is on."""
+        row = listbox.get_row_at_y(int(event.y))
+        if row and (hasattr(row, 'discovery_item') or hasattr(row, 'track_key')):
+            box = row.get_child()
+            if box and getattr(box, 'popover_data', None) and self._hovered_row != row:
+                self._hovered_row = row
+                self.parent._on_media_row_enter(box, None)
+        elif self._hovered_row:
+            self._hovered_row = None  # the pointer left every row that has a hover
+            GLib.timeout_add(100, self.parent._hide_metadata_popover)
+        return False
+
+    def _on_listbox_leave(self, listbox, event):
+        """Mouse left the listbox entirely."""
+        self._hovered_row = None
+        GLib.timeout_add(100, self.parent._hide_metadata_popover)
+        return False
+
+    def dispose(self):
+        """Called before the popup that holds this accordion is destroyed. Destroying the popup does not
+        destroy the rows of these lists (the lists hold them and this object holds the lists, and the
+        buttons' handlers hold this object), so every rebuild of the popup left its rows, the accordion and
+        their widgets behind: about 30 kB for each title of the Discover tab, per rebuild."""
+        for listbox in (self.watch_listbox, self.discover_listbox, self.track_listbox, self.dismissed_listbox):
+            _destroy_rows(listbox)
+        self._hovered_row = None
+
+    def _clear_listbox(self, listbox):
+        for child in listbox.get_children():
+            listbox.remove(child)
+
+    def _discover_row(self, item, meta):
+        """The row of a title (Discover and Seen tabs): its name, rating and genre. Not where it was found."""
+        row = Gtk.ListBoxRow()
+        row.set_selectable(False)
+        row.set_activatable(True)
+        row.discovery_item = item  # for click/dismiss handlers
+
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        box.set_margin_start(6)
+        box.set_margin_end(6)
+        box.set_margin_top(3)
+        box.set_margin_bottom(3)
+
+        box.pack_start(self._move_badge(item), False, False, 0)
+
+        text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        text_box.set_hexpand(True)
+        title_label = Gtk.Label()
+        title_label.set_markup(f'<b>{GLib.markup_escape_text(item["title"])}</b>')
+        title_label.set_xalign(0)
+        title_label.set_ellipsize(Pango.EllipsizeMode.END)
+        title_label.set_hexpand(True)
+        text_box.pack_start(title_label, False, False, 0)
+
+        # Show genre and rating
+        api_genre = meta.get('genre') if meta else None
+        site_genre = ', '.join(item['genre']) if item.get('genre') else None
+        rating = item.get('rating') or (meta.get('imdb_rating') if meta else None)  # the chart's own word first
+        kind = 'movie' if item.get('type') == 'movie' else 'series'
+        genre = item.get('line') or ' '.join(part for part in (kind, f'⭐ {rating}' if rating else '', f'🎭 {api_genre or site_genre}' if (api_genre or site_genre) else '') if part)
+
+        if genre:
+            genre_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            genre_box.set_hexpand(True)
+            genre_box.set_halign(Gtk.Align.FILL)
+            genre_label = Gtk.Label(label=genre)
+            genre_label.set_xalign(0)
+            genre_label.get_style_context().add_class('menu-text')
+            genre_label.set_ellipsize(Pango.EllipsizeMode.END)
+            genre_label.set_max_width_chars(60)
+            genre_box.pack_start(genre_label, False, False, 0)
+            text_box.pack_start(genre_box, True, True, 0)
+
+        box.pack_start(text_box, True, True, 0)
+
+        # Show quality badge for movies (from fsonline plugin)
+        if item.get('type') == 'movie' and item.get('quality'):
+            quality = item['quality'].upper()
+            quality_label = Gtk.Label(label=f'  {quality}  ')
+            quality_label.set_margin_start(6)
+            quality_label.set_margin_end(6)
+            if quality == 'HD':
+                quality_label.get_style_context().add_class('quality-hd')
+            else:
+                quality_label.get_style_context().add_class('quality-low')
+            box.pack_start(quality_label, False, False, 0)
+
+        row.add(box)
+        return row
+
+    @staticmethod
+    def _move_badge(item):
+        """The left cell of a Discover row: a green ▲ or a red ▼ and the number of places the title last
+        moved in its chart (kept until it moves again). Empty, but as wide, for one that has not moved,
+        so that the titles stay in line."""
+        moved = item.get('moved')
+        badge = Gtk.Label()
+        badge.set_width_chars(4)
+        badge.set_margin_end(6)
+        if isinstance(moved, int) and not isinstance(moved, bool) and moved:
+            color = MEDIA_MARKER_COLORS['ready'] if moved > 0 else MEDIA_MARKER_COLORS['failed']
+            badge.set_markup(f'<span foreground="{color}">{"▲" if moved > 0 else "▼"}{abs(moved)}</span>')
+        return badge
+
+    def _on_discover_row_activated(self, _listbox, row):
+        if hasattr(row, 'discovery_item'):
+            self._chosen(row.discovery_item)
+
+    def _drop_discover_row(self, item):
+        for row in self.discover_listbox.get_children():
+            if getattr(row, 'discovery_item', {}).get('_cache_key') == item.get('_cache_key'):
+                self.discover_listbox.remove(row)
+        self._update_tab_counts()
+
+    def _on_dismissed_row_activated(self, _listbox, row):
+        if hasattr(row, 'discovery_item'):
+            self._brought_back(row.discovery_item)
+
+    def _on_track_row_activated(self, _listbox, row):
+        # Left-click on track row - could trigger a manual search
+        pass
+
+    def _on_track_button_press(self, _listbox, event):
+        if event.button == 3:  # right-click
+            row = self.track_listbox.get_row_at_y(int(event.y))
+            if row and hasattr(row, 'track_key'):
+                self._on_stop_tracking_clicked(None, row.track_key, None)
+                return True
+        return False
+
+    def collapse(self):
+        if self.revealer.get_reveal_child():
+            self.revealer.set_reveal_child(False)
 
     def _counts(self):
         store = self.parent.library
@@ -254,15 +621,6 @@ class LibraryAccordion(MediaAccordion):
             self._build_library_tabs()
             self._update_header_label()
 
-    def _on_header_clicked(self, _btn):
-        super()._on_header_clicked(_btn)
-        if self.revealer.get_reveal_child():
-            self._ensure_built()
-
-    def expand(self):
-        super().expand()
-        self._ensure_built()
-
     def _update_header_label(self):
         counts = self._counts()
         total = counts[0] + counts[1]
@@ -279,8 +637,6 @@ class LibraryAccordion(MediaAccordion):
                 label.set_markup(f'<b>{title}</b> <span size="small">({counts[index]})</span>')
             else:
                 label.set_markup(f'<b>{title}</b>')
-
-    # ---- the rows -------------------------------------------------------------------
 
     def _library_row(self, data):
         """The row of a title for Discover and Seen: the old row, asked for its hover by the title's key."""
@@ -307,6 +663,9 @@ class LibraryAccordion(MediaAccordion):
 
     def _refresh_discover_tab(self):
         self._clear_listbox(self.discover_listbox)
+        leftover = self.parent.library_leftover_notice()
+        if leftover:
+            self.discover_listbox.add(self._notice_row(leftover))
         if self.parent.library_notice:
             self.discover_listbox.add(self._notice_row(self.parent.library_notice))
         for data in self.parent.library.discover(self.parent._library_catalog_ids()):
@@ -390,8 +749,6 @@ class LibraryAccordion(MediaAccordion):
         row.add(box)
         return row
 
-    # ---- Start from… ---------------------------------------------------------------------
-
     def _on_start_from_clicked(self, button, data):
         """A popover on the button to choose the season and episode a show is to be watched from."""
         popover = Gtk.Popover.new(button)
@@ -464,8 +821,6 @@ class LibraryAccordion(MediaAccordion):
     def _start_changed(self, key, start):
         self.parent.library_set_start(key, start)
         GLib.idle_add(self.refresh_following)
-
-    # ---- Watch ---------------------------------------------------------------------------
 
     def _refresh_watch_tab(self):
         """The tracked titles that have something to watch or are being downloaded."""
@@ -545,8 +900,6 @@ class LibraryAccordion(MediaAccordion):
                 self.parent.show_library_menu(row, event)
                 return True
         return False
-
-    # ---- the clicks ------------------------------------------------------------------
 
     def _chosen(self, item):
         """A title of Discover was clicked: it is tracked, and the row goes."""

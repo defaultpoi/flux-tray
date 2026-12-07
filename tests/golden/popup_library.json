@@ -1369,6 +1369,34 @@
           {
            "children": [
             {
+             "activatable": false,
+             "children": [
+              {
+               "classes": [
+                "menu-text"
+               ],
+               "ellipsize": "none",
+               "margins": [
+                6,
+                6,
+                4,
+                4
+               ],
+               "markup": false,
+               "sensitive": true,
+               "text": "engine= in [media] is not read any more: delete the line from config.conf.",
+               "type": "Label",
+               "visible": true,
+               "wrap": true,
+               "xalign": 0.0
+              }
+             ],
+             "selectable": false,
+             "sensitive": true,
+             "type": "ListBoxRow",
+             "visible": true
+            },
+            {
              "activatable": true,
              "children": [
               {
@@ -2111,6 +2139,34 @@
          "children": [
           {
            "children": [
+            {
+             "activatable": false,
+             "children": [
+              {
+               "classes": [
+                "menu-text"
+               ],
+               "ellipsize": "none",
+               "margins": [
+                6,
+                6,
+                4,
+                4
+               ],
+               "markup": false,
+               "sensitive": true,
+               "text": "engine= in [media] is not read any more: delete the line from config.conf.",
+               "type": "Label",
+               "visible": true,
+               "wrap": true,
+               "xalign": 0.0
+              }
+             ],
+             "selectable": false,
+             "sensitive": true,
+             "type": "ListBoxRow",
+             "visible": true
+            },
             {
              "activatable": false,
              "children": [

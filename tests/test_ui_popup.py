@@ -387,15 +387,15 @@ class TestRefreshListOrphans(unittest.TestCase):
             self.build_info_row = mock.Mock(return_value=mock.MagicMock())
             self.build_twitch_row = self.build_youtube_row = mock.Mock(return_value=mock.MagicMock())
             self.media_urls = []
-            self.media_source_urls = lambda: list(self.media_urls)
+            self.library_watch_keys = lambda: list(self.media_urls)
             self.podcast_urls = []
             self.podcast_source_urls = lambda: list(self.podcast_urls)
             self.podcast_notice_text = ''  # what the Podcasts accordion says about podcast lines left in [media]
             self.podcast_notice = lambda: self.podcast_notice_text
             self.media_discovery_urls = []
-            self.discovery_source_urls = lambda: list(self.media_discovery_urls)
+            self.library_discovery_urls = lambda: list(self.media_discovery_urls)
             self.build_media_row = mock.Mock(return_value=mock.MagicMock())
-            self.track_item_count = mock.Mock(return_value=0)
+            self.library_track_count = mock.Mock(return_value=0)
             self.media_accordion_revealer = None  # the Media tab: collapsed unless a test opens it
 
             # Mock the media accordion
@@ -414,7 +414,7 @@ class TestRefreshListOrphans(unittest.TestCase):
                 mock.patch.object(rt, 'load_feeds', return_value=[]), \
                 mock.patch.object(rt, 'load_highlight_words', return_value=('breaking',)), \
                 mock.patch.object(rt, 'load_orphan_nudge', return_value=nudge), \
-                mock.patch('flux_tray.ui.popup.MediaAccordion', return_value=stub._media_accordion):
+                mock.patch('flux_tray.ui.popup.LibraryAccordion', return_value=stub._media_accordion):
             stub.refresh_list()
 
     def unread(self, n=2):
@@ -461,7 +461,7 @@ class TestRefreshListOrphans(unittest.TestCase):
 
     def test_the_track_list_never_holds_an_open_popup(self):
         stub = self.Stub({}, popup_visible=True)
-        stub.track_item_count.return_value = 2
+        stub.library_track_count.return_value = 2
         self.refresh(stub)
         stub.popup.hide.assert_called()
 
@@ -489,7 +489,7 @@ class TestRefreshListOrphans(unittest.TestCase):
         stub.podcast_urls = ['https://example.com/pod.xml']
         stub.media_urls = ['https://example.com/feed.xml']
         stub.media_discovery_urls = ['https://example.com/title']
-        stub.track_item_count.return_value = 1
+        stub.library_track_count.return_value = 1
         self.refresh(stub)
         stub.popup.hide.assert_not_called()
 

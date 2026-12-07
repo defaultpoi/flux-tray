@@ -945,7 +945,7 @@
                 ],
                 "markup": false,
                 "sensitive": true,
-                "text": "1 podcast is still in [media], where it is not read any more: Old Podcast. Move the line to [podcasts] in config.conf.",
+                "text": "2 lines are still in [media], where they are not read any more: Old Podcast, Example Series. Move a podcast to [podcasts] in config.conf; a series or a film is tracked from Discover.",
                 "type": "Label",
                 "visible": true,
                 "wrap": true,

@@ -18,14 +18,13 @@ from .library import LIBRARY_MIGRATIONS, LibraryStore
 from .log import _log
 from .music import MUSIC_MIGRATIONS, MusicStore
 from .podcasts import PODCAST_MIGRATIONS, PodcastStore
-from .state import load_media, load_state
+from .state import load_state
 from .ui.connectivity import ConnectivityMixin
 from .ui.feeds import FeedsMixin
 from .ui.icon import IconMixin
 from .mediasources import MediaSources
 from .ui.library import LibraryMixin
 from .ui.live import LiveMixin
-from .ui.media import MediaMixin
 from .ui.music import MusicMixin
 from .ui.podcasts import PodcastsMixin
 from .ui.popup import PopupMixin, WINDOW_WIDTH
@@ -34,7 +33,7 @@ from .ui.updates import UpdatesMixin
 from .ui.weather import WeatherMixin
 
 
-class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin, MediaMixin, MusicMixin, PodcastsMixin, PopupMixin, TimerMixin,
+class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin, MusicMixin, PodcastsMixin, PopupMixin, TimerMixin,
                UpdatesMixin, WeatherMixin):
     def __init__(self):
         ensure_config()
@@ -45,25 +44,7 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin
         self._xbps_lock = threading.Lock()   # guards xbps db access (scans + installs), separately
         self._twitch_lock = threading.Lock()  # guards overlapping Twitch-check cycles
         self._youtube_lock = threading.Lock()  # guards overlapping YouTube-check cycles
-        self.media = load_media()  # podcasts, series and movies (media.json)
-        self.media_status = {}  # (source url, episode id) -> download progress, in memory only
-        self.media_errors = {}  # source -> why its last check failed, in memory only
-        self._media_header_row = None  # the 'Media' heading in the list, while there is one
-        self.media_registry = MediaSources(MEDIA_PLUGIN_DIR)  # built-in drivers and the plugins in the repo
-        self._media_session = None  # what the last click on a media row started (see _follow_media_playback)
-        self._media_request_lock = threading.Lock()  # guards the four fields below
-        self._media_checking = False  # a media-check thread is running
-        self._media_pending_all = False  # a full check was asked for while one was running
-        self._media_pending = set()  # sources to check once it is done
-        self._media_known_sources = set()  # the [media] sources the last look at config.conf found
-        self._media_config_monitor = None  # keeps the config.conf watcher alive
-        self._media_config_timer = None  # the pending reaction to a change of it
-        self._media_data_lock = threading.Lock()  # guards self.media
-        self._media_queue_lock = threading.Lock()  # guards the download queue below
-        self._media_queue = []
-        self._media_current = None
-        self._media_worker_running = False
-        self._media_cancel = set()  # set of (url, episode_id) to cancel
+        self.media_registry = MediaSources(MEDIA_PLUGIN_DIR)  # the site providers: the plugins in the repo
         db = _open_media_db()
         self.init_podcasts(PodcastStore(db))
         self.init_music(MusicStore(db))
@@ -145,16 +126,12 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin
         GLib.timeout_add_seconds(load_twitch_check_interval(), self.periodic_twitch_check)
         GLib.timeout_add_seconds(4, self.initial_youtube_check)
         GLib.timeout_add_seconds(load_youtube_check_interval(), self.periodic_youtube_check)
-        GLib.timeout_add_seconds(5, self.initial_media_check)
-        GLib.timeout_add_seconds(load_media_settings()['interval'], self.periodic_media_check)
         GLib.timeout_add_seconds(5, self.initial_podcast_check)
         GLib.timeout_add_seconds(5, self.initial_music_check)
         GLib.timeout_add_seconds(load_media_settings()['interval'], self.periodic_podcast_check)
-        # Discovery feed: periodic (uses media interval) and on manual refresh
-        GLib.timeout_add_seconds(load_media_settings()['interval'], self.periodic_discovery_check)
-        # Initial discovery check after 6 seconds (lets other checks run first)
-        GLib.timeout_add_seconds(6, self.initial_discovery_check)
-        self.watch_media_config()
+        # The library: the catalogs and the tracked titles, every media interval, the first time after 6 seconds
+        GLib.timeout_add_seconds(load_media_settings()['interval'], self.periodic_library_check)
+        GLib.timeout_add_seconds(6, self.initial_library_check)
         self.watch_podcast_config()
         self._measure_screen()
         GLib.timeout_add_seconds(1, self._timer_tick)

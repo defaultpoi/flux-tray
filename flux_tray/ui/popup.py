@@ -4,7 +4,6 @@ import threading
 
 from ..gi_env import GLib, Gdk, Gtk, Pango
 from ..config import (
-    media_engine,
     load_feeds,
     load_highlight_words,
     load_launcher_entries,
@@ -15,12 +14,10 @@ from ..config import (
 from ..constants import CONFIG_FILE, OFFLINE_BANNER_TEXT, TIMER_HEIGHT_COUNTDOWN_PX
 from ..desktop import edit_file_externally, is_fullscreen_active, run_launcher_command
 from ..links import open_link
-from ..log import _log
 from ..playback import open_twitch_stream, open_youtube_stream
 from ..rules import group_unread_by_feed, item_detail_text, item_is_highlighted, item_summary
 from ..updates import format_change
 from .library import LibraryAccordion
-from .media import MediaAccordion
 from .timer import TIMER_RESERVED_HEIGHT_PX, format_timer_countdown
 from .music import MusicAccordion
 from .podcasts import PodcastAccordion
@@ -205,7 +202,7 @@ class PopupMixin:
 
         # Media accordion (slide-up with Watch/Discover/Track tabs) - placed at bottom, just above footer
         # Use pack_end so the revealer slides UP from the bottom edge of the popup
-        self._media_accordion = (LibraryAccordion if media_engine() == 'new' else MediaAccordion)(self)
+        self._media_accordion = LibraryAccordion(self)
         self.media_accordion_header, self.media_accordion_revealer = self._media_accordion.build()
         footer = self._build_footer()
         outer.pack_end(footer, False, False, 0)
@@ -303,10 +300,6 @@ class PopupMixin:
         self.listbox.set_selection_mode(Gtk.SelectionMode.NONE)
         self.listbox.connect('row-activated', self.on_row_activated)
         self.listbox.connect('button-press-event', self.on_listbox_button_press)
-
-        # Connect metadata popover hover tracking (from MediaMixin)
-        if hasattr(self, '_setup_listbox_hover_events'):
-            self._setup_listbox_hover_events()
 
         # The list sits in a box together with a real spacer that reserves the
         # strip the timer slides over (timer_box is 60px tall, valign END; the
@@ -436,7 +429,7 @@ class PopupMixin:
         footer.pack_start(edit_btn, True, True, 0)
         refresh_btn = Gtk.Button(label='Refresh')
         refresh_btn.connect('clicked', lambda *_a: (
-            self.start_check_thread(force=True), self.start_twitch_check(), self.start_discovery_fetch()
+            self.start_check_thread(force=True), self.start_twitch_check(), self.start_library_check()
         ))
         footer.pack_start(refresh_btn, True, True, 0)
         mark_all_btn = Gtk.Button(label='Mark all read')
@@ -573,7 +566,6 @@ class PopupMixin:
         finished orphan scan), an orphan removal is showing its result or the Media
         tab is open."""
         self._breaking_rows = []
-        self._media_header_row = None
         self._highlight_words = load_highlight_words()
         for child in self.listbox.get_children():
             self.listbox.remove(child)
@@ -592,10 +584,10 @@ class PopupMixin:
         show_orphans = load_orphan_nudge() and bool(orphans or self.orphan_status)
 
         any_live = bool(live_channels or live_youtube_channels)
-        media_urls = self.media_source_urls()
+        media_urls = self.library_watch_keys()
         podcast_urls = self.podcast_source_urls() or bool(self.podcast_notice())  # the notice fills a popup opened by hand too
-        discovery_urls = self.discovery_source_urls()
-        track_count = self.track_item_count()
+        discovery_urls = self.library_discovery_urls()
+        track_count = self.library_track_count()
         # Only news and package updates keep a popup open. Live channels, media, podcasts and the Discover and Track
         # lists fill a popup that was opened by hand, but with nothing else left an open popup closes.
         others = bool(any_live or media_urls or podcast_urls or discovery_urls or track_count)
@@ -939,20 +931,54 @@ class PopupMixin:
             if row is not None and hasattr(row, 'readlater_id'):
                 self.remove_read_later(row.readlater_id)  # off the Read later list without opening
                 return True
-            if row is not None and hasattr(row, 'discovery_item'):
-                self._on_discovery_dismiss(None, row.discovery_item)
-                return True
-            if row is not None and hasattr(row, 'media_source'):
-                try:
-                    self._show_media_menu(row, event)
-                except Exception as error:  # handled either way: falling through would close the popup
-                    _log(f'the menu of a media row could not open: {error!r}')
-                return True
             if row is None:
                 if self.popup:
                     self.popup.hide()  # empty space below the last item — close the popup
                 return True
         return False
+
+    def _refresh_media_accordions(self):
+        """Rebuilds the rows of the Media, Podcasts and Music accordions (the Podcasts one appears or goes away)."""
+        for name in ('_media_accordion', '_podcast_accordion', '_music_accordion'):
+            accordion = getattr(self, name, None)
+            if accordion is not None:
+                accordion.refresh()
+
+    def _media_rows_removed(self, _gone):
+        """Brings the popup in line with rows that were taken off its accordions. With unread items or updates showing the
+        list is rebuilt as usual. Without them a rebuild would replace the media with 'No unread items' (media never fill
+        a popup that is showing), so only the accordions are rebuilt, and the list when nothing is left in it at all."""
+        if not self.popup:
+            return False
+        with self.lock:
+            others = bool(self.state.get('unread') or self.state.get('available_updates'))
+        if others:
+            self.refresh_list(keep_open=True)  # which rebuilds the accordions too
+            return False
+        self._refresh_media_accordions()
+        if not self.listbox.get_children():
+            self.refresh_list(keep_open=True)  # nothing left at all: say so
+        return False
+
+    def _show_row_menu(self, row, event, content):
+        """A popover on a row of a media list, holding what `content(popover)` builds."""
+        popover = Gtk.Popover.new(row)
+        allocation = row.get_allocation()
+        rect = Gdk.Rectangle()
+        rect.x, rect.y, rect.width, rect.height = max(int(event.x) - allocation.x, 0), 0, 1, allocation.height
+        popover.set_pointing_to(rect)
+        position, max_height = self._feed_menu_room(row)
+        popover.set_position(position)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_propagate_natural_height(True)
+        scroller.set_max_content_height(max_height)
+        scroller.add(content(popover))
+        popover.add(scroller)
+        popover.connect('closed', self.on_launcher_closed)
+        self._launcher_open = True  # the guard the Launch list and the feed menu use: the popup stays under it
+        scroller.show_all()
+        popover.popup()
 
     def _remove_unread_row(self, row, item_id):
         """Fast path: removes a single unread row (and its feed's header when it was the feed's last item)
@@ -990,9 +1016,6 @@ class PopupMixin:
             else:
                 self.remove_orphans(clean_cache=(action == 'remove_cache'))
             return
-        if hasattr(row, 'discovery_item'):  # left-click: queue for download
-            self._on_discovery_row_activated(row.discovery_item)
-            return
         if not self.online and (getattr(row, 'install_all_header', False) or getattr(row, 'readlater_header', False)
                                 or hasattr(row, 'header_feed_url') or hasattr(row, 'entry_id') or hasattr(row, 'readlater_id')
                                 or hasattr(row, 'twitch_channel') or hasattr(row, 'youtube_channel')):
@@ -1017,9 +1040,6 @@ class PopupMixin:
                 self.popup.hide()
             open_youtube_stream(row.youtube_channel, getattr(row, 'youtube_quality', 'best'),
                                 title=getattr(row, 'live_title', None), name=getattr(row, 'live_name', None))
-            return
-        if hasattr(row, 'media_source'):  # works offline: a downloaded episode needs no network
-            self.on_media_row_clicked(row.media_source)
             return
         if hasattr(row, 'readlater_id'):
             self.open_read_later(row.readlater_id, row.link)

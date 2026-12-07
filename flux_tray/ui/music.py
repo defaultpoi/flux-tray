@@ -501,7 +501,7 @@ class MusicAccordion:
         self.revealer.set_reveal_child(not self.revealer.get_reveal_child())
 
     def dispose(self):
-        """Called before the popup that holds this accordion is destroyed (see MediaAccordion.dispose)."""
+        """Called before the popup that holds this accordion is destroyed (see LibraryAccordion.dispose)."""
         _destroy_rows(self.listbox)
 
     def refresh(self):

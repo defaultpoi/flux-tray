@@ -1,0 +1,53 @@
+{
+ "menu": {
+  "children": [
+   {
+    "classes": [
+     "menu-text"
+    ],
+    "ellipsize": "end",
+    "markup": true,
+    "sensitive": true,
+    "text": "<b>Example Podcast</b>",
+    "type": "Label",
+    "visible": false,
+    "wrap": false,
+    "xalign": 0.0
+   },
+   {
+    "children": [
+     {
+      "ellipsize": "none",
+      "markup": false,
+      "sensitive": true,
+      "text": "Remove from list",
+      "type": "Label",
+      "visible": true,
+      "wrap": false,
+      "xalign": 0.5
+     }
+    ],
+    "classes": [
+     "text-button"
+    ],
+    "sensitive": false,
+    "text": "Remove from list",
+    "tooltip": "1 unwatched episode left",
+    "type": "Button",
+    "visible": false
+   }
+  ],
+  "classes": [
+   "vertical"
+  ],
+  "margins": [
+   4,
+   4,
+   4,
+   4
+  ],
+  "sensitive": true,
+  "type": "Box",
+  "visible": false
+ }
+}

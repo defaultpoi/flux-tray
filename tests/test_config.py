@@ -707,9 +707,11 @@ class TestMediaConfig(TmpConfigCase):
     def test_the_template_documents_the_section(self):
         rt.ensure_config()
         text = open(rt.CONFIG_FILE).read()
-        for expected in ('[media]', 'path=<folder>', 'ahead=<n>', 'url|display name (optional)|order (optional)', 'archive.org'):
+        for expected in ('[media]', 'path=<folder>', 'ahead=<n>', 'tmdb_key=<API Read Access Token>', 'queue=<id of your TMDb list>'):
             self.assertIn(expected, text)
         self.assertEqual(rt.load_media_sources(), [])  # its examples are comments
+        self.assertNotIn('engine=', text)
+        self.assertNotIn('discovery=', text)
 
 
 class TestTwitchQuality(TmpConfigCase):
@@ -1078,29 +1080,28 @@ class TestRemovePodcastSources(TmpConfigCase):
         self.assertEqual(os.stat(rt.CONFIG_FILE).st_mtime_ns, before)
 
 
-class TestTheMediaEngine(TmpConfigCase):
-    def test_it_is_old_unless_the_config_says_new(self):
-        self.assertEqual(rt.media_engine(), 'old')
-        self.conf('[media]\ntmdb_key=abc\n')
-        self.assertEqual(rt.media_engine(), 'old')
-        self.conf('[media]\nengine=old\n')
-        self.assertEqual(rt.media_engine(), 'old')
-        self.conf('[media]\nengine=nonsense\n')
-        self.assertEqual(rt.media_engine(), 'old')
+class TestWhatTheOldMediaCodeLeftInMedia(TmpConfigCase):
+    def test_nothing_is_left_in_a_new_config(self):
+        self.assertEqual(rt.leftover_media_settings(), [])
+        self.assertEqual(rt.leftover_media_sources(), [])
+        self.conf('[media]\ntmdb_key=abc\npath=~/videos\n')
+        self.assertEqual((rt.leftover_media_settings(), rt.leftover_media_sources()), ([], []))
 
-    def test_engine_new_in_any_case_and_with_a_comment(self):
-        self.conf('[media]\nengine=new\n')
-        self.assertEqual(rt.media_engine(), 'new')
-        self.conf('[media]\nengine = NEW  # trying it\n')
-        self.assertEqual(rt.media_engine(), 'new')
+    def test_the_settings_of_the_old_code_are_named_in_config_order_once_each_in_any_case_and_with_a_comment(self):
+        self.conf('[media]\ndiscovery=imdb\nengine = NEW  # trying it\nDiscovery=again\ndiscovery_types=series\nqueue=123\n')
+        self.assertEqual(rt.leftover_media_settings(), ['discovery', 'engine', 'discovery_types'])
 
-    def test_the_line_is_a_setting_and_not_a_source(self):
+    def test_a_setting_is_not_a_source(self):
         self.conf('[media]\nengine=new\nqueue=123\n')
         self.assertEqual(rt.load_media_sources(), [])
 
+    def test_the_source_lines_are_named_with_their_display_names(self):
+        self.conf('[media]\nhttps://archive.org/details/x|Some Series|oldest\nyt-dlp:https://example.com/c\n# https://a/commented\n')
+        self.assertEqual(rt.leftover_media_sources(), [('https://archive.org/details/x', 'Some Series'), ('yt-dlp:https://example.com/c', None)])
+
     def test_a_line_in_another_section_does_not_count(self):
         self.conf('[podcasts]\nengine=new\n')
-        self.assertEqual(rt.media_engine(), 'old')
+        self.assertEqual(rt.leftover_media_settings(), [])
 
 
 class TestTheQueueList(TmpConfigCase):
@@ -1152,7 +1153,7 @@ class TestCatalogSources(TmpConfigCase):
         rt.ensure_config()
         with open(rt.CONFIG_FILE) as handle:
             text = handle.read()
-        for needle in ('[catalogs]', 'engine=new', 'queue=<id of your TMDb list>', 'list:8721821|My picks|vote_average.desc'):
+        for needle in ('[catalogs]', 'queue=<id of your TMDb list>', 'list:8721821|My picks|vote_average.desc'):
             self.assertIn(needle, text)
-        self.assertEqual(rt.media_engine(), 'old')  # all of it a comment
+        self.assertEqual(rt.leftover_media_settings(), [])  # all of it a comment
         self.assertEqual(rt.load_catalog_sources(), [('trending', 'Trending', None)])
