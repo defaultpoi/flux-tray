@@ -40,10 +40,7 @@ def isolate_media_caches(case):
     case.addCleanup(shutil.rmtree, folder, ignore_errors=True)
     patcher = mock.patch.multiple(
         rt,
-        METADATA_CACHE_FILE=folder / 'metadata_cache.json',
         POSTER_CACHE_DIR=folder / 'posters',
-        OMDB_QUOTA_FILE=folder / 'omdb_quota.json',
-        CACHE_FILE=folder / 'media_cache.json',
     )
     patcher.start()
     case.addCleanup(patcher.stop)

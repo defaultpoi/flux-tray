@@ -7,11 +7,9 @@ import os
 from .constants import CONFIG_DIR
 from .fileutil import write_atomic
 from .log import _log
-from .watch import clean_start, clean_watch
 
 
 STATE_FILE = os.path.join(CONFIG_DIR, 'state.json')
-MEDIA_FILE = os.path.join(CONFIG_DIR, 'media.json')  # kept apart: episode lists are long
 
 
 def _set_aside(path, why):
@@ -122,74 +120,6 @@ def _write_json(path, data):
 
 def save_state(state):
     _write_json(STATE_FILE, state)
-
-
-def _clean_media_entry(entry):
-    """One source's stored entry with every field the code reads present and of
-    the right type; entries of the wrong shape inside lists are dropped."""
-    def strings(value):
-        return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
-    def seconds(value):
-        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-    files = entry.get('files')
-    last = entry.get('last_watched')
-    resume = entry.get('resume')
-    return {
-        'title': entry['title'] if isinstance(entry.get('title'), str) else '',
-        'episodes': [e for e in entry.get('episodes', []) if isinstance(e, dict) and isinstance(e.get('id'), str)]
-        if isinstance(entry.get('episodes'), list) else [],
-        'known': strings(entry.get('known')),
-        'new': strings(entry.get('new')),
-        'watched': strings(entry.get('watched')),
-        'files': {k: v for k, v in files.items() if isinstance(k, str) and isinstance(v, dict)
-                  and isinstance(v.get('video'), str)} if isinstance(files, dict) else {},
-        'last_watched': last if isinstance(last, dict) and isinstance(last.get('id'), str) else None,
-        # where playback of an unfinished episode stopped, in seconds, by episode id
-        'resume': {k: float(v) for k, v in resume.items() if isinstance(k, str) and seconds(v) and v > 0}
-        if isinstance(resume, dict) else {},
-        # when a watched movie is due to be removed (a time.time() value), None while it is not
-        'remove_at': float(entry['remove_at']) if seconds(entry.get('remove_at')) else None,
-        'baselined': entry.get('baselined') is True,
-        # a source the person added by a click that is a film (the config marks its own with `movie`)
-        'movie': entry.get('movie') is True,
-        # a series that is no longer followed: nothing more is read or downloaded for it, what was downloaded stays
-        'paused': entry.get('paused') is True,
-        # the episode a series is to be watched from (see watch.clean_start), and the episodes that it
-        # marked as watched (so that moving it earlier gives back those and no others)
-        'start': clean_start(entry.get('start')),
-        'skipped': strings(entry.get('skipped')),
-    }
-
-
-def new_media_entry():
-    return _clean_media_entry({})
-
-
-def load_media():
-    """media.json as {'sources': {url: entry}}; a missing or unreadable file
-    starts empty, and a file that is not JSON or not the expected shape is set
-    aside as media.json.corrupt first (see _set_aside)."""
-    media = {'sources': {}, 'watch': {}}
-    try:
-        with open(MEDIA_FILE) as f:
-            loaded = json.load(f)
-    except OSError:
-        return media  # the first run has no file; an unreadable one is left alone
-    except ValueError:
-        _set_aside(MEDIA_FILE, 'not valid JSON')
-        return media
-    if not isinstance(loaded, dict) or not isinstance(loaded.get('sources', {}), dict):
-        _set_aside(MEDIA_FILE, 'not the expected shape')
-        return media
-    for url, entry in loaded.get('sources', {}).items():
-        if isinstance(url, str) and isinstance(entry, dict):
-            media['sources'][url] = _clean_media_entry(entry)
-    media['watch'] = clean_watch(loaded.get('watch'))
-    return media
-
-
-def save_media(media):
-    _write_json(MEDIA_FILE, media)
 
 
 MAX_UNREAD_ITEMS = 500  # stored unread items; the oldest beyond this are dropped (they stay 'seen')

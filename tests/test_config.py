@@ -546,26 +546,19 @@ class TestMediaConfig(TmpConfigCase):
         self.assertEqual(self.setting('grace', '1.5'), 5400)
         self.assertEqual(self.setting('grace', '-4'), 0)
 
-    def test_discovery_lists_sources_each_a_movie_unless_it_says_series(self):
-        self.assertEqual(self.setting('discovery', ''), [])
-        self.assertEqual(self.setting('discovery', 'https://www.imdb.com/chart/moviemeter/ movie,  https://www.imdb.com/chart/tvmeter/ series'),
-                         [('https://www.imdb.com/chart/moviemeter/', 'movie'), ('https://www.imdb.com/chart/tvmeter/', 'series')])
-        self.assertEqual(self.setting('discovery', 'a:b, c:d SERIES , , a:b movie'), [('a:b', 'movie'), ('c:d', 'series')])
-        self.assertEqual(self.setting('discovery', 'imdb-charts:tvmeter'), [('imdb-charts:tvmeter', 'movie')])
-
     def test_a_tmdb_key_is_in_use_and_an_old_tmdb_line_is_not_read(self):
         self.assertIsNone(rt.load_media_settings()['tmdb_key'])
         self.conf('[media]\ntmdb_key=SECRET\n')
-        self.assertEqual((rt.load_media_settings()['tmdb_key'], rt.load_tmdb_api_key()), ('SECRET', 'SECRET'))
+        self.assertEqual((rt.load_media_settings()['tmdb_key'], rt.tmdb_key()), ('SECRET', 'SECRET'))
         for old_line in ('tmdb=on', 'tmdb=off', 'tmdb=yes'):  # the switch there used to be: it neither turns the key on nor off
             self.conf(f'[media]\ntmdb_key=SECRET\n{old_line}\n')
-            self.assertEqual(rt.load_tmdb_api_key(), 'SECRET', old_line)
+            self.assertEqual(rt.tmdb_key(), 'SECRET', old_line)
         self.conf('[media]\ntmdb_key=\ntmdb=on\n')
-        self.assertIsNone(rt.load_tmdb_api_key())  # no key, nothing to use
+        self.assertIsNone(rt.tmdb_key())  # no key, nothing to use
 
     def test_a_setting_line_is_not_taken_for_a_source(self):
-        self.conf('[media]\ndiscovery=https://www.imdb.com/chart/moviemeter/ movie\ntmdb=on\nomdb_daily_limit=500\nhttps://example.com/feed.xml\n')
-        self.assertEqual([url for url, _n, _o in rt.load_media_sources()], ['https://example.com/feed.xml'])
+        self.conf('[media]\nengine=new\ndiscovery=imdb-charts:tvmeter\ntmdb=on\nomdb_daily_limit=500\nhttps://example.com/feed.xml\n')
+        self.assertEqual([url for url, _n in rt.load_media_sources()], ['https://example.com/feed.xml'])
 
     def test_the_omdb_daily_limit_defaults_to_a_thousand(self):
         self.assertEqual(self.setting('omdb_daily_limit', ''), 1000)
@@ -584,30 +577,14 @@ class TestMediaConfig(TmpConfigCase):
 
     def test_the_new_settings_are_not_taken_for_sources(self):
         self.conf('[media]\nbehind=2\ngrace=12\nsleep=30\nhttps://example.com/pod.xml\n')
-        self.assertEqual([u for u, _n, _o in rt.load_media_sources()], ['https://example.com/pod.xml'])
-
-    def test_a_third_column_of_movie_marks_a_film_and_leaves_the_order_alone(self):
-        self.conf('[media]\nhttps://archive.org/details/film|The Film|movie\nhttps://example.com/pod.xml|Pod|oldest\n'
-                  'https://archive.org/details/other|Other|MOVIE\nhttps://example.com/plain.xml\n')
-        self.assertEqual(rt.load_media_movies(), {'https://archive.org/details/film', 'https://archive.org/details/other'})
-        self.assertEqual(rt.load_media_sources(), [
-            ('https://archive.org/details/film', 'The Film', None),
-            ('https://example.com/pod.xml', 'Pod', 'oldest'),
-            ('https://archive.org/details/other', 'Other', None),
-            ('https://example.com/plain.xml', None, None)])
-
-    def test_no_movies_without_the_marker(self):
-        self.conf('[media]\nhttps://example.com/pod.xml|Pod|newest\nhttps://example.com/b.xml\n')
-        self.assertEqual(rt.load_media_movies(), set())
-        self.conf('[feeds]\nhttps://news.example/rss\n')
-        self.assertEqual(rt.load_media_movies(), set())
+        self.assertEqual([u for u, _n in rt.load_media_sources()], ['https://example.com/pod.xml'])
 
     def test_defaults_without_a_section(self):
         self.conf('[feeds]\nhttps://example.com/feed.xml\n')
         self.assertEqual(rt.load_media_settings(),
                          {'path': os.path.expanduser('~/videos'), 'interval': 3600, 'ahead': 2, 'behind': None,
                           'grace': 24 * 3600, 'sleep': 0, 'ytdlp': [], 'screen': None,
-                          'omdb_key': None, 'tmdb_key': None, 'omdb_daily_limit': 1000, 'discovery': [], 'discovery_types': ('movies', 'series')})
+                          'omdb_key': None, 'tmdb_key': None, 'omdb_daily_limit': 1000})
         self.assertEqual(rt.load_media_sources(), [])
 
     def test_defaults_without_a_config_file(self):
@@ -618,7 +595,7 @@ class TestMediaConfig(TmpConfigCase):
         self.conf('[media]\npath=~/shows\ninterval=30\nahead=4\n')
         self.assertEqual(rt.load_media_settings(), {'path': os.path.expanduser('~/shows'), 'interval': 1800, 'ahead': 4,
                                                     'behind': None, 'grace': 24 * 3600, 'sleep': 0, 'ytdlp': [], 'screen': None,
-                                                    'omdb_key': None, 'tmdb_key': None, 'omdb_daily_limit': 1000, 'discovery': [], 'discovery_types': ('movies', 'series')})
+                                                    'omdb_key': None, 'tmdb_key': None, 'omdb_daily_limit': 1000})
 
     def test_the_interval_has_a_minimum_and_ahead_a_range(self):
         self.conf('[media]\ninterval=1\nahead=500\n')
@@ -635,35 +612,31 @@ class TestMediaConfig(TmpConfigCase):
         self.conf('[media]\nahead=3  # three\npath=/data/videos # here\n')
         self.assertEqual((rt.load_media_settings()['ahead'], rt.load_media_settings()['path']), (3, '/data/videos'))
 
-    def test_sources_are_url_name_and_order(self):
+    def test_sources_are_url_and_name_and_a_third_column_is_not_read(self):
         self.conf('[media]\nahead=1\nhttps://archive.org/details/show|Some Series\n'
                   'https://example.com/pod.xml|A Podcast|newest\nhttps://example.com/other.xml\n'
                   'http://example.com/x.xml||oldest\n')
         self.assertEqual(rt.load_media_sources(), [
-            ('https://archive.org/details/show', 'Some Series', None),
-            ('https://example.com/pod.xml', 'A Podcast', 'newest'),
-            ('https://example.com/other.xml', None, None),
-            ('http://example.com/x.xml', None, 'oldest')])
+            ('https://archive.org/details/show', 'Some Series'),
+            ('https://example.com/pod.xml', 'A Podcast'),
+            ('https://example.com/other.xml', None),
+            ('http://example.com/x.xml', None)])
 
     def test_a_url_with_a_query_string_is_a_source_not_a_setting(self):
         self.conf('[media]\nhttps://example.com/feed?format=rss&x=1|Name\n')
-        self.assertEqual(rt.load_media_sources(), [('https://example.com/feed?format=rss&x=1', 'Name', None)])
-
-    def test_the_order_is_case_insensitive_and_unknown_orders_are_ignored(self):
-        self.conf('[media]\nhttps://a.example/x|A|NEWEST\nhttps://b.example/x|B|sideways\n')
-        self.assertEqual([s[2] for s in rt.load_media_sources()], ['newest', None])
+        self.assertEqual(rt.load_media_sources(), [('https://example.com/feed?format=rss&x=1', 'Name')])
 
     def test_duplicates_and_lines_that_are_not_sources_are_skipped(self):
         self.conf('[media]\nhttps://a.example/x|First\nhttps://a.example/x|Second\nnot a url\njust text\nname=value\n')
-        self.assertEqual(rt.load_media_sources(), [('https://a.example/x', 'First', None)])
+        self.assertEqual(rt.load_media_sources(), [('https://a.example/x', 'First')])
 
     def test_a_line_for_a_driver_or_plugin_is_a_source_too(self):
         self.conf('[media]\nyt-dlp:https://vimeo.com/channels/x|Staff Picks|oldest\nmysite:show-1|My Show\n'
                   'mysite:show-1|again\nftp://a.example/x\n')
         self.assertEqual(rt.load_media_sources(), [
-            ('yt-dlp:https://vimeo.com/channels/x', 'Staff Picks', 'oldest'),
-            ('mysite:show-1', 'My Show', None),
-            ('ftp://a.example/x', None, None)])  # whether anything handles it is for the check to say
+            ('yt-dlp:https://vimeo.com/channels/x', 'Staff Picks'),
+            ('mysite:show-1', 'My Show'),
+            ('ftp://a.example/x', None)])  # nothing reads them: the notice names them
 
     def test_settings_with_a_colon_in_their_value_are_not_sources(self):
         self.conf('[media]\npath=/mnt/disk:1/videos\nytdlp=--proxy socks5://127.0.0.1:9050\n')
@@ -817,71 +790,6 @@ class TestConfigEditsFromSeveralThreads(TmpConfigCase):
         self.assertEqual(os.listdir(self.dir), ['config.conf'])
         with open(rt.CONFIG_FILE) as f:
             self.assertEqual(f.read(), '[feeds]\nhttps://x.example/rss\n')
-
-
-class TestRemoveMediaSources(TmpConfigCase):
-    CONFIG = (
-        '# my shows\n[feeds]\nhttps://news.example/rss\n\n[media]\n# the settings\npath=~/videos\nahead=1\n\n'
-        'https://archive.org/details/film|The Film|oldest\n'
-        'https://example.com/pod.xml|Podcast\n'
-        'yt-dlp:https://video.example/v/1\n'
-        '# https://archive.org/details/old|Commented out\n\n[twitch]\nsomechannel\n'
-    )
-
-    def lines(self):
-        with open(rt.CONFIG_FILE) as f:
-            return f.read()
-
-    def test_the_line_of_a_source_goes_and_everything_else_stays_as_it_was(self):
-        self.conf(self.CONFIG)
-        rt.remove_media_sources(['https://archive.org/details/film'])
-        self.assertEqual(self.lines(), self.CONFIG.replace('https://archive.org/details/film|The Film|oldest\n', ''))
-
-    def test_a_driver_line_with_a_colon_prefix_is_found_too(self):
-        self.conf(self.CONFIG)
-        rt.remove_media_sources(['yt-dlp:https://video.example/v/1'])
-        self.assertNotIn('video.example', self.lines())
-        self.assertEqual([u for u, _n, _o in rt.load_media_sources()],
-                         ['https://archive.org/details/film', 'https://example.com/pod.xml'])
-
-    def test_several_sources_at_once(self):
-        self.conf(self.CONFIG)
-        rt.remove_media_sources(['https://archive.org/details/film', 'https://example.com/pod.xml'])
-        self.assertEqual([u for u, _n, _o in rt.load_media_sources()], ['yt-dlp:https://video.example/v/1'])
-        self.assertEqual(rt.load_media_settings()['ahead'], 1)
-
-    def test_a_source_written_twice_goes_from_both_places(self):
-        self.conf('[media]\nhttps://example.com/pod.xml|One\nhttps://example.com/other.xml\nhttps://example.com/pod.xml|Two\n')
-        rt.remove_media_sources(['https://example.com/pod.xml'])
-        self.assertEqual(self.lines(), '[media]\nhttps://example.com/other.xml\n')
-
-    def test_a_comment_that_mentions_a_source_is_not_a_source(self):
-        self.conf(self.CONFIG)
-        rt.remove_media_sources(['https://archive.org/details/old'])
-        self.assertEqual(self.lines(), self.CONFIG)
-
-    def test_the_settings_are_never_taken_for_sources(self):
-        self.conf(self.CONFIG)
-        rt.remove_media_sources(['path=~/videos', 'ahead=1', 'path'])
-        self.assertEqual(self.lines(), self.CONFIG)
-
-    def test_a_source_that_is_not_there_leaves_the_file_alone_and_adds_no_section(self):
-        self.conf('[feeds]\nhttps://news.example/rss\n')
-        rt.remove_media_sources(['https://example.com/pod.xml'])
-        self.assertEqual(self.lines(), '[feeds]\nhttps://news.example/rss\n')
-        rt.remove_media_sources([])
-        self.assertEqual(self.lines(), '[feeds]\nhttps://news.example/rss\n')
-
-    def test_a_missing_config_file_is_not_created(self):
-        rt.remove_media_sources(['https://example.com/pod.xml'])
-        self.assertFalse(os.path.exists(rt.CONFIG_FILE))
-
-    def test_loading_and_removing_agree_on_what_a_source_line_is(self):
-        self.conf(self.CONFIG)
-        for url, _name, _order in rt.load_media_sources():
-            before = len(rt.load_media_sources())
-            rt.remove_media_sources([url])
-            self.assertEqual(len(rt.load_media_sources()), before - 1, url)
 
 
 class TestTheConfigIsParsedOncePerChange(TmpConfigCase):

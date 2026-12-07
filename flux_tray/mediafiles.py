@@ -1,27 +1,18 @@
-"""Podcasts, series and movies: reading sources, episode bookkeeping, downloads.
+"""The names and files of media: how an episode is titled and numbered, what a feed's entries give, where an episode's files
+go on disk (and which of them are partial downloads), and downloading one episode. No GTK, no store."""
 
-A source is an archive.org collection or item, or any RSS/Atom feed whose
-entries carry audio or video enclosures. Every source becomes a list of
-episodes; the app keeps the next few unwatched ones on disk, with subtitles.
-"""
-
-import json
 import os
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
 
-import feedparser
 
 from .hls import DownloadCancelled, download_hls, is_hls
 
 
-ARCHIVE_BASE = 'https://archive.org'
 USER_AGENT = 'flux-tray (+https://github.com/defaultpoi/flux-tray)'
 HTTP_TIMEOUT_SECONDS = 30
-ARCHIVE_MAX_ITEMS = 1000  # episodes read from one archive.org collection
-
 VIDEO_EXTENSIONS = ('.mp4', '.m4v', '.mkv', '.webm', '.avi', '.mov', '.mpg', '.mpeg', '.ogv')
 AUDIO_EXTENSIONS = ('.mp3', '.m4a', '.ogg', '.opus', '.flac', '.wav')
 SUBTITLE_EXTENSIONS = ('.srt', '.vtt', '.ass')
@@ -29,31 +20,6 @@ PLAY_PARTIAL_MIN_BYTES = 1_500_000  # enough of a download for mpv to start on (
 
 
 # ---- sources ---------------------------------------------------------------
-
-def archive_identifier(url):
-    """The identifier in an archive.org details/download/metadata URL, else None."""
-    parsed = urllib.parse.urlparse(url)
-    hosts = {'archive.org', 'www.archive.org', urllib.parse.urlparse(ARCHIVE_BASE).netloc}
-    if parsed.netloc not in hosts:
-        return None
-    parts = [p for p in parsed.path.split('/') if p]
-    if len(parts) >= 2 and parts[0] in ('details', 'download', 'metadata'):
-        return urllib.parse.unquote(parts[1])
-    return None
-
-
-def _first(value):
-    """archive.org gives some fields as a string, others as a list of them."""
-    if isinstance(value, list):
-        value = value[0] if value else None
-    return value if isinstance(value, str) and value.strip() else None
-
-
-def fetch_json(url):
-    request = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
-    with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
-        return json.load(response)
-
 
 # ---- titles, numbering, order ---------------------------------------------
 
@@ -96,175 +62,7 @@ def episode_label(episode, total_episodes=None):
     return episode.get('date') or ''
 
 
-def order_episodes(episodes, order):
-    """The watching order: season and episode where titles carry them, then date;
-    episodes the site gives no way to tell apart stay in the order the driver listed
-    them, which is oldest first. 'newest' turns it all around."""
-    def key(e):
-        return (e.get('season') or 0, e.get('episode') or 0, e.get('date') or '')
-    ordered = sorted(episodes, key=key)  # stable
-    return ordered[::-1] if order == 'newest' else ordered
-
-
-def upcoming(episodes, watched, order, count=1):
-    """The next `count` episodes not watched yet, in watching order."""
-    watched = set(watched)
-    return [e for e in order_episodes(episodes, order) if e['id'] not in watched][:count]
-
-
-def _is_before(episode, start):
-    """True when the episode is numbered and comes before `start`. One that carries no season and episode
-    cannot be placed, so it is never before."""
-    place = (episode.get('season'), episode.get('episode'))
-    if not all(isinstance(n, int) and not isinstance(n, bool) for n in place):
-        return False
-    return place < (start['season'], start['episode'])
-
-
-def apply_start(entry):
-    """Brings the episodes that the start point of a source skips in line with `entry['start']`: those
-    numbered before it are marked watched (so none is downloaded, announced or counted as waiting), and
-    the ones that an earlier start had skipped and this one does not are given back. An episode that was
-    really watched stays watched. Returns the ids newly marked, in watching order."""
-    start = entry.get('start')
-    episodes = entry.get('episodes', [])
-    wanted = {e['id'] for e in episodes if start and _is_before(e, start)}
-    skipped = set(entry.get('skipped', []))
-    given_back = skipped - wanted
-    watched = [i for i in entry.get('watched', []) if i not in given_back]
-    fresh = [e['id'] for e in order_episodes(episodes, 'oldest') if e['id'] in wanted and e['id'] not in set(watched)]
-    entry['watched'] = watched + fresh
-    entry['skipped'] = sorted((skipped & wanted) | set(fresh))
-    return fresh
-
-
-def merge_episodes(entry, title, episodes, order):
-    """Folds a fresh episode list into a source's stored entry and returns the
-    episodes that are new since the last check. The first check only sets the
-    baseline: a series starts at its first episode, a podcast at its latest."""
-    for episode in episodes:
-        given = (episode.get('season'), episode.get('episode'))
-        if not all(isinstance(n, int) and not isinstance(n, bool) for n in given):  # else read them from the title
-            episode['season'], episode['episode'] = season_episode(episode.get('title'))
-    known = set(entry.get('known', []))
-    entry['title'] = title
-    entry['episodes'] = episodes
-    ids = [e['id'] for e in episodes]
-    if not entry.get('baselined'):
-        entry['baselined'] = True
-        entry['known'] = ids
-        if order == 'newest':  # skip the backlog: only the latest episode is waiting
-            entry['watched'] = [e['id'] for e in order_episodes(episodes, order)[1:]]
-        apply_start(entry)
-        return []
-    new = [e for e in episodes if e['id'] not in known]
-    entry['known'] = sorted(known | set(ids))
-    entry['new'] = [i for i in entry.get('new', []) if i in set(ids)] + [e['id'] for e in new]
-    apply_start(entry)
-    skipped = set(entry['skipped'])
-    return [e for e in new if e['id'] not in skipped]  # an episode before the start is no news
-
-
-def new_unwatched(entry):
-    """How many episodes appeared since the baseline and are still unwatched."""
-    watched = set(entry.get('watched', []))
-    return sum(1 for i in entry.get('new', []) if i not in watched)
-
-
-def unwatched_count(entry):
-    watched = set(entry.get('watched', []))
-    return sum(1 for e in entry.get('episodes', []) if e['id'] not in watched)
-
-
 # ---- reading a source ------------------------------------------------------
-
-def _media_rank(file):
-    """Sort key for choosing which of an archive.org item's files to download,
-    None for files that are not media: the h.264 derivative first (plays
-    everywhere), then originals, then the small derivatives."""
-    if file.get('source') == 'metadata' or not isinstance(file.get('name'), str):
-        return None
-    extension = os.path.splitext(file['name'])[1].lower()
-    extensions = VIDEO_EXTENSIONS + AUDIO_EXTENSIONS
-    if extension not in extensions:
-        return None
-    fmt = (file.get('format') or '').lower()
-    quality = 0 if 'h.264' in fmt else 1 if file.get('source') == 'original' else 2
-    return (quality, extensions.index(extension))
-
-
-def _subtitle_language(name):
-    stem = os.path.splitext(name)[0]
-    match = re.search(r'[._-]([a-z]{2,3}(?:-[A-Za-z]{2,4})?)$', stem)
-    return match.group(1) if match else None
-
-
-def archive_files(identifier, files):
-    """(media_file, [subtitle files]) among an archive.org item's files; each
-    file is {'url', 'name', 'ext', 'lang'}. media_file is None without media."""
-    def entry(file):
-        name = file['name']
-        return {'url': f'{ARCHIVE_BASE}/download/{urllib.parse.quote(identifier)}/{urllib.parse.quote(name)}',
-                'name': name, 'ext': os.path.splitext(name)[1].lower(), 'lang': _subtitle_language(name)}
-    ranked = [(rank, f) for f in files if isinstance(f, dict) for rank in [_media_rank(f)] if rank is not None]
-    media = entry(min(ranked, key=lambda pair: pair[0])[1]) if ranked else None
-    subtitles = [entry(f) for f in files if isinstance(f, dict) and isinstance(f.get('name'), str)
-                 and os.path.splitext(f['name'])[1].lower() in SUBTITLE_EXTENSIONS]
-    return media, subtitles
-
-
-def _archive_collection_episodes(identifier):
-    params = [('q', f'collection:{identifier} AND NOT mediatype:collection'),
-              ('fl[]', 'identifier'), ('fl[]', 'title'), ('fl[]', 'date'), ('fl[]', 'publicdate'),
-              ('sort[]', 'date asc'), ('rows', str(ARCHIVE_MAX_ITEMS)), ('output', 'json')]
-    data = fetch_json(f'{ARCHIVE_BASE}/advancedsearch.php?' + urllib.parse.urlencode(params))
-    episodes = []
-    for doc in (data.get('response') or {}).get('docs') or []:
-        item = _first(doc.get('identifier'))
-        if item:
-            date = _first(doc.get('date')) or _first(doc.get('publicdate')) or ''
-            episodes.append({'id': item, 'title': _first(doc.get('title')) or item, 'date': date[:10],
-                             'kind': 'archive', 'ref': item})
-    return episodes
-
-
-def _group_key(file):
-    """What a media file is a version of: its derivatives (h.264, 512Kb, Ogg) belong
-    with the original they were made from, named in `original` or else by suffix."""
-    original = file.get('original')
-    base = original if isinstance(original, str) and original else file['name']
-    return re.sub(r'_(?:512kb|64kb|ia)$', '', os.path.splitext(base)[0])
-
-
-def _archive_item_episodes(identifier, files, title):
-    """A single item: one episode per media file (a movie has one), the versions of
-    a file counting as one. Items that hold a whole series list every file."""
-    stems = {}
-    for f in files:
-        if isinstance(f, dict) and isinstance(f.get('name'), str) and _media_rank(f) is not None:
-            stems.setdefault(_group_key(f), []).append(f)
-    episodes = []
-    for stem, group in sorted(stems.items()):
-        media, _subs = archive_files(identifier, group)
-        subs = [s for s in archive_files(identifier, files)[1]
-                if len(stems) == 1 or s['name'].startswith(stem)]
-        name = title if len(stems) == 1 else stem.replace('_', ' ')
-        episodes.append({'id': f"{identifier}/{media['name']}", 'title': name, 'date': '',
-                         'kind': 'archive-file', 'ref': identifier, 'url': media['url'], 'ext': media['ext'],
-                         'subs': subs})
-    return episodes
-
-
-def list_archive(identifier):
-    """(title, episodes) of an archive.org collection (each item an episode) or
-    of a single item (each media file an episode)."""
-    meta = fetch_json(f'{ARCHIVE_BASE}/metadata/{urllib.parse.quote(identifier)}')
-    info = meta.get('metadata') or {}
-    title = _first(info.get('title')) or identifier
-    if _first(info.get('mediatype')) == 'collection':
-        return title, _archive_collection_episodes(identifier)
-    return title, _archive_item_episodes(identifier, meta.get('files') or [], title)
-
 
 _MIME_EXTENSIONS = {'audio/mpeg': '.mp3', 'audio/mp3': '.mp3', 'audio/mp4': '.m4a', 'audio/x-m4a': '.m4a',
                     'audio/ogg': '.ogg', 'audio/opus': '.opus', 'video/mp4': '.mp4', 'video/webm': '.webm',
@@ -296,32 +94,12 @@ def feed_episodes(parsed):
     return episodes
 
 
-def list_feed(url):
-    """(title, episodes) from an RSS/Atom feed: its entries with an audio or
-    video enclosure. Raises ValueError for a feed that could not be read."""
-    parsed = feedparser.parse(url, agent=USER_AGENT)
-    if not parsed.entries and getattr(parsed, 'bozo', False):
-        raise ValueError(f'could not read {url}')
-    return (parsed.feed.get('title') or url), feed_episodes(parsed)
-
-
-def list_episodes(url):
-    """(title, episodes) for a source URL."""
-    identifier = archive_identifier(url)
-    return list_archive(identifier) if identifier else list_feed(url)
-
-
 def resolve_files(episode):
-    """{'video': {'url','ext'}, 'subs': [{'url','ext','lang'}]} for an episode;
-    the files of an archive.org collection item are only looked up here, when the
-    episode is about to be downloaded, not for every item at every check."""
-    if episode.get('url'):
-        return {'video': {'url': episode['url'], 'ext': episode.get('ext') or '.mp4'}, 'subs': episode.get('subs') or []}
-    meta = fetch_json(f"{ARCHIVE_BASE}/metadata/{urllib.parse.quote(episode['ref'])}")
-    media, subs = archive_files(episode['ref'], meta.get('files') or [])
-    if not media:
-        raise ValueError('no media file in this item')
-    return {'video': {'url': media['url'], 'ext': media['ext']}, 'subs': subs}
+    """{'video': {'url','ext'}, 'subs': [{'url','ext','lang'}]} for an episode that has its address (a feed's, or what a
+    provider listed); ValueError for one that has none and no provider to ask."""
+    if not episode.get('url'):
+        raise ValueError('this episode has no address and its provider cannot resolve one')
+    return {'video': {'url': episode['url'], 'ext': episode.get('ext') or '.mp4'}, 'subs': episode.get('subs') or []}
 
 
 # ---- files on disk ---------------------------------------------------------

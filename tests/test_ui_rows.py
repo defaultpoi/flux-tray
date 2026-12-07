@@ -6,7 +6,7 @@ from facade import rt
 class TestDescribeError(unittest.TestCase):
     def test_a_message_from_a_driver_is_kept(self):
         self.assertEqual(rt.describe_media_error(ValueError('could not read x')), 'could not read x')
-        self.assertEqual(rt.describe_media_error(rt.NoDriver('no source handler for y')), 'no source handler for y')
+        self.assertEqual(rt.describe_media_error(rt.NoProvider('no source handler for y')), 'no source handler for y')
 
     def test_other_errors_name_their_kind(self):
         self.assertEqual(rt.describe_media_error(OSError('boom')), 'OSError: boom')

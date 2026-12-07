@@ -4,7 +4,7 @@ a list's rows down, and the hover's content (poster, rating, plot)."""
 import threading
 
 from ..gi_env import GLib, GdkPixbuf, Gtk
-from ..mediasources import NoDriver
+from ..providers import NoProvider
 
 MEDIA_MARKER_COLORS = {'ready': '#2e8b57', 'busy': '#d08000', 'failed': '#c0392b', 'idle': '#808080', 'playing': '#2980b9'}
 
@@ -23,7 +23,7 @@ def describe_media_error(error):
     """A source's failure as one line for its row: a driver's own message as it is
     (a ValueError, or no driver), anything else with the kind of error."""
     message = str(error).strip()
-    if isinstance(error, (NoDriver, ValueError)) and message:
+    if isinstance(error, (NoProvider, ValueError)) and message:
         return message[:300]
     return f'{error.__class__.__name__}: {message}'[:300].rstrip(': ')
 

@@ -1,4 +1,5 @@
 import threading
+import types
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -259,7 +260,7 @@ def with_real_popup_builders(app):
     """A mock app whose popup builder methods are the real ones, so that
     build_popup_window runs against mocked widgets."""
     for name in POPUP_BUILDERS:
-        setattr(app, name, rt.types.MethodType(getattr(rt.FluxTray, name), app))
+        setattr(app, name, types.MethodType(getattr(rt.FluxTray, name), app))
     return app
 
 

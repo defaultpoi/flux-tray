@@ -1,3 +1,4 @@
+import types
 import unittest
 from unittest import mock
 
@@ -56,7 +57,7 @@ class TestUnreadItemWithAnUnsafeLink(unittest.TestCase):
     def test_the_item_counts_as_read_but_nothing_is_opened(self):
         """Behaviour choice: a click on such an item still marks it read, it just opens nothing."""
         stub = mock.Mock(online=True)
-        row = rt.types.SimpleNamespace(entry_id='e1', link='file:///etc/passwd')
+        row = types.SimpleNamespace(entry_id='e1', link='file:///etc/passwd')
         with mock.patch.object(rt.webbrowser, 'open') as opened:
             rt.FluxTray.on_row_activated(stub, None, row)
         opened.assert_not_called()

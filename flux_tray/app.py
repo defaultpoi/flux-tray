@@ -22,7 +22,7 @@ from .state import load_state, set_aside_old_media_files
 from .ui.connectivity import ConnectivityMixin
 from .ui.feeds import FeedsMixin
 from .ui.icon import IconMixin
-from .mediasources import MediaSources
+from .providers import Providers
 from .ui.library import LibraryMixin
 from .ui.live import LiveMixin
 from .ui.music import MusicMixin
@@ -44,7 +44,7 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin
         self._xbps_lock = threading.Lock()   # guards xbps db access (scans + installs), separately
         self._twitch_lock = threading.Lock()  # guards overlapping Twitch-check cycles
         self._youtube_lock = threading.Lock()  # guards overlapping YouTube-check cycles
-        self.media_registry = MediaSources(MEDIA_PLUGIN_DIR)  # the site providers: the plugins in the repo
+        self.media_registry = Providers(MEDIA_PLUGIN_DIR)  # the site providers: the plugins in the repo
         set_aside_old_media_files()  # before the library opens its tables: nothing of the old code is read
         db = _open_media_db()
         self.init_podcasts(PodcastStore(db))

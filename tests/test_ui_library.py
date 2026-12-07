@@ -557,21 +557,13 @@ class TestTheHover(LibraryCase):
         self.assertTrue(notice.get_line_wrap())
         self.assertFalse(labels[-2].get_style_context().has_class('dim-label'))  # the plot above it is not dimmed
 
-    def test_it_shows_what_the_old_pipeline_shows_for_the_same_answers_and_only_a_rated_row_more(self):
-        raw = self.keep_fight_club()
-        search = {'results': [{'id': 550, 'title': 'Fight Club', 'release_date': '1999-10-15', 'vote_average': 8.437,
-                               'vote_count': 33478, 'overview': 'About Fight Club.', 'original_language': 'en',
-                               'poster_path': '/p.jpg'}]}
-        with mock.patch.object(rt, '_tmdb_get', lambda path, key, **p: search if path.startswith('/search') else raw), \
-                mock.patch.object(rt, '_omdb_get', lambda key, **p: OMDB_FIGHT_CLUB):
-            old = rt._lookup('Fight Club', '1999', 'movie', 'okey', 'tkey')
+    def test_the_hover_of_a_film_has_its_rows_in_order_with_the_attribution_last(self):
+        self.keep_fight_club()
         self.enter('movie:550')
         new = label_texts(self.stub.shown[0][1])
-        expected = label_texts(rt.create_metadata_tooltip(old)) + [rt.TMDB_ATTRIBUTION]
-        expected[expected.index('Type') + 2:expected.index('Type') + 2] = ['Rated', 'R']
-        self.assertEqual(new, expected)
+        self.assertEqual(new, ['Fight Club (1999)', 'IMDb', '8.8/10 (2,500,000 votes)', 'TMDb', '8.4/10 (33478 votes)', 'Metascore', '67/100', 'Rotten Tomatoes', '81%', 'Type', 'movie', 'Rated', 'R', 'Genre', 'Drama, Thriller', 'Runtime', '139 min', 'Released', '1999-10-15', 'Language', 'en', 'Awards', 'Nominated for 1 Oscar', 'Director', 'David Fincher', 'Writer', 'Chuck Palahniuk', 'Actors', 'Actor 0, Actor 1, Actor 2', 'Tagline', 'Mischief. Mayhem. Soap.', 'About Fight Club.', rt.TMDB_ATTRIBUTION])
 
-    def test_the_hover_of_a_show_is_the_old_hover_too_with_its_age_rating_the_only_new_row(self):
+    def test_the_hover_of_a_show_has_its_age_rating_and_the_attribution_last(self):
         raw = without_markers(copy.deepcopy(SAMPLES['/3/tv/1399']))
         raw['credits'] = {'cast': [{'name': 'Emilia Clarke'}], 'crew': []}
         self.store.upsert_titles([rt.parse_result({**result('tv', 1399, 'Game of Thrones', date='2011-04-17', vote=8.4,
@@ -579,17 +571,9 @@ class TestTheHover(LibraryCase):
         self.store.set_genres({18: 'Drama', 10765: 'Sci-Fi & Fantasy'}, 1.0)
         self.store.set_details('tv:1399', rt.parse_details(raw, 'tv'), time.time())
         self.store.set_omdb('tv:1399', rt.omdb_record(OMDB_THRONES), time.time())
-        search = {'results': [{'id': 1399, 'name': 'Game of Thrones', 'first_air_date': '2011-04-17', 'vote_average': 8.4,
-                               'vote_count': 26000, 'overview': 'Winter.', 'original_language': 'en', 'poster_path': '/p.jpg'}]}
-        with mock.patch.object(rt, '_tmdb_get', lambda path, key, **p: search if path.startswith('/search') else raw), \
-                mock.patch.object(rt, '_omdb_get', lambda key, **p: OMDB_THRONES):
-            old = rt._lookup('Game of Thrones', '2011', 'series', 'okey', 'tkey')
         self.enter('tv:1399')
         new = label_texts(self.stub.shown[0][1])
-        expected = label_texts(rt.create_metadata_tooltip(old)) + [rt.TMDB_ATTRIBUTION]
-        expected[expected.index('Type') + 2:expected.index('Type') + 2] = ['Rated', 'TV-MA']
-        self.assertEqual(new, expected)
-        self.assertIn('Total Seasons', new)
+        self.assertEqual(new, ['Game of Thrones (2011)', 'IMDb', '9.2/10 (2,400,000 votes)', 'TMDb', '8.4/10 (26000 votes)', 'Type', 'series', 'Rated', 'TV-MA', 'Genre', 'Sci-Fi & Fantasy, Drama', 'Released', '2011-04-17', 'Language', 'en', 'Awards', 'Won 59 Primetime Emmys', 'Writer', 'David Benioff', 'Actors', 'Emilia Clarke', 'Tagline', 'Winter is coming.', 'Total Seasons', '8', 'Total Episodes', '73', 'Winter.', rt.TMDB_ATTRIBUTION])
 
     def test_before_anything_is_asked_the_hover_has_what_the_catalog_said(self):
         self.store.set_genres({18: 'Drama'}, 1.0)

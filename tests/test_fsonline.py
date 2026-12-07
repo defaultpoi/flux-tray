@@ -201,30 +201,6 @@ class TestFsonlineSitemapFunctions(unittest.TestCase):
         self.assertEqual(self.plugin._norm_title('Él Niño'), 'el-nino')
 
 
-class TestNormTitleWatchModule(unittest.TestCase):
-    """Test _norm_title from watch module (the canonical version)."""
-
-    def test_norm_title_basic(self):
-        from flux_tray.watch import _norm_title
-        self.assertEqual(_norm_title('Dune: Part Two (2024)'), 'dune-part-two-2024')
-        self.assertEqual(_norm_title('Breaking Bad'), 'breaking-bad')
-
-    def test_norm_title_accents(self):
-        from flux_tray.watch import _norm_title
-        self.assertEqual(_norm_title('Él Niño'), 'el-nino')
-        self.assertEqual(_norm_title('São Paulo'), 'sao-paulo')
-
-    def test_norm_title_empty(self):
-        from flux_tray.watch import _norm_title
-        self.assertEqual(_norm_title(''), '')
-        self.assertEqual(_norm_title(None), '')
-
-    def test_norm_title_numbers_and_symbols(self):
-        from flux_tray.watch import _norm_title
-        self.assertEqual(_norm_title('Season 2 Episode 5'), 'season-2-episode-5')
-        self.assertEqual(_norm_title('Show@#$%^&*()'), 'show')
-
-
 @unittest.skipUnless(HAVE_PLUGIN_DEPENDENCIES, 'the site plugins need requests and beautifulsoup4 (CI installs them)')
 class TestFsonlineResolve(unittest.TestCase):
     """resolve(): the site lists several servers for a title, and one may not have it."""

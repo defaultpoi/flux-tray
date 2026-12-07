@@ -64,10 +64,10 @@ class FakeRegistry:
     def by_name(self, name):
         return self.providers.get(name)
 
-    def driver_of(self, episode):
+    def provider_of(self, episode):
         driver = self.by_name(episode.get('driver'))
         if driver is None:
-            raise rt.NoDriver(f'the {episode.get("driver")} source plugin is not loaded')
+            raise rt.NoProvider(f'the {episode.get("driver")} source plugin is not loaded')
         return driver
 
     def problems(self):

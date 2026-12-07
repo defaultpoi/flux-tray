@@ -568,22 +568,19 @@ class TestWithTheRealYtDlp(unittest.TestCase):
         cls.addClassCleanup(cls.page.close)
         cls.dir = tempfile.mkdtemp()
         cls.addClassCleanup(shutil.rmtree, cls.dir, ignore_errors=True)
-        cls.registry = rt.MediaSources(os.path.join(cls.dir, 'plugins'))
-        cls.driver, given = cls.registry.driver_for('yt-dlp:' + cls.page.url)  # the prefix is how any site is added
-        cls.title, cls.episodes = cls.driver.list_episodes(given)
+        cls.title, cls.episodes = rt.list_ytdlp(cls.page.url)
 
     def test_a_page_with_a_video_is_listed_as_one_episode(self):
-        self.assertEqual(self.driver.name, 'yt-dlp')
         self.assertEqual(len(self.episodes), 1)
         episode = self.episodes[0]
         self.assertTrue(episode['id'])
-        self.assertEqual((episode['url'], episode['driver']), (self.page.url, 'yt-dlp'))
+        self.assertEqual(episode['url'], self.page.url)
         self.assertTrue(self.title)
 
-    def test_the_video_and_its_english_subtitles_are_downloaded_through_the_driver(self):
+    def test_the_video_and_its_english_subtitles_are_downloaded(self):
         base = os.path.join(self.dir, 'Show', 'Show - Movie')
         seen = []
-        saved = rt.normalize_saved(self.driver.download(self.episodes[0], base, lambda d, t: seen.append((d, t)), lambda: False))
+        saved = rt.normalize_saved(rt.download_ytdlp(self.episodes[0], base, lambda d, t: seen.append((d, t)), lambda: False))
         self.assertEqual(saved['video'], base + '.mp4')
         self.assertGreater(os.path.getsize(saved['video']), 1000)
         self.assertEqual(saved['subs'], [base + '.en.vtt'])  # the default asks for English only

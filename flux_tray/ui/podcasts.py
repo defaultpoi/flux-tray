@@ -13,7 +13,7 @@ from ..dlqueue import DownloadJob, DownloadQueue
 from ..hls import DownloadCancelled
 from ..log import _log
 from ..mediafiles import clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files
-from ..mediasources import normalize_files, normalize_saved
+from ..providers import normalize_files, normalize_saved
 from ..network import run_when_online
 from ..playback import (
     clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, play_media_file, resume_point,

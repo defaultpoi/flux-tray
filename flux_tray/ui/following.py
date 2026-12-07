@@ -17,12 +17,11 @@ from ..hls import DownloadCancelled, is_hls
 from ..library import follow_due, is_released, look_due, today
 from ..log import _log
 from ..mediafiles import PLAY_PARTIAL_MIN_BYTES, clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files, resolve_files
-from ..mediasources import NoDriver, normalize_files, normalize_saved
 from ..playback import (
     clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, play_media_file, playing_media_episode,
     resume_point, set_media_playing,
 )
-from ..providers import episode_rows, find_page
+from ..providers import NoProvider, episode_rows, find_page, normalize_files, normalize_saved
 from ..screen import media_target_size, remember_screen_size
 from ..tmdb import TmdbError, read_follow
 from ..watching import is_listed_in_watch, watch_row_view
@@ -98,7 +97,7 @@ class FollowingMixin:
                 self._follow_title(item, token, interval)
             except Exception as error:  # network, a site that changed, a plugin's bug: try again at the next check
                 self.library_errors[key] = describe_media_error(error)
-                if not isinstance(error, (NoDriver, ValueError)):
+                if not isinstance(error, (NoProvider, ValueError)):
                     self.note_request_failure()
             else:
                 self.library_errors.pop(key, None)
@@ -125,7 +124,7 @@ class FollowingMixin:
         if page:
             driver = self.media_registry.by_name(provider)
             if driver is None:
-                raise NoDriver(f'the {provider} source plugin is not loaded' + self.media_registry.problems())
+                raise NoProvider(f'the {provider} source plugin is not loaded' + self.media_registry.problems())
         else:
             found = find_page(self.media_registry.finders(), item)
             if not found:
@@ -191,7 +190,7 @@ class FollowingMixin:
         root, taken = load_media_settings()['path'], store.taken_paths(key, episode_id)
         base = episode_basepath(root, name, episode, taken, names=names)
         try:
-            driver = self.media_registry.driver_of(episode)
+            driver = self.media_registry.provider_of(episode)
             if driver.download:  # the provider fetches the files itself
                 saved = normalize_saved(driver.download(episode, base, control.progress, control.cancelled))
             else:

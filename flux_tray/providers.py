@@ -1,15 +1,27 @@
-"""The site providers of the library (docs/MEDIA-PLAN.md, section 3): finding a tracked title on a site and reading the
-episodes the site lists for it. A provider is a plugin of `addons/media-plugins/` (see `mediasources.py`, which loads
-them): `find(title, year, imdb_id, kind[, tmdb_id])` gives the address of the title on its site, `list_episodes(page)` its
-episodes, `resolve(episode)` or `download(episode, base, progress, cancelled)` the files. Nothing here names a site, knows
-GTK or the old `media.json`; what is found is kept by `library.LibraryStore`.
+"""The site providers of the library (docs/MEDIA-PLAN.md, section 3): loading them, finding a tracked title on a site and
+reading the episodes the site lists for it. A provider is a plugin of `addons/media-plugins/` (a Python module):
+    find(title, year, imdb_id, kind[, tmdb_id]) -> the address of the title on its site, or None
+    list_episodes(page)  -> (title, [episode, ...])   required; oldest first
+    resolve(episode)     -> {'video': {'url', 'ext'}, 'subs': [{'url', 'ext', 'lang'}]}   optional
+    download(episode, base, progress, cancelled) -> {'video': path, 'subs': [paths]}   optional
+and the optional NAME attribute. See "Media plugins" in the README. Nothing here names a site or knows GTK; what is found is
+kept by `library.LibraryStore`.
 """
 
+import importlib.util
 import inspect
+import os
 import re
+import sys
+import threading
+import urllib.parse
 
+from .hls import DEFAULT_EXTENSION, FORMATS, is_hls
 from .log import _log
 from .mediafiles import season_episode
+
+_NAME_RE = re.compile(r'[a-z][a-z0-9_-]*')
+_DATE_RE = re.compile(r'\d{4}-\d{2}-\d{2}')
 
 KINDS = ('movie', 'series')
 DEFAULT_FIND_PRIORITY = 100
@@ -81,3 +93,212 @@ def episode_rows(episodes):
         rows.append({'id': ident, 'name': str(episode.get('title') or ident), 'season': season, 'episode': number,
                      'date': episode.get('date') or '', 'data': dict(episode)})
     return rows
+
+
+# ---- what a plugin returns, checked, and the plugins themselves ---------------------------------
+
+class NoProvider(Exception):
+    """No driver handles a source, or an episode's driver is no longer there."""
+
+
+def normalize_saved(saved):
+    """What a driver's download() returned, checked: {'video': a file that exists,
+    'subs': [paths]}. Raises ValueError for anything else."""
+    video = saved.get('video') if isinstance(saved, dict) else None
+    if not isinstance(video, str) or not os.path.isfile(video):
+        raise ValueError('the download did not leave the video file where it said')
+    subs = saved.get('subs')
+    return {'video': video, 'subs': [s for s in subs if isinstance(s, str) and os.path.isfile(s)] if isinstance(subs, list) else []}
+
+
+def _extension(url, fallback='.mp4'):
+    extension = os.path.splitext(urllib.parse.urlparse(url).path)[1].lower()
+    return extension if re.fullmatch(r'\.[a-z0-9]{1,5}', extension) else fallback
+
+
+def _clean_headers(headers):
+    """The request headers a driver asked for, as {str: str}; anything else is dropped."""
+    if not isinstance(headers, dict):
+        return {}
+    return {k: v for k, v in headers.items() if isinstance(k, str) and isinstance(v, str) and k and '\n' not in k + v}
+
+
+def _clean_subs(subs):
+    clean = []
+    for sub in subs if isinstance(subs, list) else []:
+        if isinstance(sub, dict) and isinstance(sub.get('url'), str) and sub['url']:
+            ext = sub.get('ext') if isinstance(sub.get('ext'), str) and sub['ext'].startswith('.') else _extension(sub['url'], '.srt')
+            lang = sub.get('lang') if isinstance(sub.get('lang'), str) and sub['lang'] else None
+            entry = {'url': sub['url'], 'ext': ext, 'lang': lang}
+            headers = _clean_headers(sub.get('headers'))
+            if headers:
+                entry['headers'] = headers
+            clean.append(entry)
+    return clean
+
+
+def normalize_files(files):
+    """What a driver's resolve() returned, checked: {'video': {'url', 'ext', and
+    'headers' if any}, 'subs': [...]}. An HLS video gets .mkv unless it asked for .ts
+    or .mp4. Raises ValueError for anything without a video url."""
+    video = files.get('video') if isinstance(files, dict) else None
+    url = video.get('url') if isinstance(video, dict) else None
+    if not isinstance(url, str) or not url:
+        raise ValueError("resolve() must return {'video': {'url': ...}, 'subs': [...]}")
+    ext = video.get('ext') if isinstance(video.get('ext'), str) and video['ext'].startswith('.') else None
+    if is_hls(url):
+        ext = ext if ext in FORMATS else DEFAULT_EXTENSION
+    else:
+        ext = ext or _extension(url)
+    clean = {'url': url, 'ext': ext}
+    headers = _clean_headers(video.get('headers'))
+    if headers:
+        clean['headers'] = headers
+    return {'video': clean, 'subs': _clean_subs(files.get('subs'))}
+
+
+def normalize_episodes(driver_name, result):
+    """(title, episodes) from whatever a driver's list_episodes returned, with every
+    episode checked: a string id that is unique in the source, a title, a date as
+    YYYY-MM-DD or empty, a media url with an extension and subtitles when given.
+    Episodes that cannot be used are dropped; a result of the wrong shape raises."""
+    try:
+        title, episodes = result
+        episodes = list(episodes)
+    except (TypeError, ValueError):
+        raise ValueError(f'{driver_name}: list_episodes must return (title, [episodes])') from None
+    clean, seen = [], set()
+    for entry in episodes:
+        if not isinstance(entry, dict) or entry.get('id') in (None, ''):
+            continue
+        ident = str(entry['id'])
+        if ident in seen:
+            continue
+        seen.add(ident)
+        episode = dict(entry)
+        episode['id'] = ident
+        episode['title'] = str(entry.get('title') or ident)
+        date = str(entry.get('date') or '')[:10]
+        episode['date'] = date if _DATE_RE.fullmatch(date) else ''
+        episode['driver'] = driver_name
+        url = entry.get('url')
+        if isinstance(url, str) and url:
+            ext = entry.get('ext') if isinstance(entry.get('ext'), str) and entry['ext'].startswith('.') else _extension(url)
+            episode['ext'] = ext
+        else:
+            episode.pop('url', None)
+            episode.pop('ext', None)
+        episode['subs'] = _clean_subs(entry.get('subs'))
+        for key in ('season', 'episode'):  # whole numbers, or left for the title to say
+            if not isinstance(entry.get(key), int) or isinstance(entry.get(key), bool):
+                episode.pop(key, None)
+        clean.append(episode)
+    return str(title or ''), clean
+
+
+class Provider:
+    """A plugin module or built-in namespace with its name, order and optional parts."""
+
+    def __init__(self, name, module):
+        self.name = name
+        self.module = module
+        self.resolve = getattr(module, 'resolve', None)
+        self.download = getattr(module, 'download', None)
+
+    def list_episodes(self, source):
+        return normalize_episodes(self.name, self.module.list_episodes(source))
+
+
+class Providers:
+    """The providers in force: the plugins found in the plugin folders."""
+
+    def __init__(self, plugin_dir):
+        """`plugin_dir` is a folder or a list of folders. When two have a file of one name, the later
+        one's is the plugin: the built-in plugins first, then the person's own, who can so replace one."""
+        self.plugin_dirs = [plugin_dir] if isinstance(plugin_dir, (str, os.PathLike)) else list(plugin_dir)
+        self.plugin_dir = self.plugin_dirs[0]
+        self.errors = {}  # plugin file -> why it could not be loaded
+        self._plugins = {}  # file name -> (mtime, Driver or None)
+        self._lock = threading.Lock()
+
+    # ---- the plugin folder ---------------------------------------------------
+
+    def refresh(self):
+        """Loads new plugin files and reloads changed ones; forgets removed ones."""
+        with self._lock:
+            found = {}  # file name -> path; a later folder's file of the same name replaces an earlier one's
+            for folder in self.plugin_dirs:
+                try:
+                    for name in sorted(os.listdir(folder)):
+                        path = os.path.join(folder, name)
+                        if name.endswith('.py') and not name.startswith(('_', '.')) and os.path.isfile(path):
+                            found[name] = path
+                except OSError:
+                    continue
+            for gone in set(self._plugins) - set(found):
+                del self._plugins[gone]
+                self.errors.pop(gone, None)
+            for name in sorted(found):
+                path = found[name]
+                try:
+                    stamp = (path, os.stat(path).st_mtime_ns)
+                except OSError:
+                    continue
+                if name in self._plugins and self._plugins[name][0] == stamp:
+                    continue
+                driver = self._load(name, path)
+                self._plugins[name] = (stamp, driver)
+
+    def _load(self, name, path):
+        stem = name[:-3]
+        module_name = 'flux_tray_media_plugin_' + re.sub(r'\W', '_', stem)
+        sys.modules.pop(module_name, None)
+        try:
+            spec = importlib.util.spec_from_file_location(module_name, path)
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[module_name] = module
+            spec.loader.exec_module(module)
+            if not callable(getattr(module, 'list_episodes', None)):
+                raise ValueError('it has no list_episodes(source) function')
+            for optional in ('resolve', 'download', 'find'):
+                if hasattr(module, optional) and not callable(getattr(module, optional)):
+                    raise ValueError(f'{optional} is not a function')
+            declared = getattr(module, 'NAME', None)
+            driver_name = declared if isinstance(declared, str) and _NAME_RE.fullmatch(declared) else stem.lower()
+            if not _NAME_RE.fullmatch(driver_name):
+                raise ValueError(f'{driver_name!r} cannot be used as a name: start with a letter, then letters, digits, - or _')
+        except Exception as error:
+            sys.modules.pop(module_name, None)
+            self.errors[name] = f'{type(error).__name__}: {error}'
+            _log(f'media plugin {name} not loaded: {self.errors[name]}')
+            return None
+        self.errors.pop(name, None)
+        return Provider(driver_name, module)
+
+    # ---- choosing a driver ---------------------------------------------------
+
+    def providers(self):
+        plugins = [driver for _stamp, driver in (self._plugins[n] for n in sorted(self._plugins)) if driver]
+        return plugins
+
+    def by_name(self, name):
+        return next((d for d in self.providers() if d.name == name), None)
+
+    def finders(self):
+        """Plugins that implement find(title, year, imdb_id, kind): the address of a title on
+        their site, or None (see find_page)."""
+        return [driver for driver in self.providers() if callable(getattr(driver.module, 'find', None))]
+
+    def problems(self):
+        """Why plugins failed to load, for an error message; '' when all loaded."""
+        if not self.errors:
+            return ''
+        return ' (plugins not loaded: ' + '; '.join(f'{n}: {e}' for n, e in sorted(self.errors.items())) + ')'
+
+    def provider_of(self, episode):
+        """The provider an episode was listed by. Raises NoProvider when it is gone, e.g. a removed plugin."""
+        name = episode.get('driver')
+        driver = self.by_name(name)
+        if driver is None:
+            raise NoProvider(f'the {name} source plugin is not loaded' + self.problems())
+        return driver

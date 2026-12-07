@@ -18,7 +18,6 @@ from pathlib import Path
 
 from .constants import CONFIG_DIR
 from .fileutil import write_atomic
-from .log import _log
 
 
 POSTER_CACHE_DIR = Path(CONFIG_DIR) / 'posters'
@@ -90,27 +89,6 @@ def _update_poster_index(change):
 def _get_poster_extension(url):
     ext = os.path.splitext(urllib.parse.urlparse(url or '').path)[1]
     return ext if ext in ('.jpg', '.jpeg', '.png', '.webp') else '.jpg'
-
-
-def _cache_poster_image(poster_url, media_key, imdb_id=None, tmdb_id=None):
-    """Downloads a poster into the poster cache (once per TMDb or IMDb id where there
-    is one, else per `media_key`). Returns the file's path, or None."""
-    if not poster_url or poster_url == 'N/A' or urllib.parse.urlparse(poster_url).scheme not in ('http', 'https'):
-        return None
-    cache_key = f'tmdb:{tmdb_id}' if tmdb_id else f'imdb:{imdb_id}' if imdb_id else media_key
-    have = _poster_index().get(cache_key)
-    if have and have.get('path') and os.path.exists(have['path']):
-        return have['path']
-    try:
-        req = urllib.request.Request(poster_url, headers={'User-Agent': POSTER_USER_AGENT})
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            data = resp.read(MAX_POSTER_BYTES + 1)
-        if len(data) > MAX_POSTER_BYTES:
-            return None
-        return _save_poster_data(data, poster_url, cache_key)
-    except (OSError, ValueError) as e:
-        _log(f'poster not cached: {e}')
-        return None
 
 
 def _save_poster_data(data, poster_url, cache_key):

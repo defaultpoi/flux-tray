@@ -673,7 +673,8 @@ def load_media_settings():
     a watched movie waits before it is removed), 'sleep' (seconds without any key or
     mouse input after which playback is paused, 0 for never), 'ytdlp' (extra yt-dlp
     arguments, a list), 'screen' ((width, height) or None for the monitor's own),
-    'omdb_key', 'tmdb_key' (None if there is none), 'omdb_daily_limit', 'discovery' ([(source, 'movie' or\n    'series')], empty for what the plugins' fetch_discovery find), 'discovery_types'} from [media], defaults for\n    anything missing or unusable."""
+    'omdb_key', 'tmdb_key' (None if there is none), 'omdb_daily_limit'} from [media], defaults for anything
+    missing or unusable."""
     path = _media_setting('path') or DEFAULT_MEDIA_PATH
     try:
         minutes = max(MIN_MEDIA_CHECK_MINUTES, int(_media_setting('interval')))
@@ -702,16 +703,10 @@ def load_media_settings():
         ytdlp = []
     size = re.fullmatch(r'(\d{3,5})\s*x\s*(\d{3,5})', (_media_setting('screen') or '').lower())
     screen = (int(size.group(1)), int(size.group(2))) if size else None
-    discovery_types = _media_setting('discovery_types')
-    if discovery_types:
-        discovery_types = tuple(t.strip() for t in discovery_types.split(',') if t.strip())
-    else:
-        discovery_types = ('movies', 'series')
     return {'path': os.path.expanduser(path), 'interval': minutes * 60, 'ahead': ahead, 'behind': behind,
             'grace': int(grace_hours * 3600), 'sleep': sleep_minutes * 60, 'ytdlp': ytdlp, 'screen': screen,
             'omdb_key': _media_setting('omdb_key'), 'tmdb_key': tmdb_key(),
-            'omdb_daily_limit': omdb_daily_limit(), 'discovery': _discovery_sources(_media_setting('discovery')),
-            'discovery_types': discovery_types}
+            'omdb_daily_limit': omdb_daily_limit()}
 
 
 DEFAULT_OMDB_DAILY_LIMIT = 1000  # what a free OMDb key may ask a day
@@ -749,7 +744,7 @@ def leftover_media_settings():
 def leftover_media_sources():
     """[(source, display name or None)] of the source lines [media] still has (podcasts, series and films of the old media
     code), in config order: nothing reads them any more."""
-    return [(url, name) for url, name, _order in load_media_sources()]
+    return load_media_sources()
 
 
 def queue_list_id():
@@ -777,32 +772,9 @@ def load_catalog_sources():
     return sources or list(DEFAULT_CATALOGS)
 
 
-def _discovery_sources(value):
-    """[(source, kind)] from the `discovery=` value: sources separated by commas, each
-    followed, if it is not a movie, by `series` (`movie` may be written too). A source
-    that is there twice counts once."""
-    sources, seen = [], set()
-    for part in (value or '').split(','):
-        words = part.split()
-        if not words:
-            continue
-        kind = 'movie'
-        if len(words) > 1 and words[-1].lower() in ('movie', 'series'):
-            kind = words.pop().lower()
-        source = ' '.join(words)
-        if source not in seen:
-            seen.add(source)
-            sources.append((source, kind))
-    return sources
-
-
-
-
 def _media_source_line(line):
-    """(source, display name or None, order or None, is_movie) when a line of [media]
-    names a source, None for a setting or anything else. A source is an http(s) URL
-    or a `name:...` line for a driver or plugin. The third column is `oldest` or
-    `newest`, or `movie` for a source that is a single film."""
+    """(source, display name or None) when a line of [media] names a source (nothing reads those any more; see
+    leftover_media_sources), None for a setting or anything else. A source is an http(s) URL or a `name:...` line."""
     key, sep, _val = line.partition('=')
     if sep and key.strip().lower() in _MEDIA_SETTINGS:
         return None
@@ -811,47 +783,20 @@ def _media_source_line(line):
     if not _MEDIA_SOURCE_RE.match(url):
         return None
     name = parts[1] if len(parts) > 1 and parts[1] else None
-    third = parts[2].lower() if len(parts) > 2 else ''
-    return url, name, (third if third in ('oldest', 'newest') else None), third == 'movie'
+    return url, name
 
 
 def load_media_sources():
-    """[(source, display name or None, order or None)] from [media], de-duplicated
-    (first line wins). The settings and anything that does not name a source are not."""
+    """[(source, display name or None)] from [media], de-duplicated (first line wins). The settings and anything that does
+    not name a source are not."""
     sources, seen = [], set()
     for line in _read_config_sections()['media']:
         parsed = _media_source_line(line)
         if parsed is None or parsed[0] in seen:
             continue
         seen.add(parsed[0])
-        sources.append(parsed[:3])
+        sources.append(parsed)
     return sources
-
-
-def load_media_movies():
-    """The sources of [media] marked `movie` in their third column (a set)."""
-    movies = set()
-    for line in _read_config_sections()['media']:
-        parsed = _media_source_line(line)
-        if parsed is not None and parsed[3]:
-            movies.add(parsed[0])
-    return movies
-
-
-def remove_media_sources(urls):
-    """Takes every line of the given sources out of [media]. The settings, the
-    comments, the blank lines and the other sources stay as they were."""
-    wanted = set(urls)
-    if not wanted & {url for url, _name, _order in load_media_sources()}:
-        return  # nothing to take out; do not touch the file (or add an empty [media])
-
-    def transform(lines):
-        def is_wanted(line):
-            parsed = None if line.lstrip().startswith('#') else _media_source_line(line.strip())
-            return parsed is not None and parsed[0] in wanted
-        return [line for line in lines if not is_wanted(line)]
-
-    _edit_config_section('media', transform)
 
 
 DEFAULT_MUSIC_PATH = '~/Music/'
