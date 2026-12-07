@@ -485,10 +485,10 @@ class TestTheAppsPluginFolder(unittest.TestCase):
     MediaSources the one constant there is; the real run is in HISTORY.md)."""
 
     def test_there_is_one_folder_and_it_is_the_one_in_the_repo(self):
-        self.assertTrue(rt.MEDIA_PLUGIN_DIR.endswith(os.path.join('addons', 'media-plugins')))
-        self.assertTrue(os.path.isdir(rt.MEDIA_PLUGIN_DIR))
-        self.assertFalse(hasattr(rt, 'USER_MEDIA_PLUGIN_DIR'))
-        self.assertFalse(hasattr(rt, 'MEDIA_PLUGIN_DIRS'))
+        self.assertTrue(rt.PROVIDER_DIR.endswith(os.path.join('addons', 'providers')))
+        self.assertTrue(os.path.isdir(rt.PROVIDER_DIR))
+        self.assertFalse(hasattr(rt, 'USER_PROVIDER_DIR'))
+        self.assertFalse(hasattr(rt, 'PROVIDER_DIRS'))
 
 
 class TestProviderOfAnEpisode(PluginCase):
@@ -530,7 +530,7 @@ class TestTheBundledPlugins(unittest.TestCase):
     for a title (sitefilme.com is parked by the underscore in its file name)."""
 
     def setUp(self):
-        self.registry = rt.Providers(rt.MEDIA_PLUGIN_DIR)
+        self.registry = rt.Providers(rt.PROVIDER_DIR)
         self.registry.refresh()
 
     def test_they_all_load(self):
@@ -539,7 +539,7 @@ class TestTheBundledPlugins(unittest.TestCase):
 
     def test_a_parked_plugin_is_not_loaded(self):
         self.assertIsNone(self.registry.by_name('sitefilme_com'))
-        self.assertTrue(os.path.exists(os.path.join(rt.MEDIA_PLUGIN_DIR, '_sitefilme_com.py')))  # brought back by renaming it
+        self.assertTrue(os.path.exists(os.path.join(rt.PROVIDER_DIR, '_sitefilme_com.py')))  # brought back by renaming it
 
     def test_fsonline_is_the_only_plugin_that_finds_a_title(self):
         self.assertEqual([f.name for f in self.registry.finders()], ['fsonline_one'])

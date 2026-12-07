@@ -15,8 +15,8 @@ class TestFsonlineSitemapFunctions(unittest.TestCase):
     """Test the fsonline_one plugin's fetch_new_episodes and fetch_new_movies functions."""
 
     def setUp(self):
-        # Import the plugin module from addons/media-plugins
-        plugin_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'addons', 'media-plugins')
+        # Import the plugin module from addons/providers
+        plugin_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'addons', 'providers')
         if plugin_path not in sys.path:
             sys.path.insert(0, plugin_path)
         import fsonline_one
@@ -210,7 +210,7 @@ class TestFsonlineResolve(unittest.TestCase):
     KAEMBED = {'link': 'https://kaembed.example/embed-xyz.html?sub.info=https://subs.example/k.json'}
 
     def setUp(self):
-        plugin_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'addons', 'media-plugins')
+        plugin_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'addons', 'providers')
         if plugin_path not in sys.path:
             sys.path.insert(0, plugin_path)
         import requests
@@ -306,7 +306,7 @@ class TestFsonlineSubtitles(unittest.TestCase):
     FR = {'file': 'https://subs.example/fr.vtt', 'label': 'French'}
 
     def setUp(self):
-        plugin_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'addons', 'media-plugins')
+        plugin_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'addons', 'providers')
         if plugin_path not in sys.path:
             sys.path.insert(0, plugin_path)
         import fsonline_one
@@ -344,7 +344,7 @@ class TestFindingATitleByItsIds(unittest.TestCase):
     """`find` with the IMDb id and the TMDb id: the site's pages declare both (window.DFO_COMMUNITY_V5)."""
 
     def setUp(self):
-        plugin_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'addons', 'media-plugins')
+        plugin_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'addons', 'providers')
         if plugin_path not in sys.path:
             sys.path.insert(0, plugin_path)
         import fsonline_one

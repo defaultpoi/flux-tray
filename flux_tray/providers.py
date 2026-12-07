@@ -1,5 +1,5 @@
 """The site providers of the library (docs/MEDIA-PLAN.md, section 3): loading them, finding a tracked title on a site and
-reading the episodes the site lists for it. A provider is a plugin of `addons/media-plugins/` (a Python module):
+reading the episodes the site lists for it. A provider is a plugin of `addons/providers/` (a Python module):
     find(title, year, imdb_id, kind[, tmdb_id]) -> the address of the title on its site, or None
     list_episodes(page)  -> (title, [episode, ...])   required; oldest first
     resolve(episode)     -> {'video': {'url', 'ext'}, 'subs': [{'url', 'ext', 'lang'}]}   optional

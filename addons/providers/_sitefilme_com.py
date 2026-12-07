@@ -16,7 +16,6 @@ import requests
 from bs4 import BeautifulSoup
 
 NAME = 'sitefilme_com'
-ORDER = 'newest'
 # find(): asked in the order of FIND_PRIORITY (lowest first) and only for what FIND_KINDS names
 FIND_PRIORITY = 10
 FIND_KINDS = ('movie',)  # it has films only
@@ -112,11 +111,6 @@ def _extract_cdn_base(soup: BeautifulSoup, html: str = None) -> str:
         return m.group(1)
     # Default fallback
     return 'https://stf04.vip'
-
-
-def matches(source: str) -> bool:
-    """Match sitefilme.com movie URLs."""
-    return 'sitefilme.com' in source and '/online/' in source
 
 
 def _get_soup_and_html(url: str):

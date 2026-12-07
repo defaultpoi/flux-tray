@@ -12,8 +12,8 @@ MEDIA_DB_FILE = os.path.join(CONFIG_DIR, 'media.db')  # what the media code keep
 
 
 # Python files here add sources to the Media section (see "Media plugins" in the README).
-# They are read from the repo only: nothing in ~/.config/flux-tray/media-plugins is loaded.
-MEDIA_PLUGIN_DIR = os.path.join(REPO_DIR, 'addons', 'media-plugins')
+# They are read from the repo only: nothing in ~/.config/flux-tray is loaded as a provider.
+PROVIDER_DIR = os.path.join(REPO_DIR, 'addons', 'providers')
 
 
 DEFAULT_HIGHLIGHT_WORDS = ('breaking',)

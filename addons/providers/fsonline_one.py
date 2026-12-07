@@ -21,7 +21,6 @@ import requests
 from bs4 import BeautifulSoup
 
 NAME = 'fsonline_one'
-ORDER = 'oldest'
 # find(): asked in the order of FIND_PRIORITY (lowest first)
 FIND_PRIORITY = 20
 
@@ -332,11 +331,6 @@ def _slug_to_title(url, item_type):
 
 
 # --- Media source handling ---------------------------------------------------
-
-def matches(source: str) -> bool:
-    """Match fsonline.one series and movie URLs."""
-    return 'fsonline.one' in source and ('/serial/' in source or '/film/' in source or '/episod/' in source)
-
 
 def _get_soup(url: str) -> BeautifulSoup:
     resp = _session.get(url, timeout=30)

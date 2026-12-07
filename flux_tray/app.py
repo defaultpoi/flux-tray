@@ -12,7 +12,7 @@ from .config import (
     load_weather_refresh_interval,
     load_youtube_check_interval,
 )
-from .constants import DEFAULT_HIGHLIGHT_WORDS, MEDIA_DB_FILE, MEDIA_PLUGIN_DIR
+from .constants import DEFAULT_HIGHLIGHT_WORDS, MEDIA_DB_FILE, PROVIDER_DIR
 from .db import Db, MIGRATIONS, open_db
 from .library import LIBRARY_MIGRATIONS, LibraryStore
 from .log import _log
@@ -44,7 +44,7 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin
         self._xbps_lock = threading.Lock()   # guards xbps db access (scans + installs), separately
         self._twitch_lock = threading.Lock()  # guards overlapping Twitch-check cycles
         self._youtube_lock = threading.Lock()  # guards overlapping YouTube-check cycles
-        self.media_registry = Providers(MEDIA_PLUGIN_DIR)  # the site providers: the plugins in the repo
+        self.media_registry = Providers(PROVIDER_DIR)  # the site providers: the plugins in the repo
         set_aside_old_media_files()  # before the library opens its tables: nothing of the old code is read
         db = _open_media_db()
         self.init_podcasts(PodcastStore(db))

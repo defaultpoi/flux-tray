@@ -58,9 +58,9 @@ Working on it with an assistant? Start with [AGENTS.md](AGENTS.md).
 
 ### Media plugins
 
-A plugin is a Python file that teaches the Media section a site. The built-in ones are in `addons/media-plugins/` of the checkout (so `git pull` updates them, and nothing is copied); a plugin of your own goes there too. Nothing in `~/.config/flux-tray/media-plugins/` is read any more. Plugins are loaded at the next check after you save them, with no restart. A file whose name starts with `_` or `.` is not loaded, which is how a plugin is parked (and brought back by renaming it). A plugin that does not load is named on the row of any source that needed it. A plugin runs inside the app with your permissions, like the scripts in `[launcher]`, so only keep files there that you wrote or read.
+A plugin is a Python file that teaches the Media section a site. The built-in ones are in `addons/providers/` of the checkout (so `git pull` updates them, and nothing is copied); a plugin of your own goes there too. Nothing in `~/.config/flux-tray/media-plugins/` is read any more. Plugins are loaded at the next check after you save them, with no restart. A file whose name starts with `_` or `.` is not loaded, which is how a plugin is parked (and brought back by renaming it). A plugin that does not load is named on the row of any source that needed it. A plugin runs inside the app with your permissions, like the scripts in `[launcher]`, so only keep files there that you wrote or read.
 
-Built-in plugins (in `addons/media-plugins/`):
+Built-in plugins (in `addons/providers/`):
 - `fsonline_one.py` — fsonline.one series and movies (with `find` for the watch list)
 - `_sitefilme_com.py` — sitefilme.com movies (with `find` for the watch list), **parked**: the underscore at the start of its name keeps it from being loaded, so fsonline.one is the only site asked for a title, a film or a series. Rename it to `sitefilme_com.py` to use it again
 - `imdb_charts.py` — IMDb chart discovery (movies/series charts)
@@ -69,7 +69,7 @@ Built-in plugins (in `addons/media-plugins/`):
 A `[media]` line reaches a plugin in one of two ways: the plugin's `matches(line)` returns true for it (plugins are asked before the built-in drivers, so one can also take over a site they handle), or the line starts with the plugin's name and a colon, `retrotv:the-show|Retro TV`, and the plugin gets what follows the colon.
 
 ```python
-# addons/media-plugins/retrotv.py
+# addons/providers/retrotv.py
 from flux_tray.media import fetch_json      # get JSON with a timeout; see "Helpers" below
 
 NAME = 'retrotv'     # optional: the name for `retrotv:...` lines (default: the file name)
@@ -110,9 +110,9 @@ To try a plugin without waiting for a check, run this in a terminal with the lin
 ```
 cd ~/projects/flux-tray && python3 -c "
 import sys
-from flux_tray.constants import MEDIA_PLUGIN_DIR
+from flux_tray.constants import PROVIDER_DIR
 from flux_tray.mediasources import MediaSources
-sources = MediaSources(MEDIA_PLUGIN_DIR); sources.refresh(); print('not loaded:', sources.errors or 'none')
+sources = MediaSources(PROVIDER_DIR); sources.refresh(); print('not loaded:', sources.errors or 'none')
 driver, given = sources.driver_for(sys.argv[1]); title, episodes = driver.list_episodes(given)
 print(driver.name, '-', title, '-', len(episodes), 'episodes'); [print(e) for e in episodes[:3]]" 'retrotv:the-show'
 ```
@@ -487,7 +487,7 @@ tests/                 one test file per module, plus facade.py, helpers.py and 
 tests/golden/          the popup's widget tree for each scenario, and the script that makes it
 docs/                  FEATURES.md (what each test pins), ARCHITECTURE.md, DESIGN.md, STATUS.md (what is verified), BACKLOG.md (what is open),
                        HISTORY.md (older per-change evidence), WORKFLOW.md (running things in a session), GOTCHAS.md, XFCE-VALIDATION.md
-addons/media-plugins/  the site plugins (fsonline_one, imdb_charts, tmdb_charts; _sitefilme_com is parked)
+addons/providers/  the site plugins (fsonline_one, imdb_charts, tmdb_charts; _sitefilme_com is parked)
 tools/                 check.sh (CI's checks in one command), mutate.py (break the code on purpose, see a test fail)
 AGENTS.md              where an assistant starts
 install.sh, uninstall.sh

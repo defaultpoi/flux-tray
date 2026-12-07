@@ -287,7 +287,7 @@ of a playlist keeps its own title in mpv; an episode that ends does not roll int
 quit there; next goes on); an episode left with next for a later one counts as watched. Answered by the owner (2026-12-05):
 nothing is matched against files on disk and no tool prints the old Track list (start from scratch); a film or series typed by
 hand into `[media]` is not read; the provider contract is the plugins' own (`find`, `list_episodes`, `resolve`, `download`),
-with the TMDb id given to a `find` that takes it; the plugins stay in `addons/media-plugins/` until the switch. Not in this
+with the TMDb id given to a `find` that takes it; the plugins stay in `addons/providers/` until the switch. Not in this
 stage: the switch itself (`.v1`, the flag, the old modules, the plugins' move to `addons/providers/`) and one queue for series,
 podcasts and music (BACKLOG); what the owner has not tried on the real sites is not verified (the sandbox cannot reach them).
 **The switch** is next: `.v1`, the flag and the old modules go in separate commits.

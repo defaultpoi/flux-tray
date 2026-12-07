@@ -90,7 +90,7 @@ def ensure_config():
             "\n"
             "[media]\n"
             "# Series and movies: Discover, Track, Seen and Watch read TMDb (they need tmdb_key); the app looks\n"
-            "# for the titles you track on the sites of the providers (addons/media-plugins of the checkout),\n"
+            "# for the titles you track on the sites of the providers (addons/providers of the checkout),\n"
             "# keeps the next unwatched episodes downloaded (with subtitles) and plays them in mpv.\n"
             "# Podcasts are in [podcasts], below.\n"
             "# path=<folder> downloads go to (default ~/videos)\n"
