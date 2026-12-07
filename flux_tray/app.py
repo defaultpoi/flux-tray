@@ -18,7 +18,7 @@ from .library import LIBRARY_MIGRATIONS, LibraryStore
 from .log import _log
 from .music import MUSIC_MIGRATIONS, MusicStore
 from .podcasts import PODCAST_MIGRATIONS, PodcastStore
-from .state import load_state
+from .state import load_state, set_aside_old_media_files
 from .ui.connectivity import ConnectivityMixin
 from .ui.feeds import FeedsMixin
 from .ui.icon import IconMixin
@@ -45,6 +45,7 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin
         self._twitch_lock = threading.Lock()  # guards overlapping Twitch-check cycles
         self._youtube_lock = threading.Lock()  # guards overlapping YouTube-check cycles
         self.media_registry = MediaSources(MEDIA_PLUGIN_DIR)  # the site providers: the plugins in the repo
+        set_aside_old_media_files()  # before the library opens its tables: nothing of the old code is read
         db = _open_media_db()
         self.init_podcasts(PodcastStore(db))
         self.init_music(MusicStore(db))
