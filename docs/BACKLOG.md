@@ -7,7 +7,7 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 
 ## Asked, open
 
-Nothing the owner asked for is open.
+- [owner] Films that only mfw09.org has (2026-12-08): a browser window the owner uses, then the app downloads; the plan is [BROWSER-STREAM-PLAN.md](BROWSER-STREAM-PLAN.md), nothing built, stage S0 (a probe on the owner's machine) first.
 
 ## Found, not changed
 
@@ -20,7 +20,6 @@ Behaviour:
 - [found] A feed is fetched with `feedparser.parse(url)`: 15 seconds per read, but no limit on the size of a response or on the total time. Limits would change how redirects, gzip and encodings are handled, which cannot be tried against real sites from the sandbox.
 - [found] About 40 KB of memory per popup rebuild and 2 KB per news item kept in `state.json` still accumulate.
 - [found] The Twitch and YouTube checkers differ: only a failed Twitch check notes a request failure for the connectivity logic. Intended?
-- [found] fsonline.one: whether mfw09.org's embed page is read by `_extract_vidmoly_m3u8` is not known; the next failure's message says what it answered (needs the owner's output).
 - [found] `tests/test_links.py` only tries `file:///...`: with a scheme check that also accepted `file`, the suite still passes, though `file://host/path` has a host name (found 2026-11-27 with `tools/mutate.py`).
 - [found] One `Gtk-CRITICAL: gtk_widget_unset_state_flags: assertion 'GTK_IS_WIDGET (widget)' failed` was seen on the owner's desktop (2026-11-28) while trying the Timer slide's autohide. It did not come back for the owner, and 12 randomized runs with real mouse input under Xvfb and openbox (GTK 3.24.41, criticals set fatal) never raised it, so its cause is unknown and may not be the autohide. If it returns, run it with a handler that prints the Python stack at each GTK critical (`GLib.log_set_handler('Gtk', GLib.LogLevelFlags.LEVEL_CRITICAL, ...)` with `traceback.print_stack()`), which names the app code that was running.
 - [found] The popup now counts the Watch tab's rows as "other things" (`library_watch_keys` in `refresh_list`): with `engine=new` it asked the old, empty list, so a popup opened by hand with only Watch rows said "No unread items" above them; now it does not. Seen in the tests and the golden files, not on the desktop.
