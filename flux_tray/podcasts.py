@@ -2,7 +2,7 @@
 
 A podcast is an audio or video feed, a YouTube channel or playlist, or `yt-dlp:<url>`. Its episodes come newest first;
 the first time one is read only its latest episode waits and the older ones count as watched; an episode that appears
-later is new. Nothing here knows GTK, a widget or the old `media.json`; `ui/podcasts.py` draws it and runs the checks
+later is new. Nothing here knows GTK, a widget or the old `media.json` (set aside as `media.json.v1`); `ui/podcasts.py` draws it and runs the checks
 and the downloads. No TMDb or OMDb lookup is ever made for a podcast.
 """
 

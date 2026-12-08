@@ -44,7 +44,7 @@ def _accepts(function, name):
 
 def find_page(finders, title):
     """(provider name, address) of the first provider in `finders` (drivers with a `find`, see
-    `MediaSources.finders`) that has the title, else None. `title` is {'type' ('movie' or 'tv'), 'title', 'year',
+    `Providers.finders`) that has the title, else None. `title` is {'type' ('movie' or 'tv'), 'title', 'year',
     'imdb_id', 'tmdb_id'}.
 
     The providers are asked in the order of their FIND_PRIORITY (a number, the lowest first, 100 if the plugin declares
@@ -77,7 +77,7 @@ def find_page(finders, title):
 
 
 def episode_rows(episodes):
-    """What the library keeps of the episodes a provider listed (`MediaSources`' drivers give them checked, see
+    """What the library keeps of the episodes a provider listed (`Providers`' providers give them checked, see
     `normalize_episodes`): [{'id', 'name', 'season', 'episode', 'date', 'data'}], each id once. `data` is the whole episode as
     the provider gave it, which is what it is asked to resolve or download later. A season and an episode the provider did
     not give are read from the title ('S01E05' or '1x05') where it carries them."""

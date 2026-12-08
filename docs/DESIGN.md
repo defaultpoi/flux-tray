@@ -26,7 +26,7 @@ tray icons, two sets of sounds, and two copies of the same state.
 | Asked for | Today |
 |-----------|-------|
 | take in data from services | news feeds, Twitch and YouTube live, weather and alerts, media sources, package updates and orphans, the countdown timer and scheduled actions, the network state |
-| track them | `state.json` (seen, unread, saved, live, updates) and `media.json` (episodes, downloads, watched) |
+| track them | `state.json` (seen, unread, saved, live, updates) and `media.db` (the library, the podcasts and the music: episodes, downloads, watched) |
 | decide when to present | fixed: anything new means an icon update, a sound and an auto-opened popup, except over a fullscreen window; the live checks follow per-channel schedules |
 | decide how to present | fixed: the sections, their order, the badge and the order of the icon tooltips |
 | interact | row clicks and menus per kind of row |

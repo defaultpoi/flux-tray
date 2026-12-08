@@ -244,3 +244,27 @@ No run on a real desktop yet.
 - `media.partial_files(base)` names what a cut-off download leaves (`base.<ext>.part`, yt-dlp's `.ytdl` and `.part-Frag<n>`, a subtitle's `.part`; only names with a dot after `base`, so `... (2)` of another episode is not touched, and nothing finished). `_cleanup_partial_files` removes those. `_media_worker` runs each download inside `try/except Exception` (a failure is shown on the row, as any other) and, if the thread is ended some other way, clears its flag in a `finally` so the next click starts a worker; the check of the queue and the clearing of the flag stay in one hold of the lock, as before.
 - Not changed: `_cancel_source_downloads` still waits up to five seconds for the download to notice and then drops the cancel mark, so a download stuck in a network read carries on. A download that fails keeps its partial file for the next try, as before.
 - Tests: 5 new in `test_ui_media.TestCancellingADownload` (one through the real worker thread) and 4 in `test_media.TestPartialFiles`; 6 deliberate breaks of the fix are each caught (`tools/mutate.py`). Whole suite 2027 tests, real GTK (6 skipped) and stubbed (46 skipped), pyflakes clean, on Python 3.12.3 with PyGObject 3.48.2 (CI runs 3.12 and 3.14). Not checked: a real cancel on the owner's desktop (no mpv here).
+
+## The media switch (2026-12-08): what went, and where to read it
+
+The last commit with the old media code is `0ae9f57`; `git show 0ae9f57:flux_tray/ui/media.py` (and the files below) read it. The switch is
+`c588965`, `dd371e8`, `bf9e235`, `5a07fbd` and `38a85b6` (MEDIA-PLAN.md, "The switch"); this section is what a later reader of the old code needs.
+
+| Gone | What it was | Where its job went |
+|------|-------------|--------------------|
+| `ui/media.py` (2,862 lines) | `MediaMixin` (the checks, downloads, clicks, the config watcher) and `MediaAccordion` | `ui/library.py` (`LibraryMixin`, `LibraryAccordion`), `ui/following.py`, `ui/rows.py`, the popup |
+| `media.py` | episodes from archive.org, feeds and yt-dlp, merging, orders, the start point | `mediafiles.py` keeps titles, numbers, file names, partial files and one episode's download; archive.org is not supported any more |
+| `mediasources.py` | the plugin loader and the built-in archive.org, yt-dlp and RSS drivers | `providers.py` (`Providers`, no built-ins) |
+| `media_cache.py`, `metadata.py` | the discovery cache (charts, dismissals, keys) and the TMDb and OMDb lookups with their caches | `library.py`, `tmdb.py`, `omdb.py` (the poster cache is `posters.py`) |
+| `watch.py` | the watch list: records, when to look, `find`, the start point | `library.py` (tables), `ui/following.py` (the pass), `providers.py` (`find_page`) |
+| `imdb_charts.py`, `tmdb_charts.py` | the chart plugins behind `discovery=` (IMDb through the r.jina.ai proxy when its WAF turned a plain request away; TMDb's trending and popular) | dropped: Discover reads TMDb's `trending` and lists (`[catalogs]`) |
+| `media.json`, `media_cache.json`, `metadata_cache.json` | the old stack's files | renamed `*.v1` at the first start (F71), never read |
+
+Rows dropped from FEATURES.md with them: F34 (taking fully watched sources off the Media list; *Stop tracking* and *Remove movie and its file* are F70),
+F41 (the discovery cache), F46 (discovery from IMDb's charts), F56 (the imdb-charts plugin), F57 (the chart movement and rating on a Discover row; the
+library has its own ▲n/▼n from TMDb, F67) and F59 (the tmdb-charts plugin). The others say what they became. What the charts did that nothing does now: a
+Discover list in the order of IMDb's `moviemeter` and `tvmeter`, with a title leaving the list when it left the chart; a `movie` column on a `[media]`
+line; a `[media]` source typed by hand (a series by address, an archive.org collection); a source plugin's `matches`, `ORDER` and `fetch_discovery`.
+
+What was set aside, not lost: the old Track list, the watched marks, the resume points and the dismissals live in `*.v1` files (JSON), which nothing
+reads; a later session can write a one-off import if the owner asks.

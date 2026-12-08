@@ -1,4 +1,4 @@
-"""Following the titles that are tracked, in the popup, for `engine=new`: asking TMDb and the sites for them, keeping the
+"""Following the titles that are tracked, in the popup: asking TMDb and the sites for them, keeping the
 next episodes downloaded, playing them in mpv and remembering what was watched. What is kept is in ../library.py, the rules
 in ../library.py and ../providers.py, the words of the rows in ../watching.py (docs/MEDIA-PLAN.md, sections 3 and 10, R5);
 this is the part that runs the checks and the downloads in their threads and answers the clicks.
