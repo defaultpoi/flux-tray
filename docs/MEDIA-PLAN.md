@@ -290,8 +290,21 @@ hand into `[media]` is not read; the provider contract is the plugins' own (`fin
 with the TMDb id given to a `find` that takes it; the plugins stay in `addons/providers/` until the switch. Not in this
 stage: the switch itself (`.v1`, the flag, the old modules, the plugins' move to `addons/providers/`) and one queue for series,
 podcasts and music (BACKLOG); what the owner has not tried on the real sites is not verified (the sandbox cannot reach them).
-**The switch** is next: `.v1`, the flag and the old modules go in separate commits.
-**R6.** README, FEATURES, ARCHITECTURE, STATUS, HISTORY; the XFCE-VALIDATION steps for each stage are written with it.
+**The switch** (done 2026-12-08, `c588965`, `dd371e8`, `bf9e235`, `5a07fbd`, `38a85b6`; CI green on `38a85b6`; the owner said \"go\" to the order and
+the defaults asked for first). One commit each: (1) what the library, podcasts and music borrowed from the old modules moved to
+`mediafiles.py`, `posters.py` and `ui/rows.py`; (2) `engine=` is not read, `ui/media.py` is deleted (the accordion is
+`LibraryAccordion`'s own), the popup asks the library, a leftover `engine=`, `discovery=` or `discovery_types=` is named in a notice at the
+top of Discover and every source line left in `[media]` in the Podcasts notice; (3) `media.json`, `media_cache.json` and
+`metadata_cache.json` become `*.v1` at the first start, `media_discovery_seen` is left in `state.json` and not read; (4) `mediasources.py`
+(its loader is `Providers` in `providers.py`, without the built-in archive.org, yt-dlp and RSS drivers), `media_cache.py`, `metadata.py`,
+`watch.py`, the chart plugins and what of the old state and config code nothing reached are deleted, found by a reference count repeated
+until nothing new came up; (5) the plugins are in `addons/providers/` and lost `ORDER` and `matches`. Three things the switch changed that the
+plan did not say: the popup counts the Watch rows as other things (BACKLOG); archive.org is no longer a source anywhere; the real tests of yt-dlp
+call `list_ytdlp` and `download_ytdlp`, as the podcasts do. Verified with `tools/check.sh` at each commit and, for the first start, the real app
+under Xvfb on a made-up home; not on the owner's desktop.
+**R6** (done 2026-12-08, `ce26ad3`): README, FEATURES (the media rows say what they became; F34, F41, F46, F56, F57 and F59 dropped, F71 added),
+ARCHITECTURE, STATUS, BACKLOG, HISTORY, AGENTS.md, DESIGN and the XFCE-VALIDATION steps for the library and the first start. Nothing in
+MEDIA-PLAN is open: what the owner has not tried on his desktop is in STATUS, and what was found and left is in BACKLOG.
 
 ## 11. Forks, each with its default
 
@@ -299,8 +312,8 @@ podcasts and music (BACKLOG); what the owner has not tried on the real sites is 
 2. Catalogs are read when older than 6 hours, with no new key. **Default: 6 hours.**
 3. `[podcasts]` is a new section; the new engine does not read source lines from `[media]` (a notice names leftovers once).
    **Default: yes.**
-4. Providers move to `addons/providers/` with the smaller contract. **Default: yes.**
-5. `engine=new` while it is built, then removed. **Default: yes.**
+4. Providers move to `addons/providers/` with the smaller contract. **Default: yes. Done in the switch.**
+5. `engine=new` while it is built, then removed. **Default: yes. Removed in the switch.**
 6. A title TMDb does not know is not added. **Default: not added.**
 7. Lists: public lists as catalogs and the queue list read with the Read Access Token; writing back waits for
    the sign-in, which works but is not planned until asked. **Default: read only.**
