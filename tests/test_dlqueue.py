@@ -102,14 +102,19 @@ class TestRunningJobs(QueueCase):
         self.assertEqual(seen, [0, 0, 33, 100, 100, 0])
 
     def test_a_change_is_told_when_the_percent_changes_and_not_when_it_does_not(self):
+        go, before = threading.Event(), []
+
         def run(control):
+            go.wait(WAIT)  # the notice of the start is told twice at most, from the worker and from `enqueue`: both are done by now
+            before.append(len(self.changes))
             for done in (0, 1, 1, 1, 2, 2):
                 control.progress(done, 100)
             control.progress(2, 100)
         self.queue.enqueue([job('a', run)])
+        go.set()
         self.idle()
-        percents = [states['a']['percent'] for states in self.changes if 'a' in states and states['a']['state'] == 'downloading']
-        self.assertEqual(percents, [0, 1, 2])  # the start (0), then the two that were new (the first 0 was the same as the start)
+        percents = [states['a']['percent'] for states in self.changes[before[0]:] if 'a' in states and states['a']['state'] == 'downloading']
+        self.assertEqual(percents, [1, 2])  # only the two that were new (the first 0 was the same as the start)
 
     def test_what_a_job_set_stays_while_it_runs_and_goes_with_it(self):
         seen = []
