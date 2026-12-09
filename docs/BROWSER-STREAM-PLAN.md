@@ -3,6 +3,7 @@
 Written 2026-12-08 against commit `31df4fe`. A fresh chat implements it one stage at a time, one commit each
 ([AGENTS.md](../AGENTS.md): over about 200 lines, plan first); all of its stages (S0 to S5, section 5) are built, one commit each,
 from 2026-12-09: S0 passed that day on the owner's machine, and S1 to S5 were built with the forks of section 7 at their defaults.
+The commits: S0's record `956db5d`, S1 `52931d9`, S2 `9b2bf67`, S3 `09639b7`, S4 `c9cc531`, S5 `2bbfd15`.
 What is still open is the desktop check (XFCE-VALIDATION section 3), and section 6 is what is not verified.
 
 ## 1. What is known (from output the owner pasted on 2026-12-08; hosts and paths only, the sandbox cannot reach these sites)

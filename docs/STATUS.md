@@ -7,7 +7,7 @@ message (`git log`); older per-change evidence is in [HISTORY.md](HISTORY.md); w
 
 | What | How |
 |---|---|
-| Logic and widgets | The suite in two modes, real GTK under Xvfb and GTK stubbed: `tools/check.sh`. On 2026-12-08, after the media switch: 2177 tests in each mode (92 skipped when GTK is stubbed), Python 3.14.6, GTK 3.24, in a sandbox with Xvfb; CI ran green on the same commits (`38a85b6`). Python 3.12 (the oldest the app accepts) was last run on 2026-11-27, before the media rewrite (1921 tests); CI runs both modes on every push, on Python 3.12 and 3.14 |
+| Logic and widgets | The suite in two modes, real GTK under Xvfb and GTK stubbed: `tools/check.sh`. On 2026-12-09, after the browser window (`2bbfd15`): 2241 tests in each mode (92 skipped when GTK is stubbed; the tests of the real window ran, Playwright 1.63.0 being in `.venv`), Python 3.14, GTK 3.24, in a sandbox with Xvfb; CI's run for `2bbfd15` concluded success (it has no Playwright, so those tests skipped there; its jobs were not read one by one: the API rate-limited the read). Python 3.12 (the oldest the app accepts) was last run on 2026-11-27, before the media rewrite (1921 tests); CI runs both modes on every push, on Python 3.12 and 3.14 |
 | The popup's look | `test_golden_popup` compares the widget tree of the real popup with the scenarios in `tests/golden/` |
 | That a feature keeps its tests | `test_parity` against the rows of `docs/FEATURES.md` |
 | That a fix is tested | its test fails on the old code (`tools/mutate.py` breaks the code on purpose); each commit says what was broken |
