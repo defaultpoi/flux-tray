@@ -8,6 +8,7 @@ import os
 import threading
 import time
 
+from ..browsercatch import catch_stream
 from ..config import load_media_settings, tmdb_key
 from ..desktop import move_to_trash, primary_monitor_size
 from ..dlqueue import DownloadJob, DownloadQueue
@@ -21,7 +22,7 @@ from ..playback import (
     clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, play_media_file, playing_media_episode,
     resume_point, set_media_playing,
 )
-from ..providers import NoProvider, episode_rows, find_page, normalize_files, normalize_saved
+from ..providers import NoProvider, episode_rows, find_page, normalize_files, normalize_resolution, normalize_saved
 from ..screen import media_target_size, remember_screen_size
 from ..tmdb import TmdbError, read_follow
 from ..watching import is_listed_in_watch, watch_row_view
@@ -39,6 +40,7 @@ class FollowingMixin:
         self._library_follow_running = False
         self._library_follow_again = False  # a pass was asked for while one was running
         self._library_session = None  # what the last click on a row started (see _follow_library_playback)
+        self._library_by_hand = set()  # (title key, episode id) whose browser window was not used: only a click tries it again
 
     def _measure_screen(self):
         """Remembers the monitor's size for the download threads, which choose how large a video to fetch by it, now and
@@ -166,7 +168,7 @@ class FollowingMixin:
         jobs = []
         for key in self.library.watch_keys():
             for episode in self.library.next_unwatched(key, ahead, playing_media_episode(key)):
-                if not self._library_file_ready(episode):
+                if not self._library_file_ready(episode) and (key, episode['id']) not in self._library_by_hand:
                     jobs.append(self._library_job(key, episode['id']))
         if jobs:
             self.library_queue.enqueue(jobs)
@@ -194,7 +196,8 @@ class FollowingMixin:
             if driver.download:  # the provider fetches the files itself
                 saved = normalize_saved(driver.download(episode, base, control.progress, control.cancelled))
             else:
-                files = normalize_files(driver.resolve(episode) if driver.resolve else resolve_files(episode))
+                kind, found = normalize_resolution(driver.resolve(episode) if driver.resolve else resolve_files(episode))
+                files = self._library_files_from_browser(key, episode_id, found, control) if kind == 'browser' else found
                 paths = episode_paths(root, name, episode, files, taken, names=names)
                 progress = control.progress
                 if is_hls(files['video']['url']) and paths['video'].lower().endswith(('.ts', '.mkv')):
@@ -215,9 +218,32 @@ class FollowingMixin:
                     except OSError:
                         pass
             raise
+        self._library_by_hand.discard((key, episode_id))
         store.set_file(key, episode_id, saved['video'], saved['subs'])
         if is_media_playing(key):  # mpv is on this title: the new episode joins its playlist
             mpv_append_playlist(saved['video'], self._library_play_title(key, episode), stop_at_end=True)
+
+    def _library_files_from_browser(self, key, episode_id, request, control):
+        """What a provider's browser request comes to: a window opens on its player and the owner presses play (docs/
+        BROWSER-STREAM-PLAN.md). Runs on the download queue's thread, which waits here, and nothing else waits for it: GTK
+        does not. The row says what is going on (`browser` in the job's state: 'starting', then 'waiting'). Returns what
+        `normalize_files` makes of the stream the window asked for, with the headers it sent. When the window was not used
+        (closed, nothing played in time, the page would not open, no Playwright) the download fails with one sentence and
+        is not tried again by the next plan, which would open a window at every check: the owner's click tries it again.
+        A cancel closes the window and is no failure."""
+        try:
+            caught = catch_stream(request, cancelled=control.cancelled, state=lambda stage: control.set(browser=stage))
+        except ValueError:
+            if not control.cancelled():
+                self._library_by_hand.add((key, episode_id))
+            raise
+        finally:
+            control.set(browser=None)
+        return normalize_files({'video': {'url': caught['url'], 'headers': caught['headers']}, 'subs': request['subs']})
+
+    def _library_forget_by_hand(self, key):
+        """A title that is not tracked any more has no episode that waits for a click."""
+        self._library_by_hand.difference_update([entry for entry in tuple(self._library_by_hand) if entry[0] == key])  # (in place: a download thread may add)
 
     def _library_downloading(self, key):
         return any(k[0] == key and status.get('state') in ('queued', 'downloading')
@@ -251,6 +277,7 @@ class FollowingMixin:
                 path, length = part, state.get('length')
             else:
                 if not state or state['state'] == 'failed':
+                    self._library_by_hand.discard((key, episode['id']))  # (a click is what a window waits for)
                     self.library_queue.enqueue([self._library_job(key, episode['id'])], front=True)
                 return
         playlist = []
@@ -495,8 +522,11 @@ class FollowingMixin:
         playing = playing_media_episode(key)  # what is playing is what the row says, not the next one nobody has watched
         episode = (store.episode(key, playing) if playing else None) or next(iter(store.next_unwatched(key, 1)), None)
         pending = store.remove_at(key)
+        state = self.library_queue.state((key, episode['id'])) if episode else None
+        if state and state.get('state') == 'failed' and (key, episode['id']) in self._library_by_hand:
+            state['by_hand'] = True  # not retried by the next check: the row says a click does it
         return watch_row_view(
-            title['title'], episode, counts, self.library_queue.state((key, episode['id'])) if episode else None,
+            title['title'], episode, counts, state,
             bool(episode) and self._library_file_ready(episode), is_media_playing(key), self.library_errors.get(key),
             duration_text(max(0.0, pending - now)) if pending is not None else '', store.last_watched(key),
             store.total_episodes(key) if title['type'] == 'tv' else None, self._library_names(key)[1])

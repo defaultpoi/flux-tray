@@ -55,6 +55,26 @@ class TestTheRowOfATitleInWatch(unittest.TestCase):
         self.assertIn('Download failed: HTTP 404', tooltip)
         self.assertIn('retried at the next check', tooltip)
 
+    def test_a_download_that_waits_for_a_browser_window_says_what_the_owner_is_to_do(self):
+        _n, _t, stats, tooltip, color = view(ep(), state={'state': 'downloading', 'percent': 0, 'browser': 'starting'})
+        self.assertEqual((stats, color), ('opening browser', 'busy'))
+        self.assertIn('Opening the browser window', tooltip)
+        _n, _t, stats, tooltip, color = view(ep(), state={'state': 'downloading', 'percent': 0, 'browser': 'waiting'})
+        self.assertEqual((stats, color), ('press play', 'busy'))
+        self.assertIn('Waiting for the browser: press play in its window', tooltip)
+        self.assertNotIn('Downloading', tooltip)
+
+    def test_when_the_window_is_done_with_the_row_shows_the_percent_again(self):
+        _n, _t, stats, tooltip, _c = view(ep(), state={'state': 'downloading', 'percent': 12, 'browser': None})
+        self.assertEqual(stats, '12%')
+        self.assertNotIn('press play', tooltip)
+
+    def test_a_download_that_only_a_click_tries_again_says_so_and_not_that_it_is_retried(self):
+        _n, _t, stats, tooltip, color = view(ep(), state={'state': 'failed', 'error': 'The browser window was closed before the stream appeared.', 'by_hand': True})
+        self.assertEqual((stats, color), ('failed', 'failed'))
+        self.assertIn('Download failed: The browser window was closed before the stream appeared. (click to try again)', tooltip)
+        self.assertNotIn('retried at the next check', tooltip)
+
     def test_what_is_playing_says_so_before_it_says_ready(self):
         self.assertEqual(view(ep(), ready=True, playing=True)[2:5:2], ('playing', 'playing'))
 

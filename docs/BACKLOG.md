@@ -38,6 +38,7 @@ Cleanup:
 - [found] The dim colour of each pair in `ALERT_TEXT_COLORS` (`ui/weather.py`) is not used any more since the weather bar stopped pulsing.
 - [found] The library's, the podcasts' and the music's downloads each run on a download queue of their own (`ui/following.py`, `ui/podcasts.py`, `ui/music.py`; each mixin makes its own `DownloadQueue`), so a series episode, a podcast episode and a saved song can download at the same time: nothing put them on one queue.
 - [found] `clean_title` (`mediafiles.py`) cuts the longest name that begins an episode's title, not the first one given: an episode of a site's `Echo (online)` is cut to its own name when the title is `Echo` and the site's name is longer. The library and the podcasts share the rule.
+- [found] While a browser window waits for the owner (up to 5 minutes) the library's one download worker is busy, so other films and episodes wait behind it; a second queue for such jobs would not hold them up.
 - [found] CI installs no Playwright, so the real-window tests of `tests/test_browsercatch.py` skip there (the ones with a stand-in for a missing Playwright or browser run); `tools/check.sh` does not put Playwright in `.venv` either: to run them, `uv pip install --python .venv/bin/python playwright` of the version that matches the browser already installed (1.63.0 for the sandbox's Chromium 1243).
 - [found] A film that was watched through is removed by the pass that follows the library check, so up to one check interval after its grace period is over (the old stack removed it on its own check as well).
 

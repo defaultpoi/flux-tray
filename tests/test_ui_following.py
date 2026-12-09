@@ -1,5 +1,7 @@
+import http.server
 import os
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -10,6 +12,7 @@ from unittest import mock
 from facade import rt
 from fakes_tmdb import result
 from helpers import isolate_media_caches
+from test_browsercatch import chromium_available, press_play
 from test_ui_podcasts import FileSite
 
 TOKEN = 'tmdb-read-access-token'
@@ -961,6 +964,263 @@ class TestStopAndStart(Episodes):
     def test_a_start_on_a_title_that_is_not_tracked_is_refused(self):
         self.stub.library_stop(self.echo)
         self.assertFalse(self.stub.library_set_start(self.echo, (1, 3)))
+
+
+class TestAPlayerThatNeedsABrowser(Episodes):
+    """A provider answers resolve() with a request for a browser window (BROWSER-STREAM-PLAN.md, S4); `catch_stream` is the
+    window's stand-in here (its real run, in a real browser, is test_browsercatch)."""
+
+    PLAYER = 'https://player.example/embed/abc'
+    FILM = 'https://site.example/film/echo/'
+
+    def setUp(self):
+        super().setUp()
+        self.window = []  # what each call to catch_stream was given
+        self.registry.providers['one'].resolve = lambda e: {'browser': {'page': self.PLAYER, 'referer': self.FILM},
+                                                            'subs': [{'url': self.site.base + '/1.srt', 'ext': '.srt', 'lang': 'ro'}]}
+        self.site.files['/1.srt'] = b'1\n00:00:01,000 --> 00:00:02,000\nHi\n'
+        self.sent = {'User-Agent': 'UA of the window', 'Referer': self.PLAYER}
+
+    def catch_with(self, behave):
+        def fake(request, cancelled=None, state=None, timeout=300):
+            self.window.append((request, cancelled, state))
+            return behave(request, cancelled, state)
+        patcher = mock.patch.object(rt, 'catch_stream', fake)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def stream(self, number=1):
+        return lambda request, cancelled, state: {'url': self.site.base + f'/{number}.mp4', 'headers': dict(self.sent)}
+
+    def row(self):
+        return self.stub.library_row_view(self.echo, self.store.watch_counts()[self.echo])
+
+    def test_the_stream_the_window_got_is_downloaded_like_any_other(self):
+        self.catch_with(self.stream())
+        self.run_job(1)
+        request = self.window[0][0]
+        self.assertEqual((request['page'], request['referer'], request['match']), (self.PLAYER, self.FILM, r'\.m3u8'))
+        self.assertEqual(self.stub.library_queue.states(), {})
+        got = self.store.episode(self.echo, self.ident(1))
+        self.assertEqual(got['video'], self.path(1))
+        with open(self.path(1), 'rb') as f:
+            self.assertEqual(f.read(), b'video-1')
+        self.assertEqual(got['subs_files'], [self.path(1)[:-4] + '.ro.srt'])  # the subtitles the provider named came with it
+
+    def test_the_headers_the_window_sent_go_with_the_download(self):
+        self.catch_with(self.stream())
+        with mock.patch.object(rt, 'download_episode', wraps=rt.download_episode) as download:
+            self.run_job(1)
+        files = download.call_args.args[1]
+        self.assertEqual(files['video']['headers'], self.sent)
+        self.assertEqual(files['video']['url'], self.site.base + '/1.mp4')
+
+    def test_the_row_says_what_the_window_waits_for_and_goes_back_to_the_percent_after(self):
+        reached, release, seen = threading.Event(), threading.Event(), {}
+
+        def behave(request, cancelled, state):
+            state('starting')
+            seen['starting'] = self.row()[2]
+            state('waiting')
+            reached.set()
+            self.assertTrue(release.wait(15))
+            return {'url': self.site.base + '/1.mp4', 'headers': dict(self.sent)}
+        self.catch_with(behave)
+        self.stub.library_queue.enqueue([self.stub._library_job(self.echo, self.ident(1))])
+        self.assertTrue(reached.wait(15))
+        name, text, stats, tooltip, color = self.row()
+        self.assertEqual((seen['starting'], stats, color), ('opening browser', 'press play', 'busy'))
+        self.assertIn('Waiting for the browser: press play in its window', tooltip)
+        self.assertEqual(self.stub.library_queue.state((self.echo, self.ident(1)))['browser'], 'waiting')
+        release.set()
+        self.settle()
+        self.assertEqual(self.stub.library_queue.states(), {})
+        self.assertEqual(self.row()[2], 'ready')
+
+    def test_cancelling_while_the_window_waits_closes_it_and_leaves_nothing_behind(self):
+        waiting, closed = threading.Event(), threading.Event()
+
+        def behave(request, cancelled, state):
+            state('waiting')
+            waiting.set()
+            for _ in range(300):
+                if cancelled():
+                    closed.set()
+                    raise ValueError('The download was cancelled while the browser waited for the stream.')
+                time.sleep(0.05)
+            raise AssertionError('never cancelled')
+        self.catch_with(behave)
+        self.stub.library_queue.enqueue([self.stub._library_job(self.echo, self.ident(1))])
+        self.assertTrue(waiting.wait(15))
+        self.assertTrue(self.stub.library_queue.cancel_group(self.echo, wait=10))
+        self.assertTrue(closed.is_set())
+        self.assertEqual(self.stub.library_queue.states(), {})  # a cancel is no failure
+        self.assertIsNone(self.store.episode(self.echo, self.ident(1))['video'])
+        self.assertEqual(os.listdir(self.dir), [])  # no file, no folder
+        self.assertEqual(self.stub._library_by_hand, set())  # and nothing waits for a click
+
+    def test_a_window_that_was_not_used_fails_in_a_sentence_and_the_next_plan_does_not_open_it_again(self):
+        def closed(request, cancelled, state):
+            raise ValueError('The browser window was closed before the stream appeared.')
+        self.catch_with(closed)
+        self.run_job(1)
+        state = self.stub.library_queue.state((self.echo, self.ident(1)))
+        self.assertEqual((state['state'], state['error']), ('failed', 'The browser window was closed before the stream appeared.'))
+        self.assertIsNone(self.store.episode(self.echo, self.ident(1))['video'])
+        self.settings['ahead'] = 1
+        with mock.patch.object(self.stub.library_queue, 'enqueue') as enqueue:
+            self.stub._plan_library_downloads()
+        enqueue.assert_not_called()  # the plan runs at every check: it would open a window every time
+        tooltip = self.row()[3]
+        self.assertIn('Download failed: The browser window was closed before the stream appeared. (click to try again)', tooltip)
+        self.assertEqual(len(self.window), 1)
+
+    def test_a_click_tries_it_again_and_a_stream_then_clears_what_waited_for_the_click(self):
+        calls = []
+
+        marks = []
+
+        def behave(request, cancelled, state):
+            calls.append(1)
+            marks.append(set(self.stub._library_by_hand))
+            if len(calls) < 3:
+                raise ValueError('Nothing played within 5 minutes, so the browser window was closed.')
+            return {'url': self.site.base + '/1.mp4', 'headers': dict(self.sent)}
+        self.catch_with(behave)
+        self.run_job(1)
+        self.assertEqual(self.stub._library_by_hand, {(self.echo, self.ident(1))})
+        self.stub.on_library_row_clicked(self.echo)  # the click tries it again, and fails again
+        self.settle()
+        self.assertEqual(marks[1], set())  # (while the window of the click was open, nothing waited for a click)
+        self.assertEqual(self.stub._library_by_hand, {(self.echo, self.ident(1))})
+        self.run_job(1)  # asked for in another way, it works this time: nothing waits for a click any more
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(self.stub._library_by_hand, set())
+        self.assertTrue(os.path.exists(self.path(1)))
+        self.assertEqual(self.stub.library_queue.states(), {})
+
+    def test_the_job_says_the_window_is_over_whatever_came_of_it(self):
+        for behave in (lambda request, cancelled, state: {'url': 'https://cdn.example/a.m3u8', 'headers': {}},
+                       mock.Mock(side_effect=ValueError('The browser window was closed before the stream appeared.'))):
+            self.catch_with(behave)
+            control = mock.Mock()
+            control.cancelled.return_value = False
+            try:
+                self.stub._library_files_from_browser(self.echo, self.ident(1), {'page': self.PLAYER, 'match': r'\.m3u8', 'subs': []}, control)
+            except ValueError:
+                pass
+            self.assertEqual(control.set.call_args_list[-1], mock.call(browser=None))  # the row shows the percent again
+
+    def test_the_other_episodes_wait_their_turn_and_are_not_held_back_for_good(self):
+        def closed_then_stream(request, cancelled, state):
+            if len(self.window) == 1:
+                raise ValueError('The browser window was closed before the stream appeared.')
+            return {'url': self.site.base + '/2.mp4', 'headers': dict(self.sent)}
+        self.catch_with(closed_then_stream)
+        self.stub.library_queue.enqueue([self.stub._library_job(self.echo, self.ident(1)), self.stub._library_job(self.echo, self.ident(2))])
+        self.settle()
+        self.assertEqual(self.stub.library_queue.state((self.echo, self.ident(1)))['state'], 'failed')
+        self.assertIsNone(self.stub.library_queue.state((self.echo, self.ident(2))))
+        self.assertTrue(self.store.episode(self.echo, self.ident(2))['video'])
+
+    def test_stopping_to_track_the_title_forgets_what_waited_for_a_click(self):
+        self.stub._library_by_hand.update({(self.echo, self.ident(1)), ('movie:4', 'x')})
+        self.stub.library_stop(self.echo)
+        self.assertEqual(self.stub._library_by_hand, {('movie:4', 'x')})
+
+    def test_a_download_that_fails_for_any_other_reason_is_retried_by_the_next_plan_as_before(self):
+        self.registry.providers['one'].resolve = lambda e: {'video': {'url': self.site.base + '/missing.mp4', 'ext': '.mp4'}, 'subs': []}
+        self.run_job(1)
+        self.assertEqual(self.stub.library_queue.state((self.echo, self.ident(1)))['state'], 'failed')
+        self.assertEqual(self.stub._library_by_hand, set())
+        self.settings['ahead'] = 1
+        with mock.patch.object(self.stub.library_queue, 'enqueue') as enqueue:
+            self.stub._plan_library_downloads()
+        self.assertEqual([job.key for job in enqueue.call_args.args[0]], [(self.echo, self.ident(1))])
+        self.assertNotIn('click to try again', self.row()[3])
+
+    def test_a_provider_that_gives_neither_a_video_nor_a_browser_fails_the_download_with_its_own_sentence(self):
+        self.registry.providers['one'].resolve = lambda e: {'subs': []}
+        self.run_job(1)
+        error = self.stub.library_queue.state((self.echo, self.ident(1)))['error']
+        self.assertIn("'video'", error)
+        self.assertIn("'browser'", error)
+
+
+@unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'ffmpeg is not installed')
+class TestTheWholeWayWithARealWindow(Episodes):
+    """The provider's request, a real headless Chromium that presses play on a player page, and a real ffmpeg download of an HLS
+    stream that is served only to a client that sends what the window sent (its Referer, its Origin and its User-Agent)."""
+
+    def setUp(self):
+        if not chromium_available():
+            self.skipTest('Playwright and its Chromium are needed for a real window')
+        super().setUp()
+        self.hls = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.hls, ignore_errors=True)
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=duration=4:size=160x90:rate=10',
+                        '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+                        '-g', '10', '-c:a', 'aac', '-shortest', '-f', 'hls', '-hls_time', '2', '-hls_list_size', '0',
+                        '-hls_playlist_type', 'vod', os.path.join(self.hls, 'index.m3u8')], check=True)
+        self.asked = []  # (path, referer, origin, user agent) of what the stream's server was asked for
+        case = self
+
+        class Stream(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                referer, origin, agent = (self.headers.get(name) or '' for name in ('Referer', 'Origin', 'User-Agent'))
+                case.asked.append((self.path.split('?')[0], referer, origin, agent))
+                name = os.path.basename(self.path.split('?')[0])
+                path = os.path.join(case.hls, name)
+                if not (referer.startswith(case.player_base) and origin == case.player_base and os.path.isfile(path)):
+                    self.send_error(403)
+                    return
+                with open(path, 'rb') as f:
+                    body = f.read()
+                self.send_response(200)
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        self.stream = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Stream)
+        self.stream.daemon_threads = True
+        threading.Thread(target=lambda: self.stream.serve_forever(poll_interval=0.01), daemon=True).start()
+        self.addCleanup(lambda: (self.stream.shutdown(), self.stream.server_close()))
+        stream_base = f'http://127.0.0.1:{self.stream.server_port}'
+        page = ('<html><body><button id="play">play</button><script>document.getElementById("play").onclick = () => '
+                f'fetch("{stream_base}/index.m3u8?t=1&e=10800");</script></body></html>').encode()
+        self.player = FileSite({'/player': page})
+        self.addCleanup(self.player.close)
+        self.player_base = self.player.base
+        self.registry.providers['one'].resolve = lambda e: {'browser': {'page': self.player.base + '/player', 'referer': 'https://site.example/film/echo/'}, 'subs': []}
+        self.profile = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.profile, ignore_errors=True)
+        real = rt.catch_stream
+
+        def in_a_headless_window(request, cancelled=None, state=None, timeout=300):
+            return real(request, cancelled=cancelled, state=state, timeout=60, profile=self.profile, _headless=True, _on_open=press_play)
+        patcher = mock.patch.object(rt, 'catch_stream', in_a_headless_window)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_window_gets_the_stream_and_ffmpeg_downloads_it_with_what_the_window_sent(self):
+        self.stub.library_queue.enqueue([self.stub._library_job(self.echo, self.ident(1))])
+        self.assertTrue(self.stub.library_queue.wait_idle(120))
+        self.assertEqual(self.stub.library_queue.states(), {})
+        video = self.store.episode(self.echo, self.ident(1))['video']
+        self.assertEqual(video, os.path.join(self.dir, 'Echo', 'Echo - S01E01 - Name 1.mkv'))
+        length = float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', video],
+                                      capture_output=True, text=True).stdout)
+        self.assertAlmostEqual(length, 4.0, delta=0.6)
+        by_ffmpeg = [entry for entry in self.asked if entry[0].endswith('.ts')]  # the segments are only fetched by ffmpeg
+        self.assertTrue(by_ffmpeg)
+        for _path, referer, origin, agent in by_ffmpeg:
+            self.assertEqual((referer, origin), (self.player_base + '/', self.player_base))
+            self.assertIn('Chrome', agent)  # the window's User-Agent, not ffmpeg's own
+        self.assertEqual(self.stub._library_by_hand, set())
 
 
 class TestWhatWatchLists(Episodes):

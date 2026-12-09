@@ -81,8 +81,7 @@ answer or the captcha.
   returns `('files', files)` or `('browser', request)`, where `request` is `{'page', 'match', 'subs'}` and `referer` when given (the
   subtitles ride beside it, for the stage that downloads); a `page` that is not an http(s) address, or a `match` that does not
   compile, raises `ValueError` (a bad `match` is not turned into the default), an unusable `referer` is dropped, and a `video` wins
-  over a `browser` when both are given. README's "Providers" has the paragraph (and says the app does not open the window yet,
-  which S4 removes).
+  over a `browser` when both are given. README's "Providers" has the paragraph.
 - **S2, `browsercatch.py`.** Tested against a local server with a page that asks for a playlist after a click, in a real
   headless Chromium (the sandbox has Playwright and Chromium; tests skip when either is missing, like the mpv ones). Run for
   real, not mocked.
@@ -99,7 +98,16 @@ answer or the captcha.
   failed another way (403, 500, a dead connection) is not opened in a window. kaembed.net's `404` now reads `has no such video
   (HTTP 404)`. The words "needs a browser check" the plan gave to an app-shell page are not in the code: such a page ends in
   the window request, never in an error, so there is no message to put them in.
-- **S4, the queue and the row.** Waiting text, cancel, every error above; FEATURES row.
+- **S4, the queue and the row.** Waiting text, cancel, every error above; FEATURES row. **Done 2026-12-09.** `_download_library_episode` takes
+  the provider's answer through `normalize_resolution`; for a `browser` request `_library_files_from_browser` runs `catch_stream` on the
+  queue's thread with the job's `cancelled` and a `state` that puts `browser` ('starting', then 'waiting') in the job's state (cleared
+  when the window is over, whatever came of it), then hands the captured address and headers, with the request's subtitles, to
+  `normalize_files` and the same `download_episode`. The row says `opening browser`, then `press play` (tooltip: "Waiting for the
+  browser: press play in its window"). **Not in the plan:** a window that was not used (closed, page not opened, nothing played in
+  time, no Playwright) fails the download and puts it in `_library_by_hand`; `_plan_library_downloads` skips those, because the plan
+  runs at every check and would open a window each time. A click on the row (it enqueues the download at the front) clears the mark
+  and tries again, and the row's tooltip says so; a success and *Stop tracking* clear it too, and a cancel never sets it. While a
+  window waits the queue's single worker is busy, so the other downloads wait, up to 5 minutes.
 - **S5, docs.** README (what the owner sees, how to install Playwright or `chromium` on Void), FEATURES, BACKLOG, STATUS.
 
 ## 6. Not verified

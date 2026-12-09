@@ -25,7 +25,7 @@ def watch_row_view(name, episode, counts, state, ready, playing, error, removal,
     """What a title's row in Watch shows: (name, next episode text, stats text, tooltip, marker colour key).
 
     `episode` is the next one to watch (None when there is none), `counts` is (to watch, new, listed), `state` its entry in
-    the downloads ('queued', 'downloading' with a percent, or 'failed' with an error; None when nothing is going on), `ready`
+    the downloads ('queued', 'downloading' with a percent or, while a browser window is wanted, `browser` ('starting' or 'waiting'), or 'failed' with an error, and `by_hand` when only a click tries it again; None when nothing is going on), `ready`
     whether its file is on disk, `playing` whether mpv is on this title, `error` why the last look at the site failed, `removal`
     how long a film that was watched through has left before it is removed ('' for a film that is not), `last` the episode
     watched last. `names` are the other names the site gives the title, to cut from the front of an episode's title."""
@@ -45,14 +45,19 @@ def watch_row_view(name, episode, counts, state, ready, playing, error, removal,
     shown = clean_title(episode.get('title'), (name, *names))
     text = ' '.join(p for p in (label, '' if shown.lower() == name.lower() else shown) if p)  # a film is its name only
     kind = (state or {}).get('state')
-    if kind == 'downloading':
+    if kind == 'downloading' and state.get('browser') == 'starting':  # a window is being opened for the owner (see browsercatch.py)
+        stats, color, hint = 'opening browser', 'busy', 'Opening the browser window'
+    elif kind == 'downloading' and state.get('browser'):
+        stats, color, hint = 'press play', 'busy', 'Waiting for the browser: press play in its window'
+    elif kind == 'downloading':
         stats, color = f"{state.get('percent', 0)}%", 'busy'
         hint = 'Click to watch while it downloads' if state.get('part') else 'Downloading'
     elif kind == 'queued':
         stats, color, hint = 'queued', 'busy', 'Waiting to download'
     elif kind == 'failed':
         stats, color = 'failed', 'failed'
-        hint = f"Download failed: {state.get('error') or 'unknown error'} (retried at the next check; click to retry now)"
+        again = 'click to try again' if state.get('by_hand') else 'retried at the next check; click to retry now'
+        hint = f"Download failed: {state.get('error') or 'unknown error'} ({again})"
     elif playing:
         stats, color, hint = 'playing', 'playing', 'Playing in mpv'
     elif ready:

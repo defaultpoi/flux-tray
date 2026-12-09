@@ -157,6 +157,7 @@ class LibraryMixin(FollowingMixin):
         is stopped; the files and the episodes it has stay, for when it is tracked again."""
         self.library.mark(key, 'seen', time.time())
         self.library_queue.cancel_group(key)
+        self._library_forget_by_hand(key)
 
     # ---- keeping the rows in line ---------------------------------------------------
 
