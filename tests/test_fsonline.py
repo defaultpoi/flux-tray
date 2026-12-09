@@ -203,11 +203,13 @@ class TestFsonlineSitemapFunctions(unittest.TestCase):
 
 @unittest.skipUnless(HAVE_PLUGIN_DEPENDENCIES, 'the site plugins need requests and beautifulsoup4 (CI installs them)')
 class TestFsonlineResolve(unittest.TestCase):
-    """resolve(): the site lists several servers for a title, and one may not have it."""
+    """resolve(): the site lists several servers for a title, one may not have it, and one may be a player that only a
+    browser window gets through (the plugin names its hosts in BROWSER_HOSTS; here it is browser.example)."""
 
     PAGE = 'https://fsonline.example/film/dune-2024-online-subtitrat/'
     OTHER = {'link': 'https://other.example/e/abc?token=SECRET'}
     KAEMBED = {'link': 'https://kaembed.example/embed-xyz.html?sub.info=https://subs.example/k.json'}
+    BROWSER = {'link': 'https://browser.example/e/xyz'}
 
     def setUp(self):
         plugin_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'addons', 'providers')
@@ -217,6 +219,7 @@ class TestFsonlineResolve(unittest.TestCase):
         import fsonline_one
         self.plugin = fsonline_one
         self.requests = requests
+        self.default_hosts = fsonline_one.BROWSER_HOSTS
         self.streams = {}  # embed address -> a stream, an exception to raise, or None for a page without one
         self.asked = []
 
@@ -227,6 +230,9 @@ class TestFsonlineResolve(unittest.TestCase):
                 raise result
             return result
 
+        patcher = mock.patch.object(fsonline_one, 'BROWSER_HOSTS', ('browser.example',))
+        patcher.start()
+        self.addCleanup(patcher.stop)
         for name, value in (('_get_soup', mock.Mock()), ('_extract_token', mock.Mock(return_value='t' * 60)),
                             ('_extract_vidmoly_m3u8', mock.Mock(side_effect=extract)),
                             ('_fetch_subtitles', mock.Mock(return_value=[{'url': 'https://subs.example/k.vtt', 'lang': 'ro', 'ext': '.vtt'}]))):
@@ -276,10 +282,81 @@ class TestFsonlineResolve(unittest.TestCase):
         with self.assertRaises(ValueError) as caught:
             self.resolve()
         message = str(caught.exception)
-        self.assertIn('kaembed.example: HTTP 404', message)
+        self.assertIn('kaembed.example: has no such video (HTTP 404)', message)
         self.assertIn('other.example: no stream in its page', message)
         self.assertNotIn('SECRET', message)
         self.assertNotIn('https://', message)
+
+    def test_another_answer_of_a_server_is_named_by_its_code(self):
+        self.serve(self.KAEMBED)
+        self.streams = {self.KAEMBED['link']: self.http_error(500)}
+        with self.assertRaises(ValueError) as caught:
+            self.resolve()
+        self.assertIn('kaembed.example: HTTP 500', str(caught.exception))
+
+    def test_a_player_only_a_browser_gets_through_is_asked_for_when_no_server_gives_a_stream(self):
+        self.serve(self.KAEMBED, self.BROWSER)
+        self.streams = {self.KAEMBED['link']: self.http_error(404), self.BROWSER['link']: None}
+        got = self.resolve()
+        self.assertEqual(got, {'browser': {'page': self.BROWSER['link'], 'referer': self.PAGE}, 'subs': []})
+        self.assertEqual(self.asked, [self.KAEMBED['link'], self.BROWSER['link']])
+        from facade import rt
+        kind, request = rt.normalize_resolution(got)  # and the app takes it as a request for a window
+        self.assertEqual((kind, request['page'], request['referer'], request['match']), ('browser', self.BROWSER['link'], self.PAGE, r'\.m3u8'))
+
+    def test_a_stream_any_server_gives_wins_over_the_browser_in_any_order(self):
+        self.streams = {self.KAEMBED['link']: 'https://cdn.example/a.m3u8', self.BROWSER['link']: None, self.OTHER['link']: 'https://cdn.example/b.m3u8'}
+        self.serve(self.BROWSER, self.KAEMBED)
+        self.assertEqual(self.resolve()['video']['url'], 'https://cdn.example/a.m3u8')
+        self.serve(self.BROWSER, self.OTHER)  # the player of the browser is asked first, has no stream, and the next one has
+        self.asked.clear()
+        got = self.resolve()
+        self.assertEqual(got['video']['url'], 'https://cdn.example/b.m3u8')
+        self.assertEqual(self.asked, [self.BROWSER['link'], self.OTHER['link']])
+        self.assertNotIn('browser', got)
+
+    def test_the_browser_is_asked_for_only_for_the_players_the_plugin_names(self):
+        self.serve(self.KAEMBED, self.OTHER)
+        self.streams = {self.KAEMBED['link']: None, self.OTHER['link']: None}
+        with self.assertRaises(ValueError) as caught:
+            self.resolve()
+        self.assertIn('kaembed.example: no stream in its page', str(caught.exception))
+        self.assertIn('other.example: no stream in its page', str(caught.exception))
+
+    def test_a_named_player_that_failed_in_another_way_is_not_opened_in_a_window(self):
+        self.serve(self.BROWSER)
+        for failure in (self.http_error(403), self.http_error(500), self.requests.ConnectionError('boom')):
+            self.streams = {self.BROWSER['link']: failure}
+            with self.assertRaises(ValueError) as caught:
+                self.resolve()
+            self.assertIn('No server gave a stream (browser.example: ', str(caught.exception))
+
+    def test_the_hosts_are_matched_whole_or_as_a_parent(self):
+        for link, asked in (('https://cdn.browser.example/e/1', True), ('https://BROWSER.example:8443/e/1', True),
+                            ('https://notbrowser.example/e/1', False), ('https://browser.example.evil.example/e/1', False),
+                            ('https://other.example/browser.example', False), ('not an address', False)):
+            self.assertEqual(self.plugin._needs_a_browser(link), asked, link)
+
+    def test_the_first_player_of_the_browser_hosts_in_the_sites_order_is_the_one_opened(self):
+        second = {'link': 'https://cdn.browser.example/e/2'}
+        self.serve(self.BROWSER, second)
+        self.streams = {self.BROWSER['link']: None, second['link']: None}
+        self.assertEqual(self.resolve()['browser']['page'], self.BROWSER['link'])
+
+    def test_the_subtitles_a_player_names_come_with_the_browser_request(self):
+        named = {'link': 'https://browser.example/e/xyz?sub.info=https://subs.example/b.json'}
+        self.serve(named)
+        self.streams = {named['link']: None}
+        got = self.resolve()
+        self.fetch_subtitles.assert_called_once_with('https://subs.example/b.json')
+        self.assertEqual(got['subs'], [{'url': 'https://subs.example/k.vtt', 'lang': 'ro', 'ext': '.vtt'}])
+        self.assertEqual(got['browser']['page'], named['link'])
+
+    def test_the_default_browser_host_is_mfw09_org_only(self):
+        with mock.patch.object(self.plugin, 'BROWSER_HOSTS', self.default_hosts):
+            self.assertEqual(self.plugin.BROWSER_HOSTS, ('mfw09.org',))
+            self.assertTrue(self.plugin._needs_a_browser('https://mfw09.org/e/abc'))
+            self.assertFalse(self.plugin._needs_a_browser('https://kaembed.net/e/abc'))
 
     def test_an_error_that_is_not_an_answer_of_the_site_is_named_by_its_kind(self):
         self.serve(self.KAEMBED)

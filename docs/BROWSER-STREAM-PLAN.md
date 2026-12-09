@@ -92,7 +92,13 @@ answer or the captcha.
   it ends with `ValueError` when the page's own window closes (a pop-up closing does not count); the profile is
   `constants.BROWSER_PROFILE_DIR`. The tests run a real headless Chromium against a local server; the sandbox's "headed"
   Chromium is the headless shell under another name, so a visible window was not run here.
-- **S3, the plugin and its messages.** Tested with the fake servers of `test_fsonline*`.
+- **S3, the plugin and its messages.** Tested with the fake servers of `test_fsonline*`. **Done 2026-12-09.** `resolve` goes through
+  every server as before; a server of `BROWSER_HOSTS` (`('mfw09.org',)`, the fork's default; the host or a subdomain of it) whose page
+  has no stream is remembered, and only when no server gave a stream is the answer `{'browser': {'page': that embed link, 'referer':
+  the title's page}, 'subs': [...]}` (the subtitles that link names, as for a stream; no `match`, so `\.m3u8`). A named player that
+  failed another way (403, 500, a dead connection) is not opened in a window. kaembed.net's `404` now reads `has no such video
+  (HTTP 404)`. The words "needs a browser check" the plan gave to an app-shell page are not in the code: such a page ends in
+  the window request, never in an error, so there is no message to put them in.
 - **S4, the queue and the row.** Waiting text, cancel, every error above; FEATURES row.
 - **S5, docs.** README (what the owner sees, how to install Playwright or `chromium` on Void), FEATURES, BACKLOG, STATUS.
 

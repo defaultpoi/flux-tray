@@ -27,6 +27,9 @@ FIND_PRIORITY = 20
 BASE_URL = 'https://fsonline.one'
 AJAX_ENDPOINT = '/ajax/ajax.php'
 USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+# Players whose own page runs a check that only a person in a browser window can pass: when no other server gives a stream and
+# one of these has the title, `resolve` asks the app for a window on it (docs/BROWSER-STREAM-PLAN.md). Nothing here solves or skips that check.
+BROWSER_HOSTS = ('mfw09.org',)
 STREAM_USER_AGENT = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
                      '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')
 SUBTITLE_LANGUAGES = ('ro', 'en')  # in order of preference: the first one on offer is saved (<name>.ro.vtt), the rest are not
@@ -384,9 +387,18 @@ def _servers_to_try(servers: list) -> list:
 
 
 def _why_it_failed(error: Exception) -> str:
-    """'HTTP 404' for an answer of the site, else the kind of error: nothing of the address."""
+    """'has no such video (HTTP 404)' for a server that answers 404, 'HTTP 500' for another answer of the site, else the
+    kind of error: nothing of the address."""
     code = getattr(getattr(error, 'response', None), 'status_code', None)
+    if code == 404:
+        return 'has no such video (HTTP 404)'
     return f'HTTP {code}' if code else type(error).__name__
+
+
+def _needs_a_browser(embed_url: str) -> bool:
+    """True for a player of BROWSER_HOSTS (or a subdomain of one), whose page can only be played in a browser window."""
+    host = (urllib.parse.urlparse(embed_url).hostname or '').lower()
+    return any(host == name or host.endswith('.' + name) for name in BROWSER_HOSTS)
 
 
 def _extract_subtitle_url(server: dict) -> str | None:
@@ -542,7 +554,10 @@ def list_episodes(source: str):
 
 
 def resolve(episode: dict):
-    """The stream and subtitles of an episode, looked up when it is downloaded."""
+    """The stream and subtitles of an episode, looked up when it is downloaded: the first server that gives a stream wins.
+    When none does, but a server of BROWSER_HOSTS lists the title and its page has no stream to read, the answer is a
+    request for a browser window on that player instead, {'browser': {'page': the player, 'referer': the title's page},
+    'subs': [...]}, in which the owner presses play (providers.normalize_resolution, docs/BROWSER-STREAM-PLAN.md)."""
     url = episode.get('ref') or episode['url']
     soup = _get_soup(url)
 
@@ -553,6 +568,7 @@ def resolve(episode: dict):
         raise ValueError('No vidmoly server found')
 
     failed = []  # what each server said, for the message when none has the stream (hosts only, no addresses)
+    browser = None  # the first server of BROWSER_HOSTS whose page has no stream to read: the last resort
     for server in candidates:
         embed_url = server['link']
         host = urllib.parse.urlparse(embed_url).netloc or 'a server'
@@ -563,10 +579,15 @@ def resolve(episode: dict):
             continue
         if not m3u8:
             failed.append(f'{host}: no stream in its page')
+            if browser is None and _needs_a_browser(embed_url):
+                browser = server
             continue
         sub_api = _extract_subtitle_url(server)
         return {
             'video': {'url': m3u8, 'ext': '.ts', 'headers': {'Referer': embed_url, 'User-Agent': STREAM_USER_AGENT}},
             'subs': _fetch_subtitles(sub_api) if sub_api else [],
         }
+    if browser:
+        sub_api = _extract_subtitle_url(browser)
+        return {'browser': {'page': browser['link'], 'referer': url}, 'subs': _fetch_subtitles(sub_api) if sub_api else []}
     raise ValueError('No server gave a stream (' + '; '.join(failed) + ')')
