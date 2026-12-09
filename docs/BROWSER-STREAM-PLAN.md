@@ -86,6 +86,12 @@ answer or the captcha.
 - **S2, `browsercatch.py`.** Tested against a local server with a page that asks for a playlist after a click, in a real
   headless Chromium (the sandbox has Playwright and Chromium; tests skip when either is missing, like the mpv ones). Run for
   real, not mocked.
+  **Done 2026-12-09.** `catch_stream(request, cancelled=None, state=None, timeout=300, *, profile=None)` as section 4 says;
+  `state(stage)` is told `'starting'` and then `'waiting'` (S4 turns the second into the row's text); the owner's time starts
+  when the page is open; the first answer with a 2xx status to a matching request ends it (an answer that failed does not);
+  it ends with `ValueError` when the page's own window closes (a pop-up closing does not count); the profile is
+  `constants.BROWSER_PROFILE_DIR`. The tests run a real headless Chromium against a local server; the sandbox's "headed"
+  Chromium is the headless shell under another name, so a visible window was not run here.
 - **S3, the plugin and its messages.** Tested with the fake servers of `test_fsonline*`.
 - **S4, the queue and the row.** Waiting text, cancel, every error above; FEATURES row.
 - **S5, docs.** README (what the owner sees, how to install Playwright or `chromium` on Void), FEATURES, BACKLOG, STATUS.
