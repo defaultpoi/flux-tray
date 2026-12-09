@@ -219,6 +219,86 @@ class TestNormalizeFiles(unittest.TestCase):
                 rt.normalize_files(bad)
 
 
+class TestNormalizeResolution(unittest.TestCase):
+    """What resolve() may return: a video to download, or a request for a browser window (BROWSER-STREAM-PLAN.md, S1)."""
+
+    PAGE = 'https://player.example.com/embed/abc'
+    FILM = 'https://film.example.com/film/x/'
+
+    def test_a_video_is_what_normalize_files_makes_of_it(self):
+        given = {'video': {'url': 'https://h/master.m3u8?t=1', 'headers': {'Referer': 'https://e/'}}, 'subs': [{'url': 'https://h/s.vtt', 'lang': 'ro'}]}
+        kind, files = rt.normalize_resolution(given)
+        self.assertEqual(kind, 'files')
+        self.assertEqual(files, rt.normalize_files(given))
+
+    def test_a_browser_request_with_everything_given(self):
+        given = {'browser': {'page': self.PAGE, 'referer': self.FILM, 'match': r'/hls/.*\.m3u8'},
+                 'subs': [{'url': 'https://h/a.vtt', 'ext': '.vtt', 'lang': 'ro'}]}
+        self.assertEqual(rt.normalize_resolution(given),
+                         ('browser', {'page': self.PAGE, 'referer': self.FILM, 'match': r'/hls/.*\.m3u8',
+                                      'subs': [{'url': 'https://h/a.vtt', 'ext': '.vtt', 'lang': 'ro'}]}))
+
+    def test_the_match_defaults_to_a_playlist_and_the_rest_to_nothing(self):
+        kind, request = rt.normalize_resolution({'browser': {'page': self.PAGE}})
+        self.assertEqual(kind, 'browser')
+        self.assertEqual(request, {'page': self.PAGE, 'match': r'\.m3u8', 'subs': []})
+        self.assertNotIn('referer', request)
+        self.assertEqual(rt.normalize_resolution({'browser': {'page': self.PAGE, 'match': None}})[1]['match'], r'\.m3u8')
+
+    def test_the_page_must_be_an_http_address(self):
+        for bad in (None, '', 5, [], 'player.example.com/embed', 'javascript:alert(1)', 'file:///etc/passwd', 'ftp://h/x',
+                    'https://h/a b', 'https://h/a\nb', 'https://'):
+            with self.assertRaises(ValueError, msg=bad) as caught:
+                rt.normalize_resolution({'browser': {'page': bad}})
+            self.assertIn("'page'", str(caught.exception))
+        for good in ('http://h/x', 'https://h/x?a=1&b=2#c'):
+            self.assertEqual(rt.normalize_resolution({'browser': {'page': good}})[1]['page'], good)
+
+    def test_a_browser_that_is_not_a_dict_is_an_error(self):
+        for bad in ('https://player.example.com/', 5, ['page'], True):
+            with self.assertRaises(ValueError, msg=bad):
+                rt.normalize_resolution({'browser': bad})
+
+    def test_a_match_that_is_not_a_regular_expression_is_an_error_not_the_default(self):
+        for bad in ('', '(', '[a-', 5, ['x'], True):
+            with self.assertRaises(ValueError, msg=bad) as caught:
+                rt.normalize_resolution({'browser': {'page': self.PAGE, 'match': bad}})
+            self.assertIn("'match'", str(caught.exception))
+
+    def test_a_referer_that_cannot_be_one_is_dropped(self):
+        for bad in (None, '', 5, 'not an address', 'javascript:1', 'https://h/a\nb'):
+            request = rt.normalize_resolution({'browser': {'page': self.PAGE, 'referer': bad}})[1]
+            self.assertNotIn('referer', request, bad)
+
+    def test_subtitles_are_cleaned_like_an_episodes_and_kept_beside_the_request(self):
+        _, request = rt.normalize_resolution({'browser': {'page': self.PAGE}, 'subs': [{'url': 'https://h/s.vtt'}, {'ext': '.srt'}, 'x']})
+        self.assertEqual(request['subs'], [{'url': 'https://h/s.vtt', 'ext': '.vtt', 'lang': None}])
+        self.assertEqual(rt.normalize_resolution({'browser': {'page': self.PAGE}, 'subs': 'x'})[1]['subs'], [])
+
+    def test_extra_keys_a_driver_added_are_dropped(self):
+        _, request = rt.normalize_resolution({'browser': {'page': self.PAGE, 'user_agent': 'x', 'script': 'y'}, 'note': 1})
+        self.assertEqual(sorted(request), ['match', 'page', 'subs'])
+
+    def test_a_video_it_already_has_needs_no_window(self):
+        both = {'video': {'url': 'https://h/a.mp4'}, 'browser': {'page': self.PAGE}}
+        self.assertEqual(rt.normalize_resolution(both), ('files', {'video': {'url': 'https://h/a.mp4', 'ext': '.mp4'}, 'subs': []}))
+
+    def test_a_video_that_is_not_usable_is_not_mended_by_a_browser(self):
+        with self.assertRaises(ValueError):
+            rt.normalize_resolution({'video': {}, 'browser': {'page': self.PAGE}})
+
+    def test_with_neither_it_is_an_error_that_names_both(self):
+        for bad in (None, 'x', 5, [], {}, {'video': None}, {'browser': None}, {'video': None, 'browser': None}, {'subs': []}):
+            with self.assertRaises(ValueError, msg=bad) as caught:
+                rt.normalize_resolution(bad)
+            self.assertIn("'video'", str(caught.exception))
+            self.assertIn("'browser'", str(caught.exception))
+
+    def test_normalize_files_alone_still_refuses_a_browser_request(self):
+        with self.assertRaises(ValueError):
+            rt.normalize_files({'browser': {'page': self.PAGE}})
+
+
 class TestNormalizeSaved(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()

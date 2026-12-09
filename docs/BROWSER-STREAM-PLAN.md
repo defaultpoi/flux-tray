@@ -77,7 +77,12 @@ answer or the captcha.
   segments were not tried that way), so the headers matter less than feared; `catch_stream` still hands them over, which costs
   nothing. Parameter `e` was the number `10800`, as small as a lifetime in seconds (3 h) and nothing like a clock time; the film
   is 8774 s long. Whether `e` is a lifetime is not known.
-- **S1, the contract.** `normalize_resolution`, README, a test that fails without it.
+- **S1, the contract.** `normalize_resolution`, README, a test that fails without it. **Done 2026-12-09.** `normalize_resolution(result)`
+  returns `('files', files)` or `('browser', request)`, where `request` is `{'page', 'match', 'subs'}` and `referer` when given (the
+  subtitles ride beside it, for the stage that downloads); a `page` that is not an http(s) address, or a `match` that does not
+  compile, raises `ValueError` (a bad `match` is not turned into the default), an unusable `referer` is dropped, and a `video` wins
+  over a `browser` when both are given. README's "Providers" has the paragraph (and says the app does not open the window yet,
+  which S4 removes).
 - **S2, `browsercatch.py`.** Tested against a local server with a page that asks for a playlist after a click, in a real
   headless Chromium (the sandbox has Playwright and Chromium; tests skip when either is missing, like the mpv ones). Run for
   real, not mocked.
