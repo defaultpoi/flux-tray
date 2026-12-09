@@ -7,7 +7,7 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 
 ## Asked, open
 
-- [owner] Films that only mfw09.org has (2026-12-08): a browser window the owner uses, then the app downloads; the plan is [BROWSER-STREAM-PLAN.md](BROWSER-STREAM-PLAN.md), nothing built, stage S0 (a probe on the owner's machine) first.
+- [owner] Films that only mfw09.org has (2026-12-08): a browser window the owner uses, then the app downloads; the plan is [BROWSER-STREAM-PLAN.md](BROWSER-STREAM-PLAN.md), S0 (a probe on the owner's machine) passed on 2026-12-09; S1 to S5 are built one commit each, the plan marks the ones in the repo.
 
 ## Found, not changed
 

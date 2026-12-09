@@ -1,7 +1,8 @@
 # Plan: a film that only mfw09.org has, downloaded through a browser window the owner uses
 
-Written 2026-12-08 against commit `31df4fe`. **Not built.** A fresh chat implements it one stage at a time
-([AGENTS.md](../AGENTS.md): over about 200 lines, plan first). Start with stage S0: nothing else is worth building if it fails.
+Written 2026-12-08 against commit `31df4fe`. A fresh chat implements it one stage at a time, one commit each
+([AGENTS.md](../AGENTS.md): over about 200 lines, plan first); the stages marked **Done** in section 5 are in the repo, the
+others are not built. S0 passed on 2026-12-09, so the build went on from S1 with the forks of section 7 at their defaults.
 
 ## 1. What is known (from output the owner pasted on 2026-12-08; hosts and paths only, the sandbox cannot reach these sites)
 
@@ -69,6 +70,13 @@ answer or the captcha.
   (user agent, TLS, session), this whole feature fails. The assistant writes a one-command probe (capture, then
   `ffmpeg -t 10 -c copy` to a temporary file) whose output hides every address; the owner pastes it. Record the result in
   STATUS.md. Stop here if it fails.
+  **Done 2026-12-09, passed** (the owner's output, recorded in STATUS.md): the first playlist the window asked for was a media
+  playlist (no variants) of 878 segments, 8774 s, `ENDLIST`, no `#EXT-X-KEY`; the playlist and the first, second and last
+  segments answered `200` outside the browser with the headers the window sent (`origin`, `referer`, `user-agent`), the
+  segments were MPEG-TS, and `ffmpeg -t 10 -c copy` wrote 10.083 s. The playlist also answered `200` with no header at all (the
+  segments were not tried that way), so the headers matter less than feared; `catch_stream` still hands them over, which costs
+  nothing. Parameter `e` was the number `10800`, as small as a lifetime in seconds (3 h) and nothing like a clock time; the film
+  is 8774 s long. Whether `e` is a lifetime is not known.
 - **S1, the contract.** `normalize_resolution`, README, a test that fails without it.
 - **S2, `browsercatch.py`.** Tested against a local server with a page that asks for a playlist after a click, in a real
   headless Chromium (the sandbox has Playwright and Chromium; tests skip when either is missing, like the mpv ones). Run for
@@ -79,7 +87,9 @@ answer or the captcha.
 
 ## 6. Not verified
 
-- That ffmpeg can download the address outside the browser (S0).
+- Whether `e=10800` is a lifetime in seconds, and so whether a download that takes longer than that could outlast its address.
+  The capture is made when the download's job starts, not when it is queued (section 4, point 4), so the address is fresh then;
+  how long the download takes on the owner's line is not known.
 - Whether a second film within 30 minutes asks for the check again (the captcha token said `expires_in: 1800`); a persistent profile
   may make the host remember the device. Unknown until tried.
 - Whether every visitor gets through as the run in section 1 did: the host scored that browser `confidence: 0.55`, and a different
@@ -88,7 +98,7 @@ answer or the captcha.
 - Everything about mfw09.org beyond section 1: the sandbox cannot reach it, and it may change its player. This design reads only
   what the window asks for, so a new player needs no change as long as a person can pass its check.
 
-## 7. Forks left open (my defaults)
+## 7. Forks (the owner said on 2026-12-09 to build with the defaults; the first choice of each is the one built)
 
 - A persistent browser profile under `~/.cache/flux-tray/browser` (default) or a fresh one every time.
 - The host list: mfw09.org only (default) or any host the plugin cannot read.
