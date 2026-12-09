@@ -18,6 +18,12 @@ detached and poll it in short calls: `(setsid nohup tools/check.sh setup >/tmp/s
 One module: `cd tests && xvfb-run -a ../.venv/bin/python -m unittest test_network` (running
 `unittest tests/test_x.py` from the root fails on the facade import).
 
+The tests of the browser window (`test_browsercatch`, `TestTheWholeWayWithARealWindow` in `test_ui_following`) drive a real headless
+Chromium through Playwright and skip without it; `tools/check.sh` does not put Playwright in `.venv`. The sandbox has a Chromium in
+`/opt/pw-browsers` (a headless shell: no visible window can be shown) and Playwright for the system Python, whose version
+the browser's build goes with (1.63.0 with Chromium 1243): `uv pip install --python .venv/bin/python playwright==1.63.0` (look at the
+version of the system's one with `pip list | grep playwright`). A newer Playwright wants a newer browser build, which the sandbox cannot download.
+
 Tests that need `mpv` skip when it is missing, so a run without it says "skipped",
 not "passed". A fix comes with a test that fails on the old code: run the test
 against the old code and watch it fail.

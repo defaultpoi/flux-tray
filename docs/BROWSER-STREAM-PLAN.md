@@ -1,8 +1,9 @@
 # Plan: a film that only mfw09.org has, downloaded through a browser window the owner uses
 
 Written 2026-12-08 against commit `31df4fe`. A fresh chat implements it one stage at a time, one commit each
-([AGENTS.md](../AGENTS.md): over about 200 lines, plan first); the stages marked **Done** in section 5 are in the repo, the
-others are not built. S0 passed on 2026-12-09, so the build went on from S1 with the forks of section 7 at their defaults.
+([AGENTS.md](../AGENTS.md): over about 200 lines, plan first); all of its stages (S0 to S5, section 5) are built, one commit each,
+from 2026-12-09: S0 passed that day on the owner's machine, and S1 to S5 were built with the forks of section 7 at their defaults.
+What is still open is the desktop check (XFCE-VALIDATION section 3), and section 6 is what is not verified.
 
 ## 1. What is known (from output the owner pasted on 2026-12-08; hosts and paths only, the sandbox cannot reach these sites)
 
@@ -108,7 +109,11 @@ answer or the captcha.
   runs at every check and would open a window each time. A click on the row (it enqueues the download at the front) clears the mark
   and tries again, and the row's tooltip says so; a success and *Stop tracking* clear it too, and a cancel never sets it. While a
   window waits the queue's single worker is busy, so the other downloads wait, up to 5 minutes.
-- **S5, docs.** README (what the owner sees, how to install Playwright or `chromium` on Void), FEATURES, BACKLOG, STATUS.
+- **S5, docs.** README (what the owner sees, how to install Playwright or `chromium` on Void), FEATURES, BACKLOG, STATUS. **Done 2026-12-09.**
+  README: a Requirements entry (a venv that sees the system packages, `pip install playwright`, `python -m playwright install chromium`
+  or the system's `chromium`, and the app started with that venv's Python), a feature entry, the layout; FEATURES (rows F24, F55, F69,
+  F70, F72 and the desktop column of F72); XFCE-VALIDATION section 3 has the check, still open; ARCHITECTURE and AGENTS name the module;
+  WORKFLOW says how to run the real-window tests; STATUS has what was run and what was not; BACKLOG's line is the open check and a question.
 
 ## 6. Not verified
 
