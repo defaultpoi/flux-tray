@@ -1,4 +1,5 @@
 import threading
+import time
 import types
 import unittest
 from types import SimpleNamespace
@@ -1574,21 +1575,31 @@ class TestTheMusicAccordionIsAsTallAsMedia(unittest.TestCase):
         self.window.show_all()
         self.popup._music_accordion.header_button.show()
         self.popup._music_accordion.revealer.show()
-        self.flush()
+        self.flush(self.window.get_mapped)
 
-    def flush(self):
-        while rt.Gtk.events_pending():
-            rt.Gtk.main_iteration_do(False)
+    def flush(self, until=lambda: True, timeout=10.0):
+        """Runs the main loop until `until()` holds or the time is up: a window under Xvfb is not mapped, and a revealer
+        not open, after one pass of it (a slower machine, CI's, read the list's height as 1 px after one)."""
+        end = time.monotonic() + timeout
+        while True:
+            while rt.Gtk.events_pending():
+                rt.Gtk.main_iteration_do(False)
+            if until() or time.monotonic() > end:
+                return
+            time.sleep(0.01)
+
+    def open(self, accordion):
+        accordion.header_button.clicked()
+        self.flush(lambda: accordion.revealer.get_child_revealed() and accordion.revealer.get_child().get_allocated_height() > 1)
 
     def test_with_two_songs_it_is_as_tall_as_the_media_accordion_with_its_four_tabs(self):
         music, media = self.popup._music_accordion, self.popup._media_accordion
         music.listbox.add(rt.Gtk.Label(label='one song'))
         music.listbox.show_all()
-        music.header_button.clicked()
-        self.flush()
+        self.open(music)
         music_height = music.scroller.get_allocated_height()
-        media.header_button.clicked()
-        self.flush()
+        self.open(media)
+        self.flush(lambda: not music.revealer.get_reveal_child())
         self.assertEqual(music.revealer.get_reveal_child(), False)
         self.assertGreater(music_height, 100)  # not the two rows it used to be
         self.assertEqual(music_height, media.notebook.get_allocated_height())
@@ -1598,6 +1609,5 @@ class TestTheMusicAccordionIsAsTallAsMedia(unittest.TestCase):
         for number in range(200):
             music.listbox.add(rt.Gtk.Label(label=f'song {number}'))
         music.listbox.show_all()
-        music.header_button.clicked()
-        self.flush()
+        self.open(music)
         self.assertEqual(music.scroller.get_allocated_height(), rt.media_accordion_height())
