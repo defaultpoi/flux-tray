@@ -1015,6 +1015,18 @@ class TestAPlayerThatNeedsABrowser(Episodes):
         self.assertEqual(files['video']['headers'], self.sent)
         self.assertEqual(files['video']['url'], self.site.base + '/1.mp4')
 
+    def test_the_extension_the_provider_asks_for_is_the_one_the_download_is_made_with(self):
+        self.registry.providers['one'].resolve = lambda e: {'browser': {'page': self.PLAYER, 'ext': '.ts'}, 'subs': []}
+        self.catch_with(lambda request, cancelled, state: {'url': 'https://cdn.example/a.m3u8', 'headers': dict(self.sent)})
+        with mock.patch.object(rt, 'download_episode', side_effect=ValueError('stop here')) as download:
+            self.run_job(1)
+        self.assertEqual(download.call_args.args[1]['video']['ext'], '.ts')
+        self.assertTrue(download.call_args.args[0]['video'].endswith('.ts'))  # and the file it is to be saved as
+        self.registry.providers['one'].resolve = lambda e: {'browser': {'page': self.PLAYER}, 'subs': []}  # asking for nothing: HLS's default
+        with mock.patch.object(rt, 'download_episode', side_effect=ValueError('stop here')) as download:
+            self.run_job(1)
+        self.assertEqual(download.call_args.args[1]['video']['ext'], '.mkv')
+
     def test_the_row_says_what_the_window_waits_for_and_goes_back_to_the_percent_after(self):
         reached, release, seen = threading.Event(), threading.Event(), {}
 
@@ -1195,7 +1207,7 @@ class TestTheWholeWayWithARealWindow(Episodes):
         self.player = FileSite({'/player': page})
         self.addCleanup(self.player.close)
         self.player_base = self.player.base
-        self.registry.providers['one'].resolve = lambda e: {'browser': {'page': self.player.base + '/player', 'referer': 'https://site.example/film/echo/'}, 'subs': []}
+        self.registry.providers['one'].resolve = lambda e: {'browser': {'page': self.player.base + '/player', 'referer': 'https://site.example/film/echo/', 'ext': '.ts'}, 'subs': []}
         self.profile = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.profile, ignore_errors=True)
         real = rt.catch_stream
@@ -1211,7 +1223,7 @@ class TestTheWholeWayWithARealWindow(Episodes):
         self.assertTrue(self.stub.library_queue.wait_idle(120))
         self.assertEqual(self.stub.library_queue.states(), {})
         video = self.store.episode(self.echo, self.ident(1))['video']
-        self.assertEqual(video, os.path.join(self.dir, 'Echo', 'Echo - S01E01 - Name 1.mkv'))
+        self.assertEqual(video, os.path.join(self.dir, 'Echo', 'Echo - S01E01 - Name 1.ts'))
         length = float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', video],
                                       capture_output=True, text=True).stdout)
         self.assertAlmostEqual(length, 4.0, delta=0.6)

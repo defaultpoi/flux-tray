@@ -232,10 +232,10 @@ class TestNormalizeResolution(unittest.TestCase):
         self.assertEqual(files, rt.normalize_files(given))
 
     def test_a_browser_request_with_everything_given(self):
-        given = {'browser': {'page': self.PAGE, 'referer': self.FILM, 'match': r'/hls/.*\.m3u8'},
+        given = {'browser': {'page': self.PAGE, 'referer': self.FILM, 'match': r'/hls/.*\.m3u8', 'ext': '.ts'},
                  'subs': [{'url': 'https://h/a.vtt', 'ext': '.vtt', 'lang': 'ro'}]}
         self.assertEqual(rt.normalize_resolution(given),
-                         ('browser', {'page': self.PAGE, 'referer': self.FILM, 'match': r'/hls/.*\.m3u8',
+                         ('browser', {'page': self.PAGE, 'referer': self.FILM, 'match': r'/hls/.*\.m3u8', 'ext': '.ts',
                                       'subs': [{'url': 'https://h/a.vtt', 'ext': '.vtt', 'lang': 'ro'}]}))
 
     def test_the_match_defaults_to_a_playlist_and_the_rest_to_nothing(self):
@@ -243,6 +243,7 @@ class TestNormalizeResolution(unittest.TestCase):
         self.assertEqual(kind, 'browser')
         self.assertEqual(request, {'page': self.PAGE, 'match': r'\.m3u8', 'subs': []})
         self.assertNotIn('referer', request)
+        self.assertNotIn('ext', request)  # the video then gets the extension its address and the app's default decide
         self.assertEqual(rt.normalize_resolution({'browser': {'page': self.PAGE, 'match': None}})[1]['match'], r'\.m3u8')
 
     def test_the_page_must_be_an_http_address(self):
@@ -269,6 +270,12 @@ class TestNormalizeResolution(unittest.TestCase):
         for bad in (None, '', 5, 'not an address', 'javascript:1', 'https://h/a\nb'):
             request = rt.normalize_resolution({'browser': {'page': self.PAGE, 'referer': bad}})[1]
             self.assertNotIn('referer', request, bad)
+
+    def test_an_extension_the_video_is_to_be_saved_with_is_kept_if_it_starts_with_a_dot_else_dropped(self):
+        for good in ('.ts', '.mkv', '.mp4'):
+            self.assertEqual(rt.normalize_resolution({'browser': {'page': self.PAGE, 'ext': good}})[1]['ext'], good)
+        for bad in (None, '', 'ts', 5, ['.ts'], True):
+            self.assertNotIn('ext', rt.normalize_resolution({'browser': {'page': self.PAGE, 'ext': bad}})[1], bad)
 
     def test_subtitles_are_cleaned_like_an_episodes_and_kept_beside_the_request(self):
         _, request = rt.normalize_resolution({'browser': {'page': self.PAGE}, 'subs': [{'url': 'https://h/s.vtt'}, {'ext': '.srt'}, 'x']})

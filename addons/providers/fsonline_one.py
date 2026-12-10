@@ -556,7 +556,7 @@ def list_episodes(source: str):
 def resolve(episode: dict):
     """The stream and subtitles of an episode, looked up when it is downloaded: the first server that gives a stream wins.
     When none does, but a server of BROWSER_HOSTS lists the title and its page has no stream to read, the answer is a
-    request for a browser window on that player instead, {'browser': {'page': the player, 'referer': the title's page},
+    request for a browser window on that player instead, {'browser': {'page': the player, 'referer': the title's page, 'ext': '.ts'},
     'subs': [...]}, in which the owner presses play (providers.normalize_resolution, docs/BROWSER-STREAM-PLAN.md)."""
     url = episode.get('ref') or episode['url']
     soup = _get_soup(url)
@@ -589,5 +589,6 @@ def resolve(episode: dict):
         }
     if browser:
         sub_api = _extract_subtitle_url(browser)
-        return {'browser': {'page': browser['link'], 'referer': url}, 'subs': _fetch_subtitles(sub_api) if sub_api else []}
+        return {'browser': {'page': browser['link'], 'referer': url, 'ext': '.ts'},  # '.ts', as for the streams it reads itself
+                'subs': _fetch_subtitles(sub_api) if sub_api else []}
     raise ValueError('No server gave a stream (' + '; '.join(failed) + ')')

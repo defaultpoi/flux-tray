@@ -227,7 +227,7 @@ class FollowingMixin:
         """What a provider's browser request comes to: a window opens on its player and the owner presses play (docs/
         BROWSER-STREAM-PLAN.md). Runs on the download queue's thread, which waits here, and nothing else waits for it: GTK
         does not. The row says what is going on (`browser` in the job's state: 'starting', then 'waiting'). Returns what
-        `normalize_files` makes of the stream the window asked for, with the headers it sent. When the window was not used
+        `normalize_files` makes of the stream the window asked for, with the headers it sent and the provider's `ext`. When the window was not used
         (closed, nothing played in time, the page would not open, no Playwright) the download fails with one sentence and
         is not tried again by the next plan, which would open a window at every check: the owner's click tries it again.
         A cancel closes the window and is no failure."""
@@ -239,7 +239,10 @@ class FollowingMixin:
             raise
         finally:
             control.set(browser=None)
-        return normalize_files({'video': {'url': caught['url'], 'headers': caught['headers']}, 'subs': request['subs']})
+        video = {'url': caught['url'], 'headers': caught['headers']}
+        if 'ext' in request:  # what the provider says its streams are saved as, as for a stream it gives itself
+            video['ext'] = request['ext']
+        return normalize_files({'video': video, 'subs': request['subs']})
 
     def _library_forget_by_hand(self, key):
         """A title that is not tracked any more has no episode that waits for a click."""

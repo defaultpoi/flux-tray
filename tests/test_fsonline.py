@@ -298,11 +298,11 @@ class TestFsonlineResolve(unittest.TestCase):
         self.serve(self.KAEMBED, self.BROWSER)
         self.streams = {self.KAEMBED['link']: self.http_error(404), self.BROWSER['link']: None}
         got = self.resolve()
-        self.assertEqual(got, {'browser': {'page': self.BROWSER['link'], 'referer': self.PAGE}, 'subs': []})
+        self.assertEqual(got, {'browser': {'page': self.BROWSER['link'], 'referer': self.PAGE, 'ext': '.ts'}, 'subs': []})  # '.ts' like its own streams
         self.assertEqual(self.asked, [self.KAEMBED['link'], self.BROWSER['link']])
         from facade import rt
         kind, request = rt.normalize_resolution(got)  # and the app takes it as a request for a window
-        self.assertEqual((kind, request['page'], request['referer'], request['match']), ('browser', self.BROWSER['link'], self.PAGE, r'\.m3u8'))
+        self.assertEqual((kind, request['page'], request['referer'], request['match'], request['ext']), ('browser', self.BROWSER['link'], self.PAGE, r'\.m3u8', '.ts'))
 
     def test_a_stream_any_server_gives_wins_over_the_browser_in_any_order(self):
         self.streams = {self.KAEMBED['link']: 'https://cdn.example/a.m3u8', self.BROWSER['link']: None, self.OTHER['link']: 'https://cdn.example/b.m3u8'}

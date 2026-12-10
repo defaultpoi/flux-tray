@@ -4,7 +4,7 @@ reading the episodes the site lists for it. A provider is a plugin of `addons/pr
     list_episodes(page)  -> (title, [episode, ...])   required; oldest first
     resolve(episode)     -> {'video': {'url', 'ext'}, 'subs': [{'url', 'ext', 'lang'}]}   optional; or, for a site whose
                             player only a person in a browser window can get through, {'browser': {'page', 'referer',
-                            'match'}, 'subs': [...]} (`normalize_resolution`)
+                            'match', 'ext'}, 'subs': [...]} (`normalize_resolution`)
     download(episode, base, progress, cancelled) -> {'video': path, 'subs': [paths]}   optional
 and the optional NAME attribute. See "Media plugins" in the README. Nothing here names a site or knows GTK; what is found is
 kept by `library.LibraryStore`.
@@ -163,9 +163,10 @@ BROWSER_MATCH = r'\.m3u8'  # what the stream's address looks like, when a provid
 
 
 def _browser_request(browser):
-    """What a provider's 'browser' asked for, checked: {'page', 'match', and 'referer' if any}. A page that is not an
+    """What a provider's 'browser' asked for, checked: {'page', 'match', and 'referer' and 'ext' if any}. A page that is not an
     http(s) address, or a `match` that is not a regular expression, raises ValueError: neither can be mended without
-    guessing what the provider meant. An unusable `referer` is dropped, like a header."""
+    guessing what the provider meant. An unusable `referer` is dropped, like a header, and so is an `ext` that does not
+    start with a dot: it is the extension the video is to be saved with, as a video's own `ext` is (`normalize_files`)."""
     if not isinstance(browser, dict):
         raise ValueError("resolve()'s 'browser' must be {'page': an http(s) address, ...}")
     page = browser.get('page')
@@ -184,12 +185,15 @@ def _browser_request(browser):
     referer = browser.get('referer')
     if isinstance(referer, str) and _URL_RE.fullmatch(referer):
         request['referer'] = referer
+    ext = browser.get('ext')
+    if isinstance(ext, str) and ext.startswith('.'):
+        request['ext'] = ext
     return request
 
 
 def normalize_resolution(result):
     """What a driver's resolve() returned, checked: ('files', what `normalize_files` gives) for a video the app can
-    download, or ('browser', {'page', 'match', 'subs', and 'referer' if any}) for a provider that asks for a browser
+    download, or ('browser', {'page', 'match', 'subs', and 'referer' and 'ext' if any}) for a provider that asks for a browser
     window on its player, in which the owner presses play (docs/BROWSER-STREAM-PLAN.md). When both a 'video' and a
     'browser' are given the video is used: what it already has needs no window. Raises ValueError for anything with
     neither."""
