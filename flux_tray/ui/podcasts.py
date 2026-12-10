@@ -583,6 +583,10 @@ class PodcastAccordion:
         """Toggle the revealer."""
         self.revealer.set_reveal_child(not self.revealer.get_reveal_child())
 
+    def collapse(self):
+        if self.revealer.get_reveal_child():
+            self.revealer.set_reveal_child(False)
+
     def dispose(self):
         """Called before the popup that holds this accordion is destroyed: destroying the popup alone leaves the rows alive
         (see LibraryAccordion.dispose)."""

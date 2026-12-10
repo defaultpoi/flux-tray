@@ -1475,3 +1475,129 @@ class TestRemovingAnUnreadRow(unittest.TestCase):
                 self._breaking_rows = []
         row = Builder().build_row({'id': 'n1', 'link': 'l', 'title': 'T', 'feed_url': 'https://a.example/feed'})
         self.assertEqual((row.entry_id, row.feed_url), ('n1', 'https://a.example/feed'))
+
+
+REAL_GTK = unittest.skipIf(isinstance(rt.Gtk, mock.Mock), 'needs the real GTK bindings')
+
+
+class TestBuildingThePopupLinksTheAccordions(unittest.TestCase):
+    def test_the_popup_is_built_with_its_accordions_linked(self):
+        gtk = mock.MagicMock()
+        app = with_real_popup_builders(mock.MagicMock())
+        app.timer_remaining_seconds = 0
+        app.timer_mode = 'countdown'
+        app.timer_visible = True
+        with mock.patch.object(rt, 'Gtk', gtk), mock.patch.object(rt, 'Gdk', mock.MagicMock()), \
+                mock.patch.object(rt, 'load_timer_settings', return_value={'max_seconds': 7200, 'step_seconds': 60}):
+            rt.FluxTray.build_popup_window(app)
+        app._link_accordions.assert_called_once_with()
+
+
+class AccordionPopup:
+    """The three accordions of the popup, as build_popup_window makes and links them, on the real widgets."""
+    _media_accordions = rt.FluxTray._media_accordions
+    _link_accordions = rt.FluxTray._link_accordions
+    _on_accordion_revealed = rt.FluxTray._on_accordion_revealed
+
+    def __init__(self):
+        patcher = mock.patch.object(rt.LibraryAccordion, '_ensure_built')  # its rows are not what is looked at here
+        patcher.start()
+        self._patcher = patcher
+        self._media_accordion = rt.LibraryAccordion(self)
+        self._podcast_accordion = rt.PodcastAccordion(self)
+        self._music_accordion = rt.MusicAccordion(self)
+        for accordion in self._media_accordions():
+            accordion.build()
+        self._link_accordions()
+
+    def dispose(self):
+        self._patcher.stop()
+        for accordion in self._media_accordions():
+            accordion.dispose()
+
+
+@REAL_GTK
+class TestTheAccordionsOpenOneAtATime(unittest.TestCase):
+    def setUp(self):
+        self.popup = AccordionPopup()
+        self.addCleanup(self.popup.dispose)
+        self.media, self.podcasts, self.music = self.popup._media_accordion, self.popup._podcast_accordion, self.popup._music_accordion
+
+    def open(self):
+        return [a.revealer.get_reveal_child() for a in (self.media, self.podcasts, self.music)]
+
+    def test_opening_the_music_accordion_while_media_is_open_closes_media(self):
+        self.media.header_button.clicked()
+        self.assertEqual(self.open(), [True, False, False])
+        self.music.header_button.clicked()
+        self.assertEqual(self.open(), [False, False, True])
+
+    def test_and_opening_media_while_music_is_open_closes_music(self):
+        self.music.header_button.clicked()
+        self.media.header_button.clicked()
+        self.assertEqual(self.open(), [True, False, False])
+
+    def test_podcasts_are_one_of_them_too(self):
+        self.media.header_button.clicked()
+        self.podcasts.header_button.clicked()
+        self.assertEqual(self.open(), [False, True, False])
+        self.music.header_button.clicked()
+        self.assertEqual(self.open(), [False, False, True])
+
+    def test_clicking_the_open_one_closes_it_and_opens_nothing_else(self):
+        self.music.header_button.clicked()
+        self.music.header_button.clicked()
+        self.assertEqual(self.open(), [False, False, False])
+
+    def test_one_opened_by_the_program_closes_the_open_one_as_well(self):
+        self.music.header_button.clicked()
+        self.media.expand()
+        self.assertEqual(self.open(), [True, False, False])
+
+
+@REAL_GTK
+class TestTheMusicAccordionIsAsTallAsMedia(unittest.TestCase):
+    """What is on the screen: each accordion in a window the way the popup packs them, opened with no animation."""
+
+    def setUp(self):
+        self.popup = AccordionPopup()
+        self.addCleanup(self.popup.dispose)
+        self.window = rt.Gtk.Window()
+        self.addCleanup(self.window.destroy)
+        box = rt.Gtk.Box(orientation=rt.Gtk.Orientation.VERTICAL)
+        for accordion in self.popup._media_accordions():
+            header, revealer = accordion.header_button, accordion.revealer
+            revealer.set_transition_duration(0)
+            box.pack_end(revealer, False, False, 0)
+            box.pack_end(header, False, False, 0)
+        self.window.add(box)
+        self.window.show_all()
+        self.popup._music_accordion.header_button.show()
+        self.popup._music_accordion.revealer.show()
+        self.flush()
+
+    def flush(self):
+        while rt.Gtk.events_pending():
+            rt.Gtk.main_iteration_do(False)
+
+    def test_with_two_songs_it_is_as_tall_as_the_media_accordion_with_its_four_tabs(self):
+        music, media = self.popup._music_accordion, self.popup._media_accordion
+        music.listbox.add(rt.Gtk.Label(label='one song'))
+        music.listbox.show_all()
+        music.header_button.clicked()
+        self.flush()
+        music_height = music.scroller.get_allocated_height()
+        media.header_button.clicked()
+        self.flush()
+        self.assertEqual(music.revealer.get_reveal_child(), False)
+        self.assertGreater(music_height, 100)  # not the two rows it used to be
+        self.assertEqual(music_height, media.notebook.get_allocated_height())
+
+    def test_a_long_list_does_not_make_it_taller_it_scrolls(self):
+        music = self.popup._music_accordion
+        for number in range(200):
+            music.listbox.add(rt.Gtk.Label(label=f'song {number}'))
+        music.listbox.show_all()
+        music.header_button.clicked()
+        self.flush()
+        self.assertEqual(music.scroller.get_allocated_height(), rt.media_accordion_height())

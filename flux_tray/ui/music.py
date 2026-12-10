@@ -8,7 +8,7 @@ import time as time_module
 
 from .. import audio
 from .. import playback
-from ..gi_env import GLib, Gdk, Gtk, Pango
+from ..gi_env import GLib, Gtk, Pango
 from ..config import load_media_settings, load_music_settings, load_music_sources
 from ..desktop import move_to_trash
 from ..dlqueue import DownloadJob, DownloadQueue
@@ -20,7 +20,7 @@ from ..music import (
 )
 from ..network import run_when_online
 from ..ytdlp import download_ytdlp_audio
-from .rows import MEDIA_MARKER_COLORS, _destroy_rows, describe_media_error
+from .rows import MEDIA_MARKER_COLORS, _destroy_rows, describe_media_error, media_accordion_height
 
 
 MUSIC_REREAD_SECONDS = 24 * 3600  # a playlist that is opened and was read longer ago than this is read again
@@ -478,14 +478,7 @@ class MusicAccordion:
         self.listbox.connect('row-activated', self._on_row_activated)
         self.scroller = Gtk.ScrolledWindow()
         self.scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self.scroller.set_propagate_natural_height(True)  # as tall as its rows, up to...
-        try:
-            display = Gdk.Display.get_default()
-            monitor = display.get_primary_monitor() or display.get_monitor(0)
-            screen_height = monitor.get_geometry().height
-        except Exception:
-            screen_height = 1080
-        self.scroller.set_max_content_height(int(screen_height * 0.3))  # ...a third of the screen, then it scrolls
+        self.scroller.set_size_request(-1, media_accordion_height())  # as tall as the open Media accordion, however few rows
         self.scroller.add(self.listbox)
         self.revealer.add(self.scroller)
 
@@ -499,6 +492,10 @@ class MusicAccordion:
 
     def _on_header_clicked(self, _btn):
         self.revealer.set_reveal_child(not self.revealer.get_reveal_child())
+
+    def collapse(self):
+        if self.revealer.get_reveal_child():
+            self.revealer.set_reveal_child(False)
 
     def dispose(self):
         """Called before the popup that holds this accordion is destroyed (see LibraryAccordion.dispose)."""

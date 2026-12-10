@@ -219,6 +219,7 @@ class PopupMixin:
         self.music_accordion_header, self.music_accordion_revealer = self._music_accordion.build()
         outer.pack_end(self.music_accordion_revealer, False, False, 0)
         outer.pack_end(self.music_accordion_header, False, False, 0)
+        self._link_accordions()
 
         win.add(outer)
         self.popup = win
@@ -936,6 +937,23 @@ class PopupMixin:
                     self.popup.hide()  # empty space below the last item — close the popup
                 return True
         return False
+
+    def _media_accordions(self):
+        return [accordion for accordion in (getattr(self, name, None) for name in ('_media_accordion', '_podcast_accordion', '_music_accordion'))
+                if accordion is not None]
+
+    def _link_accordions(self):
+        """Makes the Media, Podcasts and Music accordions one accordion: one is open at a time, and opening one collapses the
+        one that was open. It is the revealers that are watched, so an accordion opened by code does the same as a click."""
+        for accordion in self._media_accordions():
+            accordion.revealer.connect('notify::reveal-child', self._on_accordion_revealed)
+
+    def _on_accordion_revealed(self, revealer, _pspec):
+        if not revealer.get_reveal_child():
+            return
+        for accordion in self._media_accordions():
+            if accordion.revealer is not revealer:
+                accordion.collapse()
 
     def _refresh_media_accordions(self):
         """Rebuilds the rows of the Media, Podcasts and Music accordions (the Podcasts one appears or goes away)."""

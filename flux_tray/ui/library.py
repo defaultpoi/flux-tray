@@ -20,7 +20,7 @@ from ..omdb import OmdbError, OmdbQuota, read_omdb
 from ..tmdb import TmdbError, read_details, read_genres, read_list, read_trending
 from ..watching import track_line
 from .following import FollowingMixin
-from .rows import MEDIA_MARKER_COLORS, _destroy_rows, create_metadata_tooltip
+from .rows import MEDIA_MARKER_COLORS, _destroy_rows, create_metadata_tooltip, media_accordion_height
 
 NO_KEY_NOTICE = 'Discover needs tmdb_key in [media] (the API Read Access Token of themoviedb.org).'
 
@@ -421,16 +421,9 @@ class LibraryAccordion:
         self.dismissed_scroller.add(self.dismissed_listbox)
         self._add_tab(self.dismissed_scroller, 'Seen', 3)
 
-        # Constrain the notebook height so scrolled windows can scroll
-        # 75% of screen height minus header/footer space (similar to main scroller)
-        try:
-            display = Gdk.Display.get_default()
-            monitor = display.get_primary_monitor() or display.get_monitor(0)
-            screen_height = monitor.get_geometry().height
-        except Exception:
-            screen_height = 1080
-        max_height = int(screen_height * 0.5)  # accordion gets half the screen
-        self.notebook.set_size_request(-1, max_height)
+        # Constrain the notebook height so scrolled windows can scroll: the accordion gets half the screen (the same
+        # height as the Music accordion, see media_accordion_height)
+        self.notebook.set_size_request(-1, media_accordion_height())
 
         # Set up hover events for metadata popovers
         self._setup_listbox_hover_events()

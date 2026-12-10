@@ -3,10 +3,22 @@ a list's rows down, and the hover's content (poster, rating, plot)."""
 
 import threading
 
-from ..gi_env import GLib, GdkPixbuf, Gtk
+from ..gi_env import GLib, Gdk, GdkPixbuf, Gtk
 from ..providers import NoProvider
 
 MEDIA_MARKER_COLORS = {'ready': '#2e8b57', 'busy': '#d08000', 'failed': '#c0392b', 'idle': '#808080', 'playing': '#2980b9'}
+
+
+def media_accordion_height():
+    """How tall the Media accordion is when it is open, and the Music one: half the screen. One number, so that the two
+    stay as tall as each other."""
+    try:
+        display = Gdk.Display.get_default()
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        screen_height = monitor.get_geometry().height
+    except Exception:
+        screen_height = 1080
+    return int(screen_height * 0.5)
 
 
 def duration_text(seconds):
