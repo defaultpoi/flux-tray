@@ -13,6 +13,7 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 
 Behaviour:
 - [found] `test_dlqueue.TestRunningJobs.test_the_queue_says_when_a_job_is_queued_starts_and_ends` fails in about one full run in four, on the untouched code too (2026-12-11, at 9778b19): the first state it sees is `downloading` at 0%, not `queued`, when the queue's worker is quicker than the test.
+- [found] `test_ui_music.TestReading.test_a_playlist_that_was_never_read_is_read_and_kept_and_the_popup_is_asked_to_rebuild` failed once on CI under Python 3.12 (2026-12-11, at 310d659) and passed on a rerun of the job: its list of queued idle callbacks held a first extra one, `Gtk.Image.set_from_icon_name`, which `ui/rows.py` queues from a thumbnail thread; which earlier test left that thread running is not known, and it was not reproduced.
 - [found] A title of trending that is not in Romanian or English and not out yet is not in Discover once OMDb has answered for it (no votes, so not 8.0 from 10,000): that is the rule as asked (2026-12-11); say if upcoming foreign titles should stay.
 - [found] Collapsing the Media accordion after the last news item was read leaves the empty popup open (it closes on the next right-click on an empty part, Escape or tray click, or the next rebuild that finds nothing unread).
 - [found] A title only a parked site had, or one that fsonline.one names by its Romanian title, is never found (its address pattern is `<title>-<year>-online-subtitrat`).
