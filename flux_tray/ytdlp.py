@@ -11,10 +11,12 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import urllib.parse
 from datetime import datetime, timezone
 
 from .hls import DownloadCancelled
+from .log import _log
 from .mediafiles import SUBTITLE_EXTENSIONS
 from .updates import topgrade_env  # the environment for a tool run from the tray: UTF-8, plus ~/.local/bin on PATH
 
@@ -25,8 +27,12 @@ MAX_PLAYLISTS = 10  # playlists opened from a channel's podcasts or playlists ta
 
 # What every download gets; the `ytdlp=` setting comes after these and wins over them.
 DEFAULT_HEIGHT = 1080  # the tallest video wanted when the screen's size is not known
-DOWNLOAD_ARGS = ['--write-subs', '--sub-langs', 'en.*,-live_chat', '--sub-format', 'srt/vtt/best',
-                 '--no-playlist', '--no-warnings']
+SUBTITLE_ARGS = ['--sub-langs', 'en.*,-live_chat', '--sub-format', 'srt/vtt/best']
+DOWNLOAD_ARGS = ['--write-subs', *SUBTITLE_ARGS, '--no-playlist', '--no-warnings']
+# An episode with no subtitle of its own gets YouTube's auto-generated captions from a second run (a caption that is turned
+# away, with a 429 say, fails a whole run unless --ignore-errors, which must not touch the download of the video).
+AUTO_SUBS_ARGS = ['--skip-download', '--write-auto-subs', *SUBTITLE_ARGS, '--no-playlist', '--ignore-errors', '--quiet']
+AUTO_SUBS_TIMEOUT_SECONDS = 120
 LIST_ARGS = ['--flat-playlist', '--dump-single-json', '--no-warnings', '--extractor-args', 'youtubetab:approximate_date']
 
 _PROGRESS_MARK = 'YTDLP_PROGRESS '
@@ -189,9 +195,46 @@ def _run_download(command, env, progress, cancelled):
     return video
 
 
+def _saved_subtitles(base):
+    """The subtitle files of the episode at `base` (no extension) that are in its folder, by name."""
+    directory = os.path.dirname(base)
+    stem = os.path.basename(base) + '.'
+    return sorted(os.path.join(directory, name) for name in os.listdir(directory)
+                  if name.startswith(stem) and os.path.splitext(name)[1].lower() in SUBTITLE_EXTENSIONS)
+
+
+def _fetch_auto_subs(env, base, url, extra_args, cancelled):
+    """One yt-dlp run for the auto-generated captions of `url`, saved as `base`.<lang>.<ext>. It never raises: a caption that
+    cannot be had is a caption not saved. A cancel or AUTO_SUBS_TIMEOUT_SECONDS stops it; what it had written stays."""
+    command = [find_ytdlp(env), *AUTO_SUBS_ARGS, *extra_args, '-o', base + '.%(ext)s', '--', url]
+    try:
+        proc = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors='replace', env=env)
+    except OSError as error:
+        _log(f'yt-dlp could not be started for the auto-generated captions: {error!r}')
+        return
+    deadline = time.monotonic() + AUTO_SUBS_TIMEOUT_SECONDS
+    try:
+        while True:
+            try:
+                proc.wait(timeout=0.5)
+                break
+            except subprocess.TimeoutExpired:
+                if (cancelled and cancelled()) or time.monotonic() > deadline:
+                    return
+        lines = [line.strip() for line in proc.stderr.read().splitlines() if line.strip()]
+        if lines:
+            _log(f'yt-dlp, auto-generated captions: {lines[-1][:300]}')
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        proc.stderr.close()
+
+
 def download_ytdlp(episode, base, progress=None, cancelled=None, extra_args=(), screen=None):
     """Downloads an episode with yt-dlp to `base` + its extension, with the
-    subtitles it has as `base`.<lang>.<ext>. Returns {'video': path, 'subs': [paths]}.
+    subtitles it has as `base`.<lang>.<ext>; an episode with none gets the auto-generated
+    captions (a second run, which cannot fail the episode). Returns {'video': path, 'subs': [paths]}.
     progress(done, total_or_None) is reported per stream (video, then audio). The video is
     the best one no taller than the screen (yt-dlp's `-S res:N`: the smallest taller one
     when there is none), 1080 without a screen; `extra_args` come later and win."""
@@ -200,9 +243,10 @@ def download_ytdlp(episode, base, progress=None, cancelled=None, extra_args=(), 
     os.makedirs(directory, exist_ok=True)
     arguments = ['-S', f'res:{screen[1] if screen else DEFAULT_HEIGHT}', *DOWNLOAD_ARGS]
     video = _run_download(_download_command(env, base, episode['url'], arguments, extra_args), env, progress, cancelled)
-    stem = os.path.basename(base) + '.'
-    subs = sorted(os.path.join(directory, name) for name in os.listdir(directory)
-                  if name.startswith(stem) and os.path.splitext(name)[1].lower() in SUBTITLE_EXTENSIONS)
+    subs = _saved_subtitles(base)
+    if not subs:
+        _fetch_auto_subs(env, base, episode['url'], extra_args, cancelled)
+        subs = _saved_subtitles(base)
     return {'video': video, 'subs': subs}
 
 

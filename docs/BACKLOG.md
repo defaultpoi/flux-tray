@@ -30,6 +30,8 @@ Behaviour:
 - [found] `*.v1` files are never deleted by the app and never read: the owner deletes them when he likes. `omdb_quota.json`, the old OMDb counter, is not renamed (the plan named three files) and is not read.
 - [found] The old `tools/bench_media.py` modes (`popup`, `big`, `cancel`) are gone with the code they measured: that a cancelled library download leaves no partial file and does not wedge the queue is tested (`test_ui_following.TestDownloading`) but not measured with a real download any more.
 - [found] The popup does not shrink when an accordion is closed again: under Xvfb with openbox (768 px screen) the popup was 359 px closed, 743 px once Media or Music was opened and still 743 px with both closed (Media did the same before the accordions were linked); it is rebuilt at its own size the next time it is opened.
+- [found] `--sub-langs` given twice adds to the first (yt-dlp keeps both), so `ytdlp=--sub-langs en,ro` is added to the app's `en.*,-live_chat`, not instead of it: it cannot narrow the English set, and a caption YouTube names `en-orig` or `en-US` would come too unless left out with `ytdlp=--sub-langs -en-orig` (tried on a stand-in, not on YouTube).
+- [found] A manual subtitle that YouTube turns away (a 429, say) fails the whole download of the episode: yt-dlp treats it as an error unless `--ignore-errors` (read in 2026.12.06 and seen in the sandbox); the auto-generated captions are fetched in a run of their own for that reason, the manual ones still are not.
 
 Cleanup:
 - [found] `_launcher_open` (set by the Launch list, the feed menu and the media menus) had one reader, the popup's focus-out handler, which is gone: nothing reads it now, only tests assert it is set.

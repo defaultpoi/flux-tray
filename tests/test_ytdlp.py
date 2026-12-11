@@ -37,6 +37,16 @@ if '--dump-single-json' in args:
     print(json.dumps(answer))
     sys.exit(0)
 out = args[args.index('-o') + 1]
+if '--skip-download' in args:  # the run for the auto-generated captions
+    auto = os.environ.get('FAKE_AUTO', 'none')
+    if auto == 'slow':
+        time.sleep(30)
+    if auto in ('ok', 'refused'):
+        open(out[:-len('.%(ext)s')] + '.en.srt', 'w').write('auto\n')
+    if auto == 'refused':
+        print('WARNING: Unable to download video subtitles for ro: HTTP Error 429: Too Many Requests', file=sys.stderr)
+        sys.exit(1)
+    sys.exit(0)
 if mode == 'fail':
     print('[youtube] abc: Downloading webpage')
     print('[download] 12 more lines of chatter')
@@ -365,6 +375,60 @@ class TestDownloading(FakeCase):
         self.assertTrue(command[command.index('--progress-template') + 1].endswith('%(progress.filename)s'))
         self.assertIn('YTDLP_FILE %(filepath)s', command[command.index('--print') + 1])
 
+    def run_auto(self, auto, **kwargs):
+        with mock.patch.dict(os.environ, {'FAKE_AUTO': auto}):
+            return self.run_download('nosubs', **kwargs)
+
+    def test_an_episode_with_subtitles_is_downloaded_in_one_run(self):
+        self.run_download()
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_an_episode_without_subtitles_gets_its_auto_generated_captions_from_a_second_run(self):
+        saved = self.run_auto('ok')
+        self.assertEqual(saved['video'], self.base + '.mp4')
+        self.assertEqual(saved['subs'], [self.base + '.en.srt'])
+        self.assertEqual(len(self.calls()), 2)
+        command = self.calls()[1]
+        for expected in ('--skip-download', '--write-auto-subs', '--ignore-errors'):
+            self.assertIn(expected, command)
+        self.assertEqual(command[command.index('--sub-langs') + 1], 'en.*,-live_chat')
+        self.assertEqual(command[command.index('-o') + 1], self.base + '.%(ext)s')
+        self.assertEqual(command[-2:], ['--', self.episode['url']])
+
+    def test_the_second_run_takes_the_ytdlp_setting_too(self):
+        self.run_auto('ok', extra_args=['--sub-langs', 'en,ro'])
+        command = self.calls()[1]
+        self.assertGreater(command.index('en,ro'), command.index('en.*,-live_chat'))
+
+    def test_an_episode_nobody_has_captions_for_ends_with_none(self):
+        saved = self.run_auto('none')
+        self.assertEqual(saved['subs'], [])
+        self.assertEqual(len(self.calls()), 2)
+
+    def test_captions_that_are_turned_away_do_not_fail_the_episode(self):
+        saved = self.run_auto('refused')
+        self.assertEqual(saved['video'], self.base + '.mp4')
+        self.assertEqual(saved['subs'], [self.base + '.en.srt'])  # what was written before the refusal stays
+
+    def test_why_captions_were_not_saved_goes_to_the_debug_log(self):
+        with mock.patch.object(rt, '_log') as log:
+            self.run_auto('refused')
+        self.assertIn('429', log.call_args[0][0])
+
+    def test_a_cancel_stops_the_second_run_and_keeps_the_video(self):
+        started = time.monotonic()
+        saved = self.run_auto('slow', cancelled=lambda: len(self.calls()) > 1)  # true once the second run has started
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual(saved['video'], self.base + '.mp4')
+        self.assertEqual(saved['subs'], [])
+
+    def test_a_second_run_that_takes_too_long_is_stopped(self):
+        started = time.monotonic()
+        with mock.patch.object(rt, 'AUTO_SUBS_TIMEOUT_SECONDS', 1):
+            saved = self.run_auto('slow')
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual(saved['video'], self.base + '.mp4')
+
     def test_extra_arguments_follow_the_defaults_so_they_win(self):
         self.run_download(extra_args=['-S', 'res:480', '--sub-langs', 'en,ro'])
         command = self.calls()[0]
@@ -598,6 +662,109 @@ class TestWithTheRealYtDlp(unittest.TestCase):
         with self.assertRaises(ValueError) as caught:
             rt.list_ytdlp(self.page.url.replace('page.html', 'missing.html'))
         self.assertTrue(str(caught.exception))
+
+
+FAKE_YOUTUBE_PLUGIN = r'''
+from yt_dlp.extractor.common import InfoExtractor
+
+
+class FluxFakeIE(InfoExtractor):
+    _VALID_URL = r'https?://127\.0\.0\.1:(?P<port>\d+)/video/(?P<id>\w+)'
+
+    def _real_extract(self, url):
+        port, ident = self._match_valid_url(url).group('port', 'id')
+        site = f'http://127.0.0.1:{port}'
+        track = lambda name: [{'url': f'{site}/{name}.vtt', 'ext': 'vtt'}]
+        manual = {'en': track('manual-en')} if ident == 'manual' else {}
+        auto = {'en': track('auto-en'), 'ro': track('auto-ro')}
+        if ident == 'refused':
+            auto['en'] = track('refused-en')  # the server answers 429, as YouTube does for a caption it will not give
+        return {'id': ident, 'title': 'Episode', 'url': f'{site}/clip.mp4', 'ext': 'mp4',
+                'subtitles': manual, 'automatic_captions': auto}
+'''
+
+
+class FakeYouTube:
+    """A local site and a yt-dlp plugin for it: `/video/manual` has an English subtitle of its own and auto-generated captions
+    in English and Romanian, `/video/bare` the captions only, `/video/refused` captions of which the English one (the
+    first yt-dlp asks for) is answered with 429. The real binary reads it, so what yt-dlp does with `--write-subs` and `--write-auto-subs` is not guessed."""
+
+    def __init__(self, directory):
+        package = os.path.join(directory, 'plugins', 'fake', 'yt_dlp_plugins', 'extractor')
+        os.makedirs(package)
+        with open(os.path.join(package, 'fluxfake.py'), 'w') as f:
+            f.write(FAKE_YOUTUBE_PLUGIN)
+        self.plugins = os.path.join(directory, 'plugins')
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                name = self.path.split('?')[0].lstrip('/')
+                if name.startswith('refused'):
+                    self.send_error(429)
+                    return
+                body = b'not really a video' * 100 if name == 'clip.mp4' else \
+                    f'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n{name}\n'.encode()
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=lambda: self.server.serve_forever(poll_interval=0.01), daemon=True).start()
+        self.site = f'http://127.0.0.1:{self.server.server_port}'
+
+    def episode(self, ident):
+        return {'id': ident, 'title': 'Episode', 'url': f'{self.site}/video/{ident}'}
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@unittest.skipUnless(shutil.which('yt-dlp'), 'yt-dlp is not installed')
+class TestAutoGeneratedCaptionsWithTheRealYtDlp(unittest.TestCase):
+    """The real binary against a local stand-in for YouTube (see FakeYouTube), asked for English and Romanian, as the
+    owner's `ytdlp=--sub-langs en,ro` does."""
+
+    @classmethod
+    def setUpClass(cls):
+        help_text = subprocess.run([shutil.which('yt-dlp'), '--help'], capture_output=True, text=True).stdout
+        if '--plugin-dirs' not in help_text:  # the stand-in for YouTube is a plugin; an old yt-dlp (2024.04) has no such option
+            raise unittest.SkipTest('this yt-dlp takes no --plugin-dirs')
+        cls.dir = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, cls.dir, ignore_errors=True)
+        cls.site = FakeYouTube(cls.dir)
+        cls.addClassCleanup(cls.site.close)
+
+    def download(self, ident):
+        base = os.path.join(self.dir, ident, f'Show - {ident}')
+        saved = rt.download_ytdlp(self.site.episode(ident), base,
+                                  extra_args=['--plugin-dirs', self.site.plugins, '--sub-langs', 'en,ro'])
+        self.assertTrue(os.path.isfile(saved['video']))
+        return base, saved
+
+    def text(self, path):
+        with open(path) as f:
+            return f.read()
+
+    def test_an_episode_with_no_subtitle_of_its_own_gets_the_captions_in_both_languages(self):
+        base, saved = self.download('bare')
+        self.assertEqual(saved['subs'], [base + '.en.vtt', base + '.ro.vtt'])
+        self.assertIn('auto-en', self.text(saved['subs'][0]))
+        self.assertIn('auto-ro', self.text(saved['subs'][1]))
+
+    def test_an_episode_with_a_subtitle_of_its_own_keeps_it_and_gets_no_captions(self):
+        base, saved = self.download('manual')
+        self.assertEqual(saved['subs'], [base + '.en.vtt'])
+        self.assertIn('manual-en', self.text(saved['subs'][0]))
+
+    def test_a_caption_that_is_turned_away_costs_the_episode_nothing_and_does_not_stop_the_next(self):
+        base, saved = self.download('refused')  # the video came with it (checked in download)
+        self.assertEqual(saved['subs'], [base + '.ro.vtt'])
+        self.assertIn('auto-ro', self.text(saved['subs'][0]))
 
 
 if __name__ == '__main__':
