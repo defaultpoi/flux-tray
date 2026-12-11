@@ -22,7 +22,9 @@ The history is `git log`; per-change evidence older than 2026-11-27 is in [docs/
 A task is a line from the owner: a bug or a feature. Answer a question before doing anything; if it points at a real defect, fix it with a test and say so.
 
 - **More than one reasonable reading of what the owner will see** (a name, a place, what a click does, what must not change):
-  reply first with the reading you will build and the forks, each with a default, in five lines at most, and stop. One word settles it.
+  reply first with the reading you will build and the forks, each with a default, and stop. Keep it short, but a fork that costs something
+  (memory, CPU, battery, a new dependency, more code to keep) or sits badly where the owner wants it gets its reason and a better or cheaper
+  path, with the trade-off in a line or two. "go" settles every fork at its default.
   A bug with one clear reading needs no such step. Anything over about 200 lines: write the plan into `docs/` and ask; a fresh chat implements it.
 - **Several tasks in the same area** go in one session, one commit each. Unfinished work goes to a branch, with a line in BACKLOG.md saying what is done and where it stopped.
 - **Scope.** Do what was asked. Do not rewrite working code for style (the first modular attempt was rewritten from scratch and lost half its features).
@@ -59,8 +61,13 @@ A task is a line from the owner: a bug or a feature. Answer a question before do
 Short and direct, in this order:
 
 1. What changed, and what you chose where the request left it open, so they can overrule it.
-2. How to deploy: the owner pulls and restarts; give the line in the reply (the repo stays free of personal paths, names and site data; test data uses `example.com`).
-   Anything they must run is one pasteable terminal command that creates the file and makes it executable. Metric units.
-3. **Try this**: two to four clicks that show the change on the real desktop. They answer ✓ or ✗; a ✓ goes into the next commit message, and into XFCE-VALIDATION.md if it is one of its items.
-4. What you ran and saw (versions, counts as printed), then what you could not check.
-5. Questions and suggestions last, and at most one question.
+2. **Try this**: two to four clicks that show the change on the real desktop. They answer ✓ or ✗; a ✓ goes into the next commit message,
+   and into XFCE-VALIDATION.md if it is one of its items. Anything they must run is one pasteable terminal command that creates the file
+   and makes it executable. Metric units.
+3. Questions and suggestions last: as many as are relevant, not just one. Where a request is expensive (memory, CPU, battery, a new
+   dependency, complexity) or does not fit where the owner wants it, say why and suggest a better or more efficient way, with the trade-off
+   of each.
+
+Not in the reply: how to deploy (the owner pulls and restarts), what you ran and saw, and what you could not check. What you ran and saw is
+in the commit message body; what is unverified is in STATUS.md and BACKLOG.md. The repo stays free of personal paths, names and site data;
+test data uses `example.com`.
