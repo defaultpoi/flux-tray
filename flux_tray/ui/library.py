@@ -139,6 +139,43 @@ class LibraryMixin(FollowingMixin):
         self.library_notice = '; '.join(problems) or None
         GLib.idle_add(self._library_refresh_popup)
         self.start_library_follow()
+        if self._library_rate_foreign(token):  # what IMDb says may take titles out of Discover
+            GLib.idle_add(self._library_refresh_popup)
+
+    def _library_rate_foreign(self, token):
+        """Asks for the IMDb rating of each title of trending that is in neither Romanian nor English and has none kept (or
+        one a week old), which is what Discover judges it by (`library.hidden_in_discover`). Needs `omdb_key`; without it
+        nothing is asked and nothing is hidden. The first request that fails (no network, the daily limit) ends the pass:
+        a title not yet rated is listed. A title the hover is asking about is left to the hover. True when something was
+        kept."""
+        omdb_key = load_media_settings()['omdb_key']
+        if not omdb_key:
+            return False
+        store, changed = self.library, False
+        for row in store.to_rate(time.time()):
+            key = row['key']
+            with self._library_details_lock:
+                if key in self._library_details_busy:
+                    continue
+                self._library_details_busy.add(key)
+            try:
+                imdb_id = row['imdb_id']
+                if imdb_id is None:  # trending does not say it: TMDb's details do
+                    details = read_details(token, row['type'], row['tmdb_id'])
+                    if details is None:
+                        continue  # TMDb not knowing a title is not an answer: it may know it tomorrow
+                    store.set_details(key, details, time.time())
+                    imdb_id = details.get('imdb_id')
+                # a title TMDb has no IMDb id for has no IMDb rating: that is an answer too, asked again in a week
+                store.set_omdb(key, read_omdb(omdb_key, imdb_id, self._omdb_quota) if imdb_id else {}, time.time())
+                changed = True
+            except (TmdbError, OmdbError) as error:
+                _log(f'library: {error}')
+                break
+            finally:
+                with self._library_details_lock:
+                    self._library_details_busy.discard(key)
+        return changed
 
     # ---- what the owner does ------------------------------------------------------
 

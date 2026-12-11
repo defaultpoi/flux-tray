@@ -84,12 +84,14 @@ class FakeApi:
         return [(q, h) for p, q, h in self.requests if p == path]
 
 
-def result(kind, ident, title, date='2024-05-01', vote=7.0, votes=100, genre_ids=(18,), poster='/p.jpg'):
-    """One result of trending or of a list, as TMDb gives it (only what the code reads, with the names TMDb uses)."""
+def result(kind, ident, title, date='2024-05-01', vote=7.0, votes=100, genre_ids=(18,), poster='/p.jpg', language=None):
+    """One result of trending or of a list, as TMDb gives it (only what the code reads, with the names TMDb uses).
+    `language` is its `original_language`; None leaves the field out."""
     name = {'title' if kind == 'movie' else 'name': title}
     when = {'release_date' if kind == 'movie' else 'first_air_date': date}
+    spoken = {'original_language': language} if language else {}
     return {'media_type': kind, 'id': ident, **name, **when, 'vote_average': vote, 'vote_count': votes,
-            'genre_ids': list(genre_ids), 'poster_path': poster, 'overview': f'About {title}.'}
+            'genre_ids': list(genre_ids), 'poster_path': poster, 'overview': f'About {title}.', **spoken}
 
 
 def without_markers(data):

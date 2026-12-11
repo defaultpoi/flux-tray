@@ -49,6 +49,14 @@ class TestParsingWhatTmdbGives(unittest.TestCase):
         self.assertEqual((black_mirror['key'], black_mirror['title'], black_mirror['year'], black_mirror['type']),
                          ('tv:42009', 'Black Mirror', '2011', 'tv'))
 
+    def test_the_original_language_of_a_title_is_kept_in_lower_case_and_none_where_tmdb_gives_none(self):
+        first = rt.parse_results(SAMPLES['/3/trending/all/day']['results'])[0]
+        self.assertEqual(first['language'], 'en')  # the owner's own sample
+        self.assertEqual(rt.parse_result(result('movie', 1, 'A', language='KO'))['language'], 'ko')
+        self.assertIsNone(rt.parse_result(result('movie', 1, 'A'))['language'])
+        self.assertIsNone(rt.parse_result({**result('movie', 1, 'A'), 'original_language': '  '})['language'])
+        self.assertIsNone(rt.parse_result({**result('movie', 1, 'A'), 'original_language': 5})['language'])
+
     def test_a_person_a_result_without_an_id_or_a_name_and_a_junk_date_are_not_titles(self):
         good = result('movie', 1, 'Good')
         self.assertIsNone(rt.parse_result({'media_type': 'person', 'id': 5, 'name': 'Someone'}))

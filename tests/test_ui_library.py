@@ -816,6 +816,122 @@ class TestTheCheck(LibraryCase):
         self.assertFalse(self.stub._library_running.locked())
 
 
+def omdb_answer(rating, votes, ident):
+    return {'Response': 'True', 'imdbID': ident, 'imdbRating': rating, 'imdbVotes': votes}
+
+
+class TestTheRatingOfForeignTitles(LibraryCase):
+    """The check asks IMDb's rating of the titles of trending in neither Romanian nor English, which Discover judges them by."""
+
+    def setUp(self):
+        super().setUp()
+        page = [result('movie', 1, 'One', language='en'), result('movie', 2, 'Hit', language='ko'), result('movie', 3, 'Meh', language='ja'),
+                result('tv', 4, 'Ghost', language='fr'), result('movie', 5, 'No Id', language='de')]
+        self.omdb = {'tt2': omdb_answer('8.6', '20,000', 'tt2'), 'tt3': omdb_answer('7.2', '50,000', 'tt3'),
+                     'tt4': {'Response': 'False', 'Error': 'Incorrect IMDb ID.'}}
+        self.routes = {
+            '/3/trending/all/day': lambda q, h: (200, {'total_pages': 500, 'results': page if q['page'] == '1' else []}, {}),
+            '/3/genre/movie/list': {'genres': [{'id': 18, 'name': 'Drama'}]},
+            '/3/genre/tv/list': {'genres': [{'id': 10765, 'name': 'Sci-Fi & Fantasy'}]},
+            '/3/movie/2': {'id': 2, 'imdb_id': 'tt2'}, '/3/movie/3': {'id': 3, 'imdb_id': 'tt3'},
+            '/3/tv/4': {'id': 4, 'external_ids': {'imdb_id': 'tt4'}}, '/3/movie/5': {'id': 5},
+            '/': lambda q, h: (200, self.omdb[q['i']], {}),
+        }
+
+    def config(self, extra='', omdb=True):
+        self.conf(f'[media]\ntmdb_key={TOKEN}\n' + (f'omdb_key={OMDB_KEY}\n' if omdb else '') + extra)
+
+    def check(self):
+        self.stub._library_running.acquire()  # as start_library_check does
+        self.stub._library_check_guarded()
+
+    def listed(self):
+        return [r['key'] for r in self.store.discover(['trending'])]
+
+    def test_foreign_titles_are_rated_and_discover_lists_the_ones_that_pass(self):
+        self.config()
+        api = self.serving(self.routes)
+        self.check()
+        self.assertEqual(self.listed(), ['movie:1', 'movie:2'])  # 3 is rated 7.2, 4 is not on OMDb, 5 has no IMDb id
+        self.assertEqual(self.store.discover_count(['trending']), 2)
+        self.assertEqual(sorted(q['i'] for q, _ in api.asked('/')), ['tt2', 'tt3', 'tt4'])  # not the English one, not the one with no id
+        self.assertEqual([len(api.asked(f'/3/{kind}/{ident}')) for kind, ident in (('movie', 1), ('movie', 2), ('movie', 3), ('tv', 4), ('movie', 5))],
+                         [0, 1, 1, 1, 1])
+        self.run_idle()
+        self.assertEqual(self.stub.refreshed, 2)  # once for the catalog, once for what IMDb said
+        self.assertFalse(self.stub._library_running.locked())
+
+    def test_what_was_asked_is_not_asked_again_until_it_is_a_week_old(self):
+        self.config()
+        api = self.serving(self.routes)
+        self.check()
+        self.check()
+        self.assertEqual(len(api.asked('/')), 3)
+        self.assertEqual(len(api.asked('/3/movie/5')), 1)
+        self.store.db.run('UPDATE lib_titles SET omdb_at = ? WHERE omdb_at IS NOT NULL', (time.time() - 8 * 86400,))
+        self.check()
+        self.assertEqual(len(api.asked('/')), 6)
+        self.assertEqual(len(api.asked('/3/movie/5')), 2)  # TMDb may have its IMDb id by now
+        self.assertEqual(len(api.asked('/3/movie/2')), 1)  # it has it already
+
+    def test_without_an_omdb_key_nothing_is_asked_and_nothing_is_hidden(self):
+        self.config(omdb=False)
+        api = self.serving(self.routes)
+        self.check()
+        self.assertEqual(self.listed(), ['movie:1', 'movie:2', 'movie:3', 'tv:4', 'movie:5'])
+        self.assertEqual(api.asked('/'), [])
+        self.assertEqual([p for p, _, _ in api.requests if p.startswith('/3/movie/') or p.startswith('/3/tv/')], [])
+        self.run_idle()
+        self.assertEqual(self.stub.refreshed, 1)
+
+    def test_an_omdb_that_fails_ends_the_pass_and_what_is_not_rated_is_listed(self):
+        self.config()
+        self.routes['/'] = lambda q, h: (500, {}, {})
+        api = self.serving(self.routes)
+        self.check()
+        self.assertEqual(len(api.asked('/')), 1)
+        self.assertEqual(self.listed(), ['movie:1', 'movie:2', 'movie:3', 'tv:4', 'movie:5'])
+        self.assertTrue(any('OMDb: HTTP 500' in text for text in self.logs))
+        self.run_idle()
+        self.assertEqual(self.stub.refreshed, 1)
+        self.assertFalse(self.stub._library_running.locked())
+
+    def test_the_daily_limit_ends_the_pass(self):
+        self.config('omdb_daily_limit=2\n')
+        api = self.serving(self.routes)
+        self.check()
+        self.assertEqual(sorted(q['i'] for q, _ in api.asked('/')), ['tt2', 'tt3'])
+        self.assertEqual(self.listed(), ['movie:1', 'movie:2', 'tv:4', 'movie:5'])  # 3 was rated 7.2; the others wait for tomorrow
+
+    def test_a_title_tmdb_does_not_know_is_not_judged_and_the_others_still_are(self):
+        self.config()
+        self.routes['/3/movie/2'] = lambda q, h: (404, {}, {})  # the first of the foreign ones
+        api = self.serving(self.routes)
+        self.check()
+        self.assertEqual(self.listed(), ['movie:1', 'movie:2'])  # 2 is not judged; 3, 4 and 5 are, and fall
+        self.assertIsNone(self.store.title('movie:2')['omdb'])
+        self.assertEqual(sorted(q['i'] for q, _ in api.asked('/')), ['tt3', 'tt4'])
+        self.check()
+        self.assertEqual(len(api.asked('/3/movie/2')), 2)  # asked again at the next check
+
+    def test_a_list_title_is_not_rated(self):
+        self.config('[catalogs]\ntrending\nlist:5|Mine\n')
+        self.routes['/4/list/5'] = {'name': 'Mine', 'total_pages': 1, 'results': [result('movie', 99, 'Mine', language='ko')]}
+        api = self.serving(self.routes)
+        self.check()
+        self.assertEqual(api.asked('/3/movie/99'), [])
+        self.assertEqual([r['key'] for r in self.store.discover(['list:5'])], ['movie:99'])
+
+    def test_a_title_the_hover_is_asking_about_is_left_to_it(self):
+        self.config()
+        api = self.serving(self.routes)
+        self.stub._library_details_busy.add('movie:2')
+        self.check()
+        self.assertEqual(api.asked('/3/movie/2'), [])
+        self.assertEqual(self.stub._library_details_busy, {'movie:2'})  # the pass took none of its own with it
+        self.assertEqual(sorted(q['i'] for q, _ in api.asked('/')), ['tt3', 'tt4'])
+
+
 class TestWhatThePopupAsks(LibraryCase):
     def test_the_popups_questions_are_the_librarys(self):
         self.assertEqual(self.stub.library_discovery_urls(), [])
@@ -862,9 +978,10 @@ class TestWhatThePopupAsks(LibraryCase):
 
     def test_the_app_has_the_library_in_its_bases_and_its_tables_in_the_file(self):
         self.assertTrue(issubclass(rt.FluxTray, rt.LibraryMixin))
-        self.assertEqual(len(rt.LIBRARY_MIGRATIONS), 2)  # the titles and marks of R4, then what following them keeps (R5)
+        self.assertEqual(len(rt.LIBRARY_MIGRATIONS), 3)  # the titles and marks of R4, what following them keeps (R5), the language
         self.assertTrue(all(name in rt.LIBRARY_MIGRATIONS[0] for name in ('lib_titles', 'lib_marks', 'lib_queue')))
         self.assertTrue(all(name in rt.LIBRARY_MIGRATIONS[1] for name in ('lib_follow', 'lib_episodes')))
+        self.assertIn('lang', rt.LIBRARY_MIGRATIONS[2])
 
 
 if __name__ == '__main__':

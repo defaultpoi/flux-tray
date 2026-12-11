@@ -1,5 +1,7 @@
 import json
+import os
 import sqlite3
+import tempfile
 import unittest
 
 from facade import rt
@@ -198,6 +200,118 @@ class TestTheCatalogs(unittest.TestCase):
         titles = rt.parse_results(SAMPLES['/3/trending/all/day']['results'])
         self.store.replace_catalog('trending', 'Trending', titles, 1.0)
         self.assertEqual(keys(self.store.discover(['trending'])), ['movie:1255833', 'movie:1003596'])
+
+
+def rated(rating, votes):
+    """What omdb.omdb_record keeps of the IMDb rating and votes of a title."""
+    return {'imdb_rating': rating, 'imdb_votes': votes}
+
+
+class TestWhatDiscoverHides(unittest.TestCase):
+    """A title of trending that is in neither Romanian nor English is listed only once IMDb says 8.0 from 10,000 votes."""
+
+    def setUp(self):
+        self.store = new_store(self)
+
+    def trending(self, *specs):
+        """specs: (id, original language or None, OMDb record or None for never asked)."""
+        self.store.replace_catalog('trending', 'T', [make_title('movie', i, f'T{i}', language=lang) for i, lang, _ in specs], 1000.0)
+        for ident, _, record in specs:
+            if record is not None:
+                self.store.set_omdb(f'movie:{ident}', record, 2.0)
+
+    def listed(self, catalogs=('trending',)):
+        found = keys(self.store.discover(list(catalogs)))
+        self.assertEqual(self.store.discover_count(list(catalogs)), len(found))  # the count of the tab says what the list does
+        return found
+
+    def test_a_foreign_title_needs_8_stars_and_10_thousand_votes(self):
+        self.trending((1, 'ko', rated(8.0, '10,000')), (2, 'ko', rated(7.9, '50,000')), (3, 'ko', rated(8.4, '9,999')),
+                      (4, 'ja', rated(9.1, '2,500,000')))
+        self.assertEqual(self.listed(), ['movie:1', 'movie:4'])
+
+    def test_a_title_in_romanian_or_english_is_listed_whatever_imdb_says(self):
+        self.trending((1, 'en', rated(3.0, '5')), (2, 'ro', rated(2.0, '1,000')), (3, 'en', {}))
+        self.assertEqual(self.listed(), ['movie:1', 'movie:2', 'movie:3'])
+
+    def test_a_title_that_is_not_known_yet_is_listed_for_now(self):
+        self.trending((1, 'ko', None), (2, None, rated(3.0, '5')), (3, 'ko', rated(9.0, '99,999')))
+        self.assertEqual(self.listed(), ['movie:1', 'movie:2', 'movie:3'])  # not asked yet; no language; and one that passes
+
+    def test_once_omdb_has_answered_a_foreign_title_with_no_rating_or_no_votes_is_not_listed(self):
+        self.trending((1, 'ko', {}), (2, 'ko', {'imdb_rating': 8.5}), (3, 'ko', {'imdb_votes': '50,000'}),
+                      (4, 'ko', {'imdb_rating': 8.5, 'imdb_votes': 'many'}))
+        self.assertEqual(self.listed(), [])
+
+    def test_a_list_is_not_judged_and_a_hidden_title_of_trending_that_a_list_has_is_listed_there(self):
+        self.trending((1, 'ko', rated(5.0, '100')), (2, 'en', None))
+        self.store.replace_catalog('list:5', 'Mine', [make_title('movie', 1, 'T1', language='ko'), make_title('movie', 3, 'T3', language='ja')],
+                                   1000.0, trend=False)
+        self.store.set_omdb('movie:3', rated(4.0, '10'), 2.0)
+        self.assertEqual(self.listed(['trending']), ['movie:2'])
+        self.assertEqual(self.listed(['list:5']), ['movie:1', 'movie:3'])
+        self.assertEqual(self.listed(['trending', 'list:5']), ['movie:2', 'movie:1', 'movie:3'])
+        self.assertEqual(self.listed(['list:5', 'trending']), ['movie:1', 'movie:3', 'movie:2'])
+
+    def test_a_title_in_trending_and_in_a_list_is_counted_once(self):
+        self.trending((1, 'en', None), (2, 'en', None))
+        self.store.replace_catalog('list:5', 'Mine', [make_title('movie', 2, 'T2'), make_title('movie', 3, 'T3')], 1000.0, trend=False)
+        self.assertEqual(self.listed(['list:5', 'trending']), ['movie:2', 'movie:3', 'movie:1'])
+
+    def test_a_title_the_owner_marked_is_not_listed_or_counted(self):
+        self.trending((1, 'ko', rated(9.0, '99,999')), (2, 'ko', None))
+        self.store.mark('movie:1', 'seen', 3.0)
+        self.assertEqual(self.listed(), ['movie:2'])
+
+    def test_a_rating_that_comes_later_takes_the_title_out_and_a_better_one_brings_it_back(self):
+        self.trending((1, 'ko', None))
+        self.assertEqual(self.listed(), ['movie:1'])
+        self.store.set_omdb('movie:1', rated(7.5, '30,000'), 5.0)
+        self.assertEqual(self.listed(), [])
+        self.store.set_omdb('movie:1', rated(8.1, '31,000'), 6.0)
+        self.assertEqual(self.listed(), ['movie:1'])
+
+    def test_the_rule_in_words(self):
+        for language, record, hidden in (('ko', rated(8.0, '10,000'), False), ('ko', rated(7.9, '10,000'), True),
+                                         ('ko', rated(8.0, '9,999'), True), ('KO', rated(8.0, '9,999'), True), ('ro', rated(1.0, '1'), False),
+                                         ('en', rated(1.0, '1'), False), ('ko', None, False), (None, rated(1.0, '1'), False),
+                                         ('', rated(1.0, '1'), False), ('fr', rated(8.5, 12000), False)):
+            row = {'lang': language, 'omdb': None if record is None else json.dumps(record)}
+            self.assertEqual(rt.hidden_in_discover(row), hidden, (language, record))
+
+    def test_the_votes_are_the_number_omdb_writes_with_commas(self):
+        self.assertEqual([rt.parse_votes(v) for v in ('2,500,000', '12', 7, None, 'N/A', '', True)], [2500000, 12, 7, None, None, None, None])
+
+    def test_the_language_is_kept_when_a_later_reading_has_none(self):
+        self.trending((1, 'ko', None))
+        self.store.replace_catalog('trending', 'T', [make_title('movie', 1, 'T1')], 2000.0)
+        self.assertEqual(self.store.title('movie:1')['lang'], 'ko')
+        self.store.replace_catalog('trending', 'T', [make_title('movie', 1, 'T1', language='ja')], 3000.0)
+        self.assertEqual(self.store.title('movie:1')['lang'], 'ja')
+
+    def test_the_foreign_titles_of_trending_without_an_answer_or_with_an_old_one_are_to_be_rated(self):
+        now = 1e9
+        self.trending((1, 'ko', None), (2, 'en', None), (3, 'ja', rated(8.5, '20,000')), (4, 'fr', rated(7.0, '1,000')),
+                      (5, None, None), (6, 'de', None))
+        self.store.replace_catalog('list:5', 'Mine', [make_title('movie', 7, 'T7', language='ko')], 1000.0, trend=False)
+        self.store.mark('movie:6', 'seen', 3.0)
+        self.store.set_omdb('movie:3', rated(8.5, '20,000'), now - 6 * 86400)  # a recent answer stays
+        self.store.set_omdb('movie:4', rated(7.0, '1,000'), now - 8 * 86400)  # an old one is asked again
+        self.assertEqual(keys(self.store.to_rate(now)), ['movie:1', 'movie:4'])
+        self.assertEqual(set(self.store.to_rate(now)[0]), {'key', 'type', 'tmdb_id', 'imdb_id', 'lang', 'omdb_at'})
+
+    def test_a_library_made_before_the_language_column_gets_it_and_keeps_what_it_had(self):
+        migrations = rt.MIGRATIONS + rt.LIBRARY_MIGRATIONS
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'media.db')
+            old = rt.Db(path, migrations[:-1])
+            old.run("INSERT INTO lib_titles (key, type, tmdb_id, title, first_seen) VALUES ('movie:1', 'movie', 1, 'Old', 1.0)")
+            old.close()
+            db = rt.Db(path, migrations)
+            self.addCleanup(db.close)
+            row = rt.LibraryStore(db).title('movie:1')
+            self.assertEqual((row['title'], row['lang']), ('Old', None))
+            self.assertEqual(db.value('PRAGMA user_version'), len(migrations))
 
 
 class TestWhatTheOwnerDid(unittest.TestCase):

@@ -89,8 +89,9 @@ def _number(value, cast, default):
 
 def parse_result(item, default_kind=None):
     """A title from one result of trending or of a list: {'key', 'type' ('movie' or 'tv'), 'tmdb_id', 'title', 'year',
-    'date', 'poster' (TMDb's path or None), 'overview', 'genre_ids', 'vote', 'votes'}. None for what is not a film or a
-    show (a person), has no id, or has no name. `date` is a full YYYY-MM-DD or ''."""
+    'date', 'poster' (TMDb's path or None), 'overview', 'genre_ids', 'vote', 'votes', 'language' (the original language's
+    code, lower case, or None where TMDb gives none)}. None for what is not a film or a show (a person), has no id, or
+    has no name. `date` is a full YYYY-MM-DD or ''."""
     if not isinstance(item, dict):
         return None
     kind = item.get('media_type') or default_kind
@@ -104,11 +105,13 @@ def parse_result(item, default_kind=None):
     date = date if isinstance(date, str) and _DATE_RE.fullmatch(date) else ''
     poster = item.get('poster_path')
     overview = item.get('overview')
+    language = item.get('original_language')
     return {'key': title_key(kind, ident), 'type': kind, 'tmdb_id': ident, 'title': title.strip(), 'year': date[:4], 'date': date,
             'poster': poster if isinstance(poster, str) and poster.startswith('/') else None,
             'overview': overview if isinstance(overview, str) else '',
             'genre_ids': [g for g in item.get('genre_ids') or [] if isinstance(g, int) and not isinstance(g, bool)],
-            'vote': _number(item.get('vote_average'), float, 0.0), 'votes': _number(item.get('vote_count'), int, 0)}
+            'vote': _number(item.get('vote_average'), float, 0.0), 'votes': _number(item.get('vote_count'), int, 0),
+            'language': language.strip().lower() if isinstance(language, str) and language.strip() else None}
 
 
 def parse_results(results):

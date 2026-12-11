@@ -101,6 +101,10 @@ LIBRARY_MIGRATIONS = (
     ) WITHOUT ROWID;
     CREATE INDEX lib_episodes_order ON lib_episodes (title, gone, pos);
     """,
+    # The original language of a title (TMDb's code): Discover hides the foreign titles of trending that IMDb rates low.
+    """
+    ALTER TABLE lib_titles ADD COLUMN lang TEXT;
+    """,
 )
 
 CATALOG_MAX_AGE = 6 * 3600  # a catalog is read again when it is older than this (seconds)
@@ -112,8 +116,14 @@ ENDED = ('Ended', 'Canceled')  # TMDb's `status` of a show that will not have an
 NEAR_BEFORE, NEAR_AFTER = 1, 3  # the days around the air date of the next episode in which a site is asked at every check
 # TMDb's own words: its terms ask for this wherever its data is shown. (Its logo is not shown.)
 TMDB_ATTRIBUTION = 'This product uses the TMDB API but is not endorsed or certified by TMDB.'
+# What Discover asks of a title in the trending catalog that is not in one of these languages (its original one): IMDb's rating
+# and votes, at least. The lists the owner names in [catalogs] are not asked this: he chose what is in them.
+DISCOVER_LANGUAGES = ('ro', 'en')
+DISCOVER_MIN_RATING = 8.0
+DISCOVER_MIN_VOTES = 10_000
+FILTERED_CATALOG = 'trending'
 
-_ROW_COLUMNS = 't.key, t.type, t.tmdb_id, t.title, t.year, t.date, t.poster, t.genre_ids, t.vote, t.votes, t.imdb_id, t.omdb'
+_ROW_COLUMNS = 't.key, t.type, t.tmdb_id, t.title, t.year, t.date, t.poster, t.genre_ids, t.vote, t.votes, t.imdb_id, t.omdb, t.lang'
 _FROM_RE = re.compile(r'\bfrom\s+s(\d{1,3})\s*e(\d{1,4})\b', re.IGNORECASE)
 _WORD_RE = {word: re.compile(rf'\b{word}\b', re.IGNORECASE) for word in ('track', 'seen')}
 
@@ -180,6 +190,33 @@ def _loads(text, default):
 def genre_names(genre_ids, genres):
     """The names of the genres of a title, from its ids ({id: name}); an id that is not known is left out."""
     return [genres[g] for g in genre_ids if g in genres]
+
+
+def is_foreign(language):
+    """True for a title whose original language (TMDb's code) is known and is neither Romanian nor English."""
+    return bool(language) and language.lower() not in DISCOVER_LANGUAGES
+
+
+def parse_votes(text):
+    """The number in OMDb's `imdbVotes` ('1,234,567'), None for anything that is not one."""
+    if isinstance(text, int) and not isinstance(text, bool):
+        return text
+    digits = text.replace(',', '') if isinstance(text, str) else ''
+    return int(digits) if digits.isdigit() else None
+
+
+def hidden_in_discover(row):
+    """True for a title of the trending catalog that Discover does not list: one in neither Romanian nor English whose IMDb
+    record, once OMDb has answered, does not say at least 8.0 from at least 10,000 votes (no rating at all, or OMDb not
+    knowing the title, is not that). What is not known yet, a title with no language and any title before OMDb has
+    answered, is listed: the owner chose that, so a title is not lost while it waits for its rating. `row` has `lang` and
+    `omdb` (the record as text, None for never asked)."""
+    if not is_foreign(row['lang']) or row['omdb'] is None:
+        return False
+    omdb = _loads(row['omdb'], {})
+    rating, votes = omdb.get('imdb_rating'), parse_votes(omdb.get('imdb_votes'))
+    return not (isinstance(rating, (int, float)) and rating >= DISCOVER_MIN_RATING
+                and votes is not None and votes >= DISCOVER_MIN_VOTES)
 
 
 def discover_item(row, genres, today):
@@ -320,14 +357,14 @@ class LibraryStore:
 
     def upsert_titles(self, titles, when):
         """Files titles (as `tmdb.parse_result` gives them); what is kept of one already here (its details, its OMDb
-        record, its IMDb id) stays."""
+        record, its IMDb id, its language where a later reading has none) stays."""
         self.db.many(
-            'INSERT INTO lib_titles (key, type, tmdb_id, title, year, date, poster, overview, genre_ids, vote, votes, first_seen) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (key) DO UPDATE SET title = excluded.title, '
+            'INSERT INTO lib_titles (key, type, tmdb_id, title, year, date, poster, overview, genre_ids, vote, votes, lang, '
+            'first_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (key) DO UPDATE SET title = excluded.title, '
             'year = excluded.year, date = excluded.date, poster = excluded.poster, overview = excluded.overview, '
-            'genre_ids = excluded.genre_ids, vote = excluded.vote, votes = excluded.votes',
+            'genre_ids = excluded.genre_ids, vote = excluded.vote, votes = excluded.votes, lang = COALESCE(excluded.lang, lang)',
             [(t['key'], t['type'], t['tmdb_id'], t['title'], t['year'], t['date'], t['poster'], t['overview'],
-              json.dumps(t['genre_ids']), t['vote'], t['votes'], when) for t in titles])
+              json.dumps(t['genre_ids']), t['vote'], t['votes'], t.get('language'), when) for t in titles])
 
     def title(self, key):
         """The whole row of a title (with its details and OMDb record, as text), or None."""
@@ -375,24 +412,45 @@ class LibraryStore:
 
     def discover(self, catalogs):
         """The titles of the catalogs (ids, in order) that the owner has done nothing with, each once, the catalogs in the
-        order given and each in its own order: rows with `moved`."""
+        order given and each in its own order: rows with `moved`. Of the trending catalog, not the titles that
+        `hidden_in_discover` says (one of those that is in a list that is named too is listed there)."""
         found, seen = [], set()
         for catalog in catalogs:
             rows = self.db.all(
                 f'SELECT {_ROW_COLUMNS}, e.moved FROM lib_entries e JOIN lib_titles t ON t.key = e.key '
                 'WHERE e.catalog = ? AND NOT EXISTS (SELECT 1 FROM lib_marks m WHERE m.key = e.key) ORDER BY e.pos', (catalog,))
             for row in rows:
-                if row['key'] not in seen:
+                if row['key'] not in seen and not (catalog == FILTERED_CATALOG and hidden_in_discover(row)):
                     seen.add(row['key'])
                     found.append(row)
         return found
 
     def discover_count(self, catalogs):
+        """How many titles `discover` lists, without making the rows of the lists (a list may have a thousand)."""
         if not catalogs:
             return 0
-        marks = ','.join('?' * len(catalogs))
-        return self.db.value(f'SELECT COUNT(DISTINCT e.key) FROM lib_entries e WHERE e.catalog IN ({marks}) '
-                             'AND NOT EXISTS (SELECT 1 FROM lib_marks m WHERE m.key = e.key)', tuple(catalogs), default=0)
+        unmarked = 'NOT EXISTS (SELECT 1 FROM lib_marks m WHERE m.key = e.key)'
+        plain = [c for c in catalogs if c != FILTERED_CATALOG]
+        marks = ','.join('?' * len(plain))
+        count = 0
+        if plain:
+            count = self.db.value(f'SELECT COUNT(DISTINCT e.key) FROM lib_entries e WHERE e.catalog IN ({marks}) AND {unmarked}',
+                                  tuple(plain), default=0)
+        if FILTERED_CATALOG in catalogs:  # its few titles are judged one by one, those that a list has already are not counted twice
+            elsewhere = f'AND NOT EXISTS (SELECT 1 FROM lib_entries p WHERE p.key = e.key AND p.catalog IN ({marks}))' if plain else ''
+            rows = self.db.all('SELECT t.lang, t.omdb FROM lib_entries e JOIN lib_titles t ON t.key = e.key '
+                               f'WHERE e.catalog = ? AND {unmarked} {elsewhere}', (FILTERED_CATALOG, *plain))
+            count += sum(1 for row in rows if not hidden_in_discover(row))
+        return count
+
+    def to_rate(self, now):
+        """The titles of the trending catalog, in its order, whose IMDb rating is to be asked so that Discover can judge
+        them: not in Romanian or English, not marked, with no OMDb answer kept or one a week old. Dicts with `key`, `type`,
+        `tmdb_id`, `imdb_id`."""
+        rows = self.db.all(
+            'SELECT t.key, t.type, t.tmdb_id, t.imdb_id, t.lang, t.omdb_at FROM lib_entries e JOIN lib_titles t ON t.key = e.key '
+            'WHERE e.catalog = ? AND NOT EXISTS (SELECT 1 FROM lib_marks m WHERE m.key = e.key) ORDER BY e.pos', (FILTERED_CATALOG,))
+        return [dict(r) for r in rows if is_foreign(r['lang']) and details_due(r['omdb_at'], now)]
 
     # -- what the owner did
 
