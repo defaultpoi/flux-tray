@@ -102,7 +102,7 @@ def ensure_config():
             "# ytdlp=<arguments> added to every yt-dlp run, e.g. -S res:720 --cookies-from-browser firefox\n"
             "# tmdb_key=<API Read Access Token> (themoviedb.org): the token Discover and Track read TMDb with\n"
             "# omdb_key=<key> (omdbapi.com): adds the IMDb rating to the hover of a title; Discover's trending\n"
-            "# lists a title in neither Romanian nor English only with 8.0 or more from 10,000 votes\n"
+            "# lists a title in neither Romanian nor English only with 8.0 or more from 10,000 votes (none without this key)\n"
             "# omdb_daily_limit=<n> requests to OMDb a day (default 1000, the free key's)\n"
             "# queue=<id of your TMDb list>: the list you edit on themoviedb.org. A title on it\n"
             "# is tracked; a comment on it can say seen, or from S02E05 (where a show is to be started)\n"

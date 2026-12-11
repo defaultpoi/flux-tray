@@ -117,7 +117,8 @@ NEAR_BEFORE, NEAR_AFTER = 1, 3  # the days around the air date of the next episo
 # TMDb's own words: its terms ask for this wherever its data is shown. (Its logo is not shown.)
 TMDB_ATTRIBUTION = 'This product uses the TMDB API but is not endorsed or certified by TMDB.'
 # What Discover asks of a title in the trending catalog that is not in one of these languages (its original one): IMDb's rating
-# and votes, at least. The lists the owner names in [catalogs] are not asked this: he chose what is in them.
+# and votes, at least; until OMDb has said, it is not listed. The lists the owner names in [catalogs] are not asked this: he
+# chose what is in them.
 DISCOVER_LANGUAGES = ('ro', 'en')
 DISCOVER_MIN_RATING = 8.0
 DISCOVER_MIN_VOTES = 10_000
@@ -206,12 +207,12 @@ def parse_votes(text):
 
 
 def hidden_in_discover(row):
-    """True for a title of the trending catalog that Discover does not list: one in neither Romanian nor English whose IMDb
-    record, once OMDb has answered, does not say at least 8.0 from at least 10,000 votes (no rating at all, or OMDb not
-    knowing the title, is not that). What is not known yet, a title with no language and any title before OMDb has
-    answered, is listed: the owner chose that, so a title is not lost while it waits for its rating. `row` has `lang` and
-    `omdb` (the record as text, None for never asked)."""
-    if not is_foreign(row['lang']) or row['omdb'] is None:
+    """True for a title of the trending catalog that Discover does not list: one in neither Romanian nor English unless its
+    IMDb record says at least 8.0 from at least 10,000 votes. So a title OMDb has not answered for yet is not listed (the
+    owner chose hidden until known, 2026-12-11, and with no `omdb_key` that is every such title), and neither is one OMDb
+    has no rating for or does not know. A title with no known language is listed. `row` has `lang` and `omdb` (the record
+    as text, None for never asked)."""
+    if not is_foreign(row['lang']):
         return False
     omdb = _loads(row['omdb'], {})
     rating, votes = omdb.get('imdb_rating'), parse_votes(omdb.get('imdb_votes'))

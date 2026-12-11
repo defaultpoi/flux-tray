@@ -208,7 +208,8 @@ def rated(rating, votes):
 
 
 class TestWhatDiscoverHides(unittest.TestCase):
-    """A title of trending that is in neither Romanian nor English is listed only once IMDb says 8.0 from 10,000 votes."""
+    """A title of trending that is in neither Romanian nor English is listed only once IMDb says 8.0 from 10,000 votes (until
+    OMDb has said, it is not listed)."""
 
     def setUp(self):
         self.store = new_store(self)
@@ -234,9 +235,9 @@ class TestWhatDiscoverHides(unittest.TestCase):
         self.trending((1, 'en', rated(3.0, '5')), (2, 'ro', rated(2.0, '1,000')), (3, 'en', {}))
         self.assertEqual(self.listed(), ['movie:1', 'movie:2', 'movie:3'])
 
-    def test_a_title_that_is_not_known_yet_is_listed_for_now(self):
-        self.trending((1, 'ko', None), (2, None, rated(3.0, '5')), (3, 'ko', rated(9.0, '99,999')))
-        self.assertEqual(self.listed(), ['movie:1', 'movie:2', 'movie:3'])  # not asked yet; no language; and one that passes
+    def test_a_foreign_title_that_is_not_rated_yet_is_not_listed_and_one_with_no_language_is(self):
+        self.trending((1, 'ko', None), (2, None, rated(3.0, '5')), (3, 'ko', rated(9.0, '99,999')), (4, 'fr', None), (5, None, None))
+        self.assertEqual(self.listed(), ['movie:2', 'movie:3', 'movie:5'])  # 1 and 4 wait for OMDb; 2 and 5 are not known to be foreign
 
     def test_once_omdb_has_answered_a_foreign_title_with_no_rating_or_no_votes_is_not_listed(self):
         self.trending((1, 'ko', {}), (2, 'ko', {'imdb_rating': 8.5}), (3, 'ko', {'imdb_votes': '50,000'}),
@@ -259,22 +260,24 @@ class TestWhatDiscoverHides(unittest.TestCase):
         self.assertEqual(self.listed(['list:5', 'trending']), ['movie:2', 'movie:3', 'movie:1'])
 
     def test_a_title_the_owner_marked_is_not_listed_or_counted(self):
-        self.trending((1, 'ko', rated(9.0, '99,999')), (2, 'ko', None))
+        self.trending((1, 'ko', rated(9.0, '99,999')), (2, 'ko', rated(8.0, '10,000')))
         self.store.mark('movie:1', 'seen', 3.0)
         self.assertEqual(self.listed(), ['movie:2'])
 
-    def test_a_rating_that_comes_later_takes_the_title_out_and_a_better_one_brings_it_back(self):
+    def test_the_rating_that_comes_brings_the_title_in_and_a_lower_one_later_takes_it_out(self):
         self.trending((1, 'ko', None))
-        self.assertEqual(self.listed(), ['movie:1'])
+        self.assertEqual(self.listed(), [])
         self.store.set_omdb('movie:1', rated(7.5, '30,000'), 5.0)
         self.assertEqual(self.listed(), [])
         self.store.set_omdb('movie:1', rated(8.1, '31,000'), 6.0)
         self.assertEqual(self.listed(), ['movie:1'])
+        self.store.set_omdb('movie:1', rated(7.9, '32,000'), 7.0)
+        self.assertEqual(self.listed(), [])
 
     def test_the_rule_in_words(self):
         for language, record, hidden in (('ko', rated(8.0, '10,000'), False), ('ko', rated(7.9, '10,000'), True),
                                          ('ko', rated(8.0, '9,999'), True), ('KO', rated(8.0, '9,999'), True), ('ro', rated(1.0, '1'), False),
-                                         ('en', rated(1.0, '1'), False), ('ko', None, False), (None, rated(1.0, '1'), False),
+                                         ('en', rated(1.0, '1'), False), ('ko', None, True), (None, rated(1.0, '1'), False),
                                          ('', rated(1.0, '1'), False), ('fr', rated(8.5, 12000), False)):
             row = {'lang': language, 'omdb': None if record is None else json.dumps(record)}
             self.assertEqual(rt.hidden_in_discover(row), hidden, (language, record))

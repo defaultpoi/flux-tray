@@ -874,23 +874,23 @@ class TestTheRatingOfForeignTitles(LibraryCase):
         self.assertEqual(len(api.asked('/3/movie/5')), 2)  # TMDb may have its IMDb id by now
         self.assertEqual(len(api.asked('/3/movie/2')), 1)  # it has it already
 
-    def test_without_an_omdb_key_nothing_is_asked_and_nothing_is_hidden(self):
+    def test_without_an_omdb_key_nothing_is_asked_and_the_foreign_titles_stay_hidden(self):
         self.config(omdb=False)
         api = self.serving(self.routes)
         self.check()
-        self.assertEqual(self.listed(), ['movie:1', 'movie:2', 'movie:3', 'tv:4', 'movie:5'])
+        self.assertEqual(self.listed(), ['movie:1'])  # nothing can rate the others
         self.assertEqual(api.asked('/'), [])
         self.assertEqual([p for p, _, _ in api.requests if p.startswith('/3/movie/') or p.startswith('/3/tv/')], [])
         self.run_idle()
         self.assertEqual(self.stub.refreshed, 1)
 
-    def test_an_omdb_that_fails_ends_the_pass_and_what_is_not_rated_is_listed(self):
+    def test_an_omdb_that_fails_ends_the_pass_and_what_is_not_rated_stays_hidden(self):
         self.config()
         self.routes['/'] = lambda q, h: (500, {}, {})
         api = self.serving(self.routes)
         self.check()
         self.assertEqual(len(api.asked('/')), 1)
-        self.assertEqual(self.listed(), ['movie:1', 'movie:2', 'movie:3', 'tv:4', 'movie:5'])
+        self.assertEqual(self.listed(), ['movie:1'])
         self.assertTrue(any('OMDb: HTTP 500' in text for text in self.logs))
         self.run_idle()
         self.assertEqual(self.stub.refreshed, 1)
@@ -901,14 +901,14 @@ class TestTheRatingOfForeignTitles(LibraryCase):
         api = self.serving(self.routes)
         self.check()
         self.assertEqual(sorted(q['i'] for q, _ in api.asked('/')), ['tt2', 'tt3'])
-        self.assertEqual(self.listed(), ['movie:1', 'movie:2', 'tv:4', 'movie:5'])  # 3 was rated 7.2; the others wait for tomorrow
+        self.assertEqual(self.listed(), ['movie:1', 'movie:2'])  # 3 was rated 7.2; 4 and 5 wait for tomorrow, hidden
 
-    def test_a_title_tmdb_does_not_know_is_not_judged_and_the_others_still_are(self):
+    def test_a_title_tmdb_does_not_know_is_not_rated_and_the_others_still_are(self):
         self.config()
         self.routes['/3/movie/2'] = lambda q, h: (404, {}, {})  # the first of the foreign ones
         api = self.serving(self.routes)
         self.check()
-        self.assertEqual(self.listed(), ['movie:1', 'movie:2'])  # 2 is not judged; 3, 4 and 5 are, and fall
+        self.assertEqual(self.listed(), ['movie:1'])  # 2 is not rated, so not listed; 3, 4 and 5 are rated and fall
         self.assertIsNone(self.store.title('movie:2')['omdb'])
         self.assertEqual(sorted(q['i'] for q, _ in api.asked('/')), ['tt3', 'tt4'])
         self.check()

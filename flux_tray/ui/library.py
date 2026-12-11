@@ -144,10 +144,10 @@ class LibraryMixin(FollowingMixin):
 
     def _library_rate_foreign(self, token):
         """Asks for the IMDb rating of each title of trending that is in neither Romanian nor English and has none kept (or
-        one a week old), which is what Discover judges it by (`library.hidden_in_discover`). Needs `omdb_key`; without it
-        nothing is asked and nothing is hidden. The first request that fails (no network, the daily limit) ends the pass:
-        a title not yet rated is listed. A title the hover is asking about is left to the hover. True when something was
-        kept."""
+        one a week old), which is what Discover judges it by (`library.hidden_in_discover`: until it is rated, it is not
+        listed). Needs `omdb_key`; without it nothing is asked and those titles stay hidden. The first request that fails
+        (no network, the daily limit) ends the pass: what is not rated yet stays hidden. A title the hover is asking about
+        is left to the hover. True when something was kept."""
         omdb_key = load_media_settings()['omdb_key']
         if not omdb_key:
             return False
