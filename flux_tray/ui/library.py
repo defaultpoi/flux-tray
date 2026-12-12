@@ -11,8 +11,8 @@ import time
 from ..config import leftover_media_settings, load_catalog_sources, load_media_settings, omdb_daily_limit, queue_list_id, tmdb_key
 from ..gi_env import Gdk, GLib, Gtk, Pango
 from ..library import (
-    GENRES_MAX_AGE, TMDB_ATTRIBUTION, catalog_due, check_start, details_due, details_stale, discover_item, hover_meta, queue_snapshot,
-    start_label, today,
+    FIND_KINDS, FIND_STARS, GENRES_MAX_AGE, TMDB_ATTRIBUTION, FindFilter, catalog_due, check_start, details_due, details_stale,
+    discover_item, find_genres, hover_meta, queue_snapshot, start_label, today,
 )
 from ..log import _log
 from ..network import run_when_online
@@ -20,7 +20,7 @@ from ..omdb import OmdbError, OmdbQuota, read_omdb
 from ..tmdb import TmdbError, read_details, read_genres, read_list, read_trending
 from ..watching import track_line
 from .following import FollowingMixin
-from .rows import MEDIA_MARKER_COLORS, _destroy_rows, create_metadata_tooltip, media_accordion_height
+from .rows import MEDIA_MARKER_COLORS, _destroy_rows, create_metadata_tooltip, kind_tag, media_accordion_height
 
 NO_KEY_NOTICE = 'Find needs tmdb_key in [media] (the API Read Access Token of themoviedb.org).'
 
@@ -37,6 +37,7 @@ class LibraryMixin(FollowingMixin):
         self._library_details_lock = threading.Lock()  # guards the set below
         self._library_details_busy = set()  # titles whose details are being asked for
         self.library_notice = None  # why Discover may be empty: no key, a key TMDb refuses, a list it cannot read
+        self.find_filter = FindFilter()  # what Find is narrowed to; here, so that a popup built again keeps it
         self._library_leftovers_logged = None  # the settings of the old media code the log has already named
         self.init_following()
 
@@ -349,16 +350,21 @@ class LibraryAccordion:
     or is downloading), Discover (the catalogs; its tab says `Find`, which is shorter), Track (what is looked for and followed) and Seen (what was seen; a click
     tracks it again). It is collapsed by default and its header, `Movies (6 - 20)`, shows the rows of Watch and then those
     of Discover. The rows of Discover, Track and Seen are made when the accordion is opened, not each time the popup is
-    built: a popup that is built with it closed asks the store for counts only."""
+    built: a popup that is built with it closed asks the store for counts only. Above Find's list is a bar: a switch of
+    the kind (All, Movies, Series) and a Filter button (a genre, a minimum of stars); what they say is the app's
+    `find_filter`, and the counts of the tab and the header stay the whole list's."""
 
     def __init__(self, parent):
         self.parent = parent  # The PopupMixin instance
+        if not hasattr(parent, 'find_filter'):
+            parent.find_filter = FindFilter()
         self.revealer = None
         self.notebook = None
         self.header_button = None
         self.header_label = None
         self.watch_scroller = None
         self.discover_scroller = None
+        self.discover_page = None  # the bar and the scroller of Find
         self.dismissed_scroller = None
         self.track_scroller = None
         self.watch_listbox = None
@@ -366,6 +372,10 @@ class LibraryAccordion:
         self.dismissed_listbox = None
         self.track_listbox = None
         self._tab_labels = {}  # tab index -> label widget for updating counts
+        self._find_items = []  # the titles Find lists before the filter (discover_item), while its rows are there
+        self._kind_buttons = {}
+        self.filter_label = None
+        self.find_count = None
         self._hovered_row = None
         self._built = False  # the rows of Discover, Track and Seen are there
 
@@ -437,7 +447,10 @@ class LibraryAccordion:
         self.discover_scroller = Gtk.ScrolledWindow()
         self.discover_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.discover_scroller.add(self.discover_listbox)
-        self._add_tab(self.discover_scroller, 'Find', 1)  # (the Discover tab: Find is shorter, the four tabs share a narrow popup)
+        self.discover_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.discover_page.pack_start(self._build_find_bar(), False, False, 0)
+        self.discover_page.pack_start(self.discover_scroller, True, True, 0)
+        self._add_tab(self.discover_page, 'Find', 1)  # (the Discover tab: Find is shorter, the four tabs share a narrow popup)
 
         # Tab 2: Track - titles being looked for and series being followed
         self.track_listbox = Gtk.ListBox()
@@ -522,7 +535,8 @@ class LibraryAccordion:
             listbox.remove(child)
 
     def _discover_row(self, item, meta):
-        """The row of a title (Discover and Seen tabs): its name, rating and genre. Not where it was found."""
+        """The row of a title (Discover and Seen tabs): its name, then its kind as a tag (MOVIE or SERIES), the rating and the
+        genres. Not where it was found."""
         row = Gtk.ListBoxRow()
         row.set_selectable(False)
         row.set_activatable(True)
@@ -549,20 +563,22 @@ class LibraryAccordion:
         api_genre = meta.get('genre') if meta else None
         site_genre = ', '.join(item['genre']) if item.get('genre') else None
         rating = item.get('rating') or (meta.get('imdb_rating') if meta else None)  # the chart's own word first
-        kind = 'movie' if item.get('type') == 'movie' else 'series'
-        genre = item.get('line') or ' '.join(part for part in (kind, f'⭐ {rating}' if rating else '', f'🎭 {api_genre or site_genre}' if (api_genre or site_genre) else '') if part)
+        genre = item['line'] if 'line' in item else ' '.join(part for part in (f'⭐ {rating}' if rating else '', f'🎭 {api_genre or site_genre}' if (api_genre or site_genre) else '') if part)
 
+        genre_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        genre_box.set_hexpand(True)
+        genre_box.set_halign(Gtk.Align.FILL)
+        tag_label = Gtk.Label()
+        tag_label.set_markup(kind_tag(item.get('type')))
+        genre_box.pack_start(tag_label, False, False, 0)
         if genre:
-            genre_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            genre_box.set_hexpand(True)
-            genre_box.set_halign(Gtk.Align.FILL)
             genre_label = Gtk.Label(label=genre)
             genre_label.set_xalign(0)
             genre_label.get_style_context().add_class('menu-text')
             genre_label.set_ellipsize(Pango.EllipsizeMode.END)
             genre_label.set_max_width_chars(60)
             genre_box.pack_start(genre_label, False, False, 0)
-            text_box.pack_start(genre_box, True, True, 0)
+        text_box.pack_start(genre_box, True, True, 0)
 
         box.pack_start(text_box, True, True, 0)
 
@@ -603,6 +619,8 @@ class LibraryAccordion:
         for row in self.discover_listbox.get_children():
             if getattr(row, 'discovery_item', {}).get('_cache_key') == item.get('_cache_key'):
                 self.discover_listbox.remove(row)
+        self._find_items = [i for i in self._find_items if i['_cache_key'] != item.get('_cache_key')]
+        self._update_find_bar()
         self._update_tab_counts()
 
     def _on_dismissed_row_activated(self, _listbox, row):
@@ -637,6 +655,8 @@ class LibraryAccordion:
         else:
             for listbox in (self.discover_listbox, self.track_listbox, self.dismissed_listbox):
                 _destroy_rows(listbox)
+            self._find_items = []
+            self._update_find_bar()
             self._built = False
         self._update_tab_counts()
         self._update_header_label()
@@ -668,9 +688,10 @@ class LibraryAccordion:
             else:
                 label.set_markup(f'<b>{title}</b>')
 
-    def _library_row(self, data):
-        """The row of a title for Discover and Seen: the old row, asked for its hover by the title's key."""
-        item = discover_item(data, self.parent.library.genres(), today())
+    def _library_row(self, data, item=None):
+        """The row of a title for Discover and Seen: the old row, asked for its hover by the title's key. `item` is
+        `discover_item(data, ...)` when the caller has made it."""
+        item = item or discover_item(data, self.parent.library.genres(), today())
         row = self._discover_row(item, None)
         row.get_child().popover_data = {'type': 'library', 'key': item['_cache_key']}
         return row
@@ -698,9 +719,19 @@ class LibraryAccordion:
             self.discover_listbox.add(self._notice_row(leftover))
         if self.parent.library_notice:
             self.discover_listbox.add(self._notice_row(self.parent.library_notice))
-        for data in self.parent.library.discover(self.parent._library_catalog_ids()):
-            self.discover_listbox.add(self._library_row(data))
+        store = self.parent.library
+        rows = store.discover(self.parent._library_catalog_ids())
+        genres, day = store.genres(), today()
+        self._find_items = [discover_item(data, genres, day) for data in rows]
+        listed = 0
+        for data, item in zip(rows, self._find_items):
+            if self.filter.matches(item):
+                self.discover_listbox.add(self._library_row(data, item))
+                listed += 1
+        if self._find_items and not listed:
+            self.discover_listbox.add(self._notice_row('Nothing matches the filter.'))
         self.discover_listbox.show_all()
+        self._update_find_bar()
         self._update_tab_counts()
 
     def _refresh_dismissed_tab(self):
@@ -738,10 +769,6 @@ class LibraryAccordion:
         box.set_margin_top(3)
         box.set_margin_bottom(3)
 
-        badge = Gtk.Label(label='🎬' if data['type'] == 'movie' else '📺')
-        badge.set_margin_end(4)
-        box.pack_start(badge, False, False, 0)
-
         text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         text_box.set_hexpand(True)
         title_label = Gtk.Label()
@@ -756,7 +783,12 @@ class LibraryAccordion:
         status_label.set_xalign(0)
         status_label.set_ellipsize(Pango.EllipsizeMode.END)
         status_label.get_style_context().add_class('menu-text')
-        text_box.pack_start(status_label, False, False, 0)
+        status_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)  # the kind tag, then the status
+        tag_label = Gtk.Label()
+        tag_label.set_markup(kind_tag(data['type']))
+        status_box.pack_start(tag_label, False, False, 0)
+        status_box.pack_start(status_label, True, True, 0)
+        text_box.pack_start(status_box, False, False, 0)
         box.pack_start(text_box, True, True, 0)
 
         if data['type'] == 'tv':
@@ -778,6 +810,144 @@ class LibraryAccordion:
         box.popover_data = {'type': 'library', 'key': key}
         row.add(box)
         return row
+
+    @property
+    def filter(self):
+        return self.parent.find_filter
+
+    def _build_find_bar(self):
+        """The bar above Find's list: the switch of the kind, the Filter button (genre and stars, in a popover) and, while a
+        filter is set, how many titles are listed of how many."""
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        bar.get_style_context().add_class('find-bar')  # roomier buttons than the popup's 1px: POPUP_CSS
+        bar.set_margin_start(6)
+        bar.set_margin_end(6)
+        bar.set_margin_top(3)
+        bar.set_margin_bottom(3)
+        switch = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        switch.get_style_context().add_class('linked')
+        group = None
+        for kind, text in FIND_KINDS:
+            button = Gtk.RadioButton.new_with_label_from_widget(group, text)
+            button.set_mode(False)  # a toggle button, not a radio dot
+            group = group or button
+            if kind == self.filter.kind:
+                button.set_active(True)
+            button.connect('toggled', self._on_kind_toggled, kind)  # after the state is set: building is not a choice
+            self._kind_buttons[kind] = button
+            switch.pack_start(button, False, False, 0)
+        bar.pack_start(switch, False, False, 0)
+
+        button = Gtk.Button()
+        inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.filter_label = Gtk.Label(label='Filter')
+        self.filter_label.set_ellipsize(Pango.EllipsizeMode.END)  # a long genre never widens the popup
+        self.filter_label.set_max_width_chars(16)
+        inner.pack_start(self.filter_label, True, True, 0)
+        inner.pack_start(Gtk.Label(label='▾'), False, False, 0)
+        button.add(inner)
+        button.connect('clicked', self._on_filter_clicked)
+        bar.pack_start(button, False, False, 0)
+
+        self.find_count = Gtk.Label()
+        self.find_count.set_xalign(1)
+        self.find_count.set_hexpand(True)
+        self.find_count.get_style_context().add_class('menu-text')
+        bar.pack_start(self.find_count, True, True, 0)
+        self._update_find_bar()
+        return bar
+
+    def _update_find_bar(self):
+        """What the Filter button says, and `12 of 20` while a filter is set and Find has rows."""
+        flt = self.filter
+        self.filter_label.set_text(flt.label())
+        listed = sum(1 for row in self.discover_listbox.get_children() if hasattr(row, 'discovery_item'))
+        total = len(self._find_items)
+        self.find_count.set_text(f'{listed} of {total}' if flt.active and total else '')
+
+    def _on_kind_toggled(self, button, kind):
+        if button.get_active() and self.filter.kind != kind:
+            self.filter.kind = kind
+            self._refresh_discover_tab()
+
+    def _on_stars_toggled(self, button, stars):
+        if button.get_active() and self.filter.stars != stars:
+            self.filter.stars = stars
+            self._refresh_discover_tab()
+
+    def _on_genre_toggled(self, button, genre):
+        if button.get_active() and self.filter.genre != genre:
+            self.filter.genre = genre
+            self._refresh_discover_tab()
+
+    def _on_filter_clicked(self, button):
+        """A popover on the Filter button; what is chosen in it applies at once."""
+        popover = Gtk.Popover.new(button)
+        popover.add(self._filter_content(popover))
+        popover.connect('closed', self.parent.on_launcher_closed)
+        self.parent._launcher_open = True  # the guard the media menu uses: the popup stays under it
+        popover.show_all()
+        popover.popup()
+
+    def _filter_content(self, popover):
+        """The minimum of stars (as the row shows it: IMDb's where it is known, TMDb's otherwise) and one genre of the titles of
+        the kind the switch has, and a button to clear both."""
+        flt = self.filter
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.get_style_context().add_class('find-filter')
+        for side in ('start', 'end', 'top', 'bottom'):
+            getattr(box, f'set_margin_{side}')(8)
+
+        stars_title = Gtk.Label()
+        stars_title.set_markup('<b>Stars</b>')
+        stars_title.set_xalign(0)
+        box.pack_start(stars_title, False, False, 0)
+        stars_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        stars_box.get_style_context().add_class('linked')
+        group = None
+        for value, text in ((None, 'Any'), *((minimum, f'{minimum:g}+') for minimum in FIND_STARS)):
+            radio = Gtk.RadioButton.new_with_label_from_widget(group, text)
+            radio.set_mode(False)
+            group = group or radio
+            if value == flt.stars:
+                radio.set_active(True)
+            radio.connect('toggled', self._on_stars_toggled, value)
+            stars_box.pack_start(radio, False, False, 0)
+        box.pack_start(stars_box, False, False, 0)
+
+        genre_title = Gtk.Label()
+        genre_title.set_markup('<b>Genre</b>')
+        genre_title.set_xalign(0)
+        box.pack_start(genre_title, False, False, 0)
+        names = find_genres(self._find_items, flt.kind)
+        if flt.genre and flt.genre not in names:
+            names.insert(0, flt.genre)  # one the switch has since left: still shown, so that it can be taken off
+        genre_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        group = None
+        for value, text in ((None, 'Any genre'), *((name, name) for name in names)):
+            radio = Gtk.RadioButton.new_with_label_from_widget(group, text)
+            group = group or radio
+            if value == flt.genre:
+                radio.set_active(True)
+            radio.connect('toggled', self._on_genre_toggled, value)
+            genre_box.pack_start(radio, False, False, 0)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_propagate_natural_height(True)
+        scroller.set_max_content_height(200)
+        scroller.add(genre_box)
+        box.pack_start(scroller, False, False, 0)
+
+        clear = Gtk.Button(label='Clear')
+        clear.set_sensitive(bool(flt.genre) or flt.stars is not None)
+        clear.connect('clicked', self._on_filter_clear, popover)
+        box.pack_start(clear, False, False, 0)
+        return box
+
+    def _on_filter_clear(self, _button, popover):
+        self.filter.clear_extras()
+        popover.popdown()
+        self._refresh_discover_tab()
 
     def _on_start_from_clicked(self, button, data):
         """A popover on the button to choose the season and episode a show is to be watched from."""

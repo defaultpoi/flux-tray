@@ -172,16 +172,16 @@ class TestTheAccordion(LibraryCase):
     def test_a_discover_row_is_the_old_row_with_its_places_title_and_line(self):
         self.accordion.expand()
         gamma, alpha, beta = self.rows(self.accordion.discover_listbox)
-        self.assertEqual(label_texts(gamma), ['▲2', 'Gamma', 'movie 📅 2999-01-01 🎭 Science Fiction'])
-        self.assertEqual(label_texts(alpha), ['▼1', 'Alpha', 'movie ⭐ 8.0 🎭 Drama'])
-        self.assertEqual(label_texts(beta), ['▼1', 'Beta', 'series 🎭 Thriller'])
+        self.assertEqual(label_texts(gamma), ['▲2', 'Gamma', 'MOVIE', '📅 2999-01-01 🎭 Science Fiction'])
+        self.assertEqual(label_texts(alpha), ['▼1', 'Alpha', 'MOVIE', '⭐ 8.0 🎭 Drama'])
+        self.assertEqual(label_texts(beta), ['▼1', 'Beta', 'SERIES', '🎭 Thriller'])
         self.assertEqual(alpha.get_child().popover_data, {'type': 'library', 'key': 'movie:1'})
 
     def test_a_track_row_says_what_the_title_is_and_where_it_starts(self):
         self.accordion.expand()
         echo, delta = self.rows(self.accordion.track_listbox)
-        self.assertEqual(label_texts(echo), ['📺', 'Echo', 'Looking for a site… (from S02E05)', 'From S02E05', 'Stop tracking'])
-        self.assertEqual(label_texts(delta), ['🎬', 'Delta', 'Looking for a site…', 'Stop tracking'])
+        self.assertEqual(label_texts(echo), ['Echo', 'SERIES', 'Looking for a site… (from S02E05)', 'From S02E05', 'Stop tracking'])
+        self.assertEqual(label_texts(delta), ['Delta', 'MOVIE', 'Looking for a site…', 'Stop tracking'])
         self.assertEqual(delta.get_child().popover_data, {'type': 'library', 'key': 'movie:4'})
 
     def test_a_click_on_a_title_of_discover_tracks_it(self):
@@ -414,8 +414,8 @@ class TestTheWatchAndTrackTabs(LibraryCase):
     def test_a_track_row_says_where_the_show_is_followed_and_where_it_starts(self):
         self.accordion.expand()
         echo, foxtrot = self.accordion.track_listbox.get_children()
-        self.assertEqual(label_texts(echo), ['\U0001f4fa', 'Echo', 'On fsonline.one - from S01E02', 'From S01E02', 'Stop tracking'])
-        self.assertEqual(label_texts(foxtrot), ['\U0001f4fa', 'Foxtrot', 'Looking for a site\u2026', 'Start from\u2026', 'Stop tracking'])
+        self.assertEqual(label_texts(echo), ['Echo', 'SERIES', 'On fsonline.one - from S01E02', 'From S01E02', 'Stop tracking'])
+        self.assertEqual(label_texts(foxtrot), ['Foxtrot', 'SERIES', 'Looking for a site\u2026', 'Start from\u2026', 'Stop tracking'])
 
     def test_a_site_that_cannot_be_read_is_said_in_the_row(self):
         self.stub.library_errors['tv:5'] = 'HTTP 500'
@@ -1064,6 +1064,156 @@ class TestWhatThePopupAsks(LibraryCase):
         self.assertTrue(all(name in rt.LIBRARY_MIGRATIONS[0] for name in ('lib_titles', 'lib_marks', 'lib_queue')))
         self.assertTrue(all(name in rt.LIBRARY_MIGRATIONS[1] for name in ('lib_follow', 'lib_episodes')))
         self.assertIn('lang', rt.LIBRARY_MIGRATIONS[2])
+
+
+@REAL_GTK
+class TestTheFindBar(LibraryCase):
+    """Above Find's list: the switch of the kind and the Filter button (stars and a genre). Alpha (a film, 8.0, Drama), Beta (a
+    show, 9.0, Drama), Gamma (a film, 6.0, Comedy), Delta (a show, 7.2, Comedy and Crime) and Epsilon (a film not out yet, Drama)."""
+
+    def setUp(self):
+        super().setUp()
+        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
+        self.store.set_genres({18: 'Drama', 35: 'Comedy', 80: 'Crime'}, 1.0)
+        self.store.replace_catalog('trending', 'Trending', [
+            title('movie', 1, 'Alpha', vote=8.0, genre_ids=(18,)), title('tv', 2, 'Beta', vote=9.0, genre_ids=(18,)),
+            title('movie', 3, 'Gamma', vote=6.0, genre_ids=(35,)), title('tv', 4, 'Delta', vote=7.2, genre_ids=(35, 80)),
+            title('movie', 5, 'Epsilon', date='2999-01-01', vote=0, votes=0, genre_ids=(18,))], 1.0)
+        self.accordion = rt.LibraryAccordion(self.stub)
+        self.header, self.revealer = self.accordion.build()
+        self.stub._media_accordion = self.accordion
+        self.accordion.expand()
+
+    def listed(self):
+        return [row.discovery_item['title'] for row in self.accordion.discover_listbox.get_children()
+                if hasattr(row, 'discovery_item')]
+
+    def choose(self, content, text):
+        """Click the choice of a popover with this label."""
+        next(b for b in find_all(content, rt.Gtk.RadioButton) if b.get_label() == text).set_active(True)
+
+    def test_the_bar_is_above_the_list_and_nothing_is_narrowed_at_first(self):
+        children = self.accordion.discover_page.get_children()
+        self.assertEqual(children, [children[0], self.accordion.discover_scroller])  # the bar, then the list
+        self.assertEqual([b.get_label() for b in self.accordion._kind_buttons.values()], ['All', 'Movies', 'Series'])
+        self.assertTrue(self.accordion._kind_buttons['all'].get_active())
+        self.assertEqual(self.listed(), ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon'])
+        self.assertEqual((self.accordion.filter_label.get_text(), self.accordion.find_count.get_text()), ('Filter', ''))
+
+    def test_the_switch_lists_only_movies_or_only_series_and_the_counts_stay_the_whole_list(self):
+        self.accordion._kind_buttons['movie'].set_active(True)
+        self.assertEqual(self.listed(), ['Alpha', 'Gamma', 'Epsilon'])
+        self.assertEqual(self.accordion.find_count.get_text(), '3 of 5')
+        self.assertEqual(self.accordion._tab_labels[1].get_text(), 'Find (5)')  # the tab and the header count the list, not the view
+        self.assertEqual(self.accordion.header_label.get_text(), 'Movies (0 - 5)')
+        self.accordion._kind_buttons['series'].set_active(True)
+        self.assertEqual((self.listed(), self.accordion.find_count.get_text()), (['Beta', 'Delta'], '2 of 5'))
+        self.accordion._kind_buttons['all'].set_active(True)
+        self.assertEqual((len(self.listed()), self.accordion.find_count.get_text()), (5, ''))
+
+    def test_a_minimum_of_stars_lists_what_shows_that_many_and_not_what_shows_none(self):
+        content = self.accordion._filter_content(mock.Mock())
+        self.assertEqual([b.get_label() for b in find_all(content, rt.Gtk.RadioButton)][:5], ['Any', '6+', '7+', '7.5+', '8+'])
+        self.choose(content, '7+')
+        self.assertEqual(self.listed(), ['Alpha', 'Beta', 'Delta'])  # Gamma's 6.0 is out, and Epsilon shows a day, not stars
+        self.assertEqual((self.accordion.filter_label.get_text(), self.accordion.find_count.get_text()), ('⭐7+', '3 of 5'))
+        self.choose(content, '8+')
+        self.assertEqual(self.listed(), ['Alpha', 'Beta'])
+        self.choose(content, 'Any')
+        self.assertEqual(len(self.listed()), 5)
+
+    def test_the_genres_offered_are_those_of_the_kind_and_one_narrows_the_list(self):
+        self.assertEqual([b.get_label() for b in find_all(self.accordion._filter_content(mock.Mock()), rt.Gtk.RadioButton)][5:],
+                         ['Any genre', 'Comedy', 'Crime', 'Drama'])
+        self.accordion._kind_buttons['movie'].set_active(True)
+        content = self.accordion._filter_content(mock.Mock())
+        self.assertEqual([b.get_label() for b in find_all(content, rt.Gtk.RadioButton)][5:], ['Any genre', 'Comedy', 'Drama'])  # no Crime film
+        self.choose(content, 'Comedy')
+        self.assertEqual((self.listed(), self.accordion.filter_label.get_text()), (['Gamma'], 'Comedy'))
+
+    def test_the_kind_the_genre_and_the_stars_narrow_together(self):
+        self.accordion._kind_buttons['series'].set_active(True)
+        content = self.accordion._filter_content(mock.Mock())
+        self.choose(content, 'Comedy')
+        self.choose(content, '7+')
+        self.assertEqual((self.listed(), self.accordion.filter_label.get_text()), (['Delta'], 'Comedy · ⭐7+'))
+        self.choose(content, '8+')
+        self.assertEqual(self.listed(), [])
+        notice = self.accordion.discover_listbox.get_children()[0]
+        self.assertEqual(label_texts(notice), ['Nothing matches the filter.'])  # and the count says 0 of 5
+        self.assertEqual(self.accordion.find_count.get_text(), '0 of 5')
+
+    def test_a_genre_the_switch_has_left_is_still_offered_so_that_it_can_be_taken_off(self):
+        self.accordion._kind_buttons['series'].set_active(True)
+        self.choose(self.accordion._filter_content(mock.Mock()), 'Crime')
+        self.accordion._kind_buttons['movie'].set_active(True)  # no film is Crime
+        self.assertEqual(self.listed(), [])
+        names = [b.get_label() for b in find_all(self.accordion._filter_content(mock.Mock()), rt.Gtk.RadioButton)][5:]
+        self.assertEqual(names, ['Any genre', 'Crime', 'Comedy', 'Drama'])
+
+    def test_clear_takes_off_the_genre_and_the_stars_and_leaves_the_kind(self):
+        self.accordion._kind_buttons['series'].set_active(True)
+        content = self.accordion._filter_content(mock.Mock())
+        self.choose(content, 'Drama')
+        self.choose(content, '8+')
+        popover = mock.Mock()
+        self.accordion._on_filter_clear(None, popover)
+        popover.popdown.assert_called_once()
+        self.assertEqual((self.listed(), self.accordion.filter_label.get_text()), (['Beta', 'Delta'], 'Filter'))
+        self.assertEqual(self.accordion.find_count.get_text(), '2 of 5')  # the kind is still a filter
+
+    def test_the_filter_is_the_apps_so_a_popup_built_again_keeps_it(self):
+        self.accordion._kind_buttons['movie'].set_active(True)
+        self.choose(self.accordion._filter_content(mock.Mock()), '7+')
+        again = rt.LibraryAccordion(self.stub)
+        again.build()
+        self.assertTrue(again._kind_buttons['movie'].get_active())
+        self.assertEqual(again.filter_label.get_text(), '⭐7+')
+        again.expand()
+        self.assertEqual([r.discovery_item['title'] for r in again.discover_listbox.get_children()], ['Alpha'])
+
+    def test_closing_the_accordion_drops_the_items_and_the_count_but_not_the_filter(self):
+        self.accordion._kind_buttons['movie'].set_active(True)
+        self.accordion.collapse()
+        self.accordion.refresh()
+        self.assertEqual((self.accordion._find_items, self.accordion.find_count.get_text()), ([], ''))
+        self.assertTrue(self.stub.find_filter.active)
+
+    def test_a_title_that_is_chosen_leaves_the_count_and_the_genres_too(self):
+        self.accordion._kind_buttons['series'].set_active(True)
+        delta = self.accordion.discover_listbox.get_children()[1]
+        self.accordion._on_discover_row_activated(None, delta)
+        self.assertEqual((self.listed(), self.accordion.find_count.get_text()), (['Beta'], '1 of 4'))
+        names = [b.get_label() for b in find_all(self.accordion._filter_content(mock.Mock()), rt.Gtk.RadioButton)][5:]
+        self.assertEqual(names, ['Any genre', 'Drama'])  # Delta's Comedy and Crime went with it
+
+    def test_the_filter_button_opens_a_popover_the_popup_stays_under(self):
+        button = find_buttons(self.accordion.discover_page)[0]
+        self.stub.on_launcher_closed = mock.Mock()  # the popup's, which destroys the popover once it is closed
+        self.accordion._on_filter_clicked(button)
+        self.assertTrue(self.stub._launcher_open)
+
+    def test_a_long_genre_is_cut_short_and_the_bar_stays_within_the_popup(self):
+        self.stub.find_filter.genre = 'Documentary of Many Odd Words'
+        self.accordion._refresh_discover_tab()
+        self.assertEqual(self.accordion.filter_label.get_ellipsize(), rt.Pango.EllipsizeMode.END)
+        bar = self.accordion.discover_page.get_children()[0]
+        self.assertLessEqual(bar.get_preferred_width()[0], rt.WINDOW_WIDTH)
+
+    def test_seen_rows_carry_the_kind_tag_like_find_rows(self):
+        self.store.mark('tv:2', 'seen', 9.0)
+        self.accordion.refresh()
+        row = self.accordion.dismissed_listbox.get_children()[0]
+        self.assertEqual(label_texts(row), ['', 'Beta', 'SERIES', '⭐ 9.0 🎭 Drama'])  # the empty one is the cell of the move
+
+
+class TestTheKindTag(unittest.TestCase):
+    def test_a_movie_is_amber_and_anything_else_is_a_blue_series(self):
+        self.assertIn('MOVIE', rt.kind_tag('movie'))
+        self.assertIn('#b35900', rt.kind_tag('movie'))
+        for kind in ('series', 'tv'):  # Find says `series`, Track says `tv`
+            self.assertIn('SERIES', rt.kind_tag(kind))
+            self.assertIn('#1c5fa8', rt.kind_tag(kind))
 
 
 if __name__ == '__main__':

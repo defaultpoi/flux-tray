@@ -474,21 +474,92 @@ class TestTheRowOfATitle(unittest.TestCase):
     def test_a_film_has_its_kind_tmdbs_rating_and_genres(self):
         row = self.row(make_title('movie', 1, 'Fight Club', vote=8.437, votes=33478, genre_ids=(18, 53)))
         item = rt.discover_item(row, self.genres, '2026-12-04')
-        self.assertEqual(item['line'], 'movie ⭐ 8.4 🎭 Drama, Thriller')
+        self.assertEqual(item['line'], '⭐ 8.4 🎭 Drama, Thriller')  # the kind is the tag in front of the line, not a word in it
+        self.assertEqual(item['stars'], 8.4)
         self.assertEqual((item['type'], item['title'], item['_cache_key'], item['moved']), ('movie', 'Fight Club', 'movie:1', 0))
 
     def test_the_imdb_rating_comes_before_tmdbs_once_omdb_was_asked(self):
         row = self.row(make_title('tv', 2, 'Show', vote=6.0), omdb=json.dumps({'imdb_rating': 9.04}))
-        self.assertEqual(rt.discover_item(row, self.genres, '2026-12-04')['line'], 'series ⭐ 9.0 🎭 Drama')
+        item = rt.discover_item(row, self.genres, '2026-12-04')
+        self.assertEqual((item['line'], item['type'], item['stars']), ('⭐ 9.0 🎭 Drama', 'series', 9.0))
 
     def test_a_title_not_out_yet_says_when_instead_of_a_rating(self):
         row = self.row(make_title('movie', 3, 'Soon', date='2026-12-16', vote=0.0, votes=0, genre_ids=(878,)))
-        self.assertEqual(rt.discover_item(row, self.genres, '2026-12-04')['line'], 'movie 📅 2026-12-16 🎭 Science Fiction')
-        self.assertEqual(rt.discover_item(row, self.genres, '2026-12-16')['line'], 'movie 🎭 Science Fiction')  # out that day
+        item = rt.discover_item(row, self.genres, '2026-12-04')
+        self.assertEqual((item['line'], item['stars']), ('📅 2026-12-16 🎭 Science Fiction', None))
+        item = rt.discover_item(row, self.genres, '2026-12-16')
+        self.assertEqual((item['line'], item['stars']), ('🎭 Science Fiction', None))  # out that day, and no votes yet
 
-    def test_a_title_without_votes_or_genres_is_just_its_kind(self):
+    def test_a_title_not_out_yet_shows_no_stars_even_with_a_vote(self):
+        row = self.row(make_title('movie', 5, 'Early', date='2026-12-16', vote=8.0, votes=9, genre_ids=(18,)))
+        self.assertEqual(rt.discover_item(row, self.genres, '2026-12-04')['stars'], None)  # as the row: it shows the day
+
+    def test_the_stars_are_the_number_the_row_shows(self):
+        row = self.row(make_title('movie', 6, 'Nearly', vote=6.96, votes=500, genre_ids=()))
+        item = rt.discover_item(row, self.genres, '2026-12-04')
+        self.assertEqual((item['line'], item['stars']), ('⭐ 7.0', 7.0))  # a 7+ minimum lists what the row calls 7.0
+
+    def test_a_title_without_votes_or_genres_has_an_empty_line(self):
         row = self.row(make_title('tv', 4, 'Quiet', vote=0.0, votes=0, genre_ids=()))
-        self.assertEqual(rt.discover_item(row, self.genres, '2026-12-04')['line'], 'series')
+        item = rt.discover_item(row, self.genres, '2026-12-04')
+        self.assertEqual((item['line'], item['stars'], item['genre']), ('', None, []))
+
+
+class TestTheFindFilter(unittest.TestCase):
+    """What Find is narrowed to: the kind, one genre, a minimum of stars; the three together."""
+
+    def setUp(self):
+        def item(kind, stars, *genre):
+            return {'type': kind, 'stars': stars, 'genre': list(genre)}
+        self.items = [item('movie', 8.4, 'Drama', 'Thriller'), item('movie', 6.5, 'Comedy'), item('movie', None, 'Drama'),
+                      item('series', 9.0, 'Drama'), item('series', 7.0, 'Comedy', 'Crime')]
+        self.filter = rt.FindFilter()
+
+    def listed(self):
+        return [n for n, item in enumerate(self.items) if self.filter.matches(item)]
+
+    def test_nothing_is_set_at_first(self):
+        self.assertEqual((self.listed(), self.filter.active, self.filter.label()), ([0, 1, 2, 3, 4], False, 'Filter'))
+
+    def test_the_kind_narrows_to_movies_or_to_series(self):
+        self.filter.kind = 'movie'
+        self.assertEqual((self.listed(), self.filter.active), ([0, 1, 2], True))
+        self.filter.kind = 'series'
+        self.assertEqual(self.listed(), [3, 4])
+
+    def test_a_genre_matches_a_title_with_it_among_its_genres(self):
+        self.filter.genre = 'Drama'
+        self.assertEqual(self.listed(), [0, 2, 3])
+        self.filter.genre = 'Crime'
+        self.assertEqual(self.listed(), [4])
+
+    def test_a_minimum_of_stars_is_met_by_the_number_itself_and_hides_what_shows_none(self):
+        self.filter.stars = 7
+        self.assertEqual(self.listed(), [0, 3, 4])  # 7.0 is in; 6.5 is out; the title with no stars is out
+
+    def test_the_three_narrow_together(self):
+        self.filter.kind, self.filter.genre, self.filter.stars = 'series', 'Comedy', 7
+        self.assertEqual(self.listed(), [4])
+        self.filter.stars = 7.5
+        self.assertEqual(self.listed(), [])
+
+    def test_the_button_says_the_genre_and_the_stars_that_are_set_but_not_the_kind(self):
+        self.filter.kind = 'movie'
+        self.assertEqual(self.filter.label(), 'Filter')  # the switch shows the kind
+        self.filter.stars = 7.5
+        self.assertEqual(self.filter.label(), '⭐7.5+')
+        self.filter.genre = 'Drama'
+        self.assertEqual(self.filter.label(), 'Drama · ⭐7.5+')
+
+    def test_clearing_takes_off_the_genre_and_the_stars_and_leaves_the_kind(self):
+        self.filter.kind, self.filter.genre, self.filter.stars = 'series', 'Drama', 8
+        self.filter.clear_extras()
+        self.assertEqual((self.filter.kind, self.filter.genre, self.filter.stars, self.filter.active), ('series', None, None, True))
+
+    def test_the_genres_offered_are_those_of_the_kind_in_alphabetical_order(self):
+        self.items.append({'type': 'movie', 'stars': 7.0, 'genre': ['Épopée', 'Action']})
+        self.assertEqual(rt.find_genres(self.items, 'all'), ['Action', 'Comedy', 'Crime', 'Drama', 'Épopée', 'Thriller'])
+        self.assertEqual(rt.find_genres(self.items, 'series'), ['Comedy', 'Crime', 'Drama'])
 
 
 class TestWhatTheHoverShows(unittest.TestCase):

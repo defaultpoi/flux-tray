@@ -221,21 +221,66 @@ def hidden_in_discover(row):
 
 
 def discover_item(row, genres, today):
-    """What a row of the Discover or Seen tab needs of a title: the second line `line` (kind, rating or the day it comes
-    out, genres), how far it `moved`, and what the hover is asked by."""
+    """What a row of the Discover or Seen tab needs of a title: the second line `line` (the day it comes out or the rating,
+    then the genres; the kind is the tag in front of it), the `stars` that line shows (None while it shows none), how far
+    it `moved`, and what the hover is asked by."""
     kind = 'movie' if row['type'] == 'movie' else 'series'
     omdb = _loads(row['omdb'], {})
     rating = omdb.get('imdb_rating') or (row['vote'] if row['votes'] else None)
     unreleased = bool(row['date']) and row['date'] > today
     names = genre_names(_loads(row['genre_ids'], []), genres)
+    stars = None if unreleased or not rating else float(f'{rating:.1f}')  # as the row shows it: 6.96 is 7.0
     if unreleased:
         shown = f'📅 {row["date"]}'
     else:
         shown = f'⭐ {rating:.1f}' if rating else ''
-    line = ' '.join(part for part in (kind, shown, f'🎭 {", ".join(names)}' if names else '') if part)
-    return {'title': row['title'], 'type': kind, 'line': line, 'moved': row['moved'] if 'moved' in row.keys() else 0,
+    line = ' '.join(part for part in (shown, f'🎭 {", ".join(names)}' if names else '') if part)
+    return {'title': row['title'], 'type': kind, 'line': line, 'stars': stars, 'moved': row['moved'] if 'moved' in row.keys() else 0,
             'year': row['year'], 'urls': {}, 'genre': names, 'imdb_id': row['imdb_id'], 'tmdb_id': str(row['tmdb_id']),
             '_cache_key': row['key'], 'date': row['date']}
+
+
+FIND_KINDS = (('all', 'All'), ('movie', 'Movies'), ('series', 'Series'))
+FIND_STARS = (6, 7, 7.5, 8)  # the minimums of stars the Find filter offers
+
+
+class FindFilter:
+    """What the Find tab is narrowed to: a kind (`all`, `movie` or `series`), one genre by its name and a minimum of stars.
+    The app keeps one, so a popup that is built again keeps it; it is not kept on disk."""
+
+    def __init__(self):
+        self.kind, self.genre, self.stars = 'all', None, None
+
+    @property
+    def active(self):
+        return self.kind != 'all' or bool(self.genre) or self.stars is not None
+
+    def matches(self, item):
+        """True when a title of `discover_item` is listed. A minimum of stars hides a title that shows none (not out yet, not
+        rated)."""
+        if self.kind != 'all' and item['type'] != self.kind:
+            return False
+        if self.genre and self.genre not in item['genre']:
+            return False
+        return self.stars is None or (item['stars'] is not None and item['stars'] >= self.stars)
+
+    def clear_extras(self):
+        """Back to any genre and any stars; the kind is the switch's own."""
+        self.genre = self.stars = None
+
+    def label(self):
+        """What the Filter button says: `Filter`, or the genre and the minimum of stars that are set (`Drama · ⭐7+`)."""
+        parts = [self.genre] if self.genre else []
+        if self.stars is not None:
+            parts.append(f'⭐{self.stars:g}+')
+        return ' · '.join(parts) or 'Filter'
+
+
+def find_genres(items, kind):
+    """The genre names of the titles of `kind` (`all` for every one) among `items` of `discover_item`, in alphabetical order,
+    accents and capitals not counted."""
+    names = {name for item in items if kind == 'all' or item['type'] == kind for name in item['genre']}
+    return sorted(names, key=lambda name: unicodedata.normalize('NFKD', name).encode('ascii', 'ignore').decode().lower())
 
 
 def money(amount):

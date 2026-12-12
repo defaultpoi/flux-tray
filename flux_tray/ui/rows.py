@@ -7,6 +7,14 @@ from ..gi_env import GLib, Gdk, GdkPixbuf, Gtk
 from ..providers import NoProvider
 
 MEDIA_MARKER_COLORS = {'ready': '#2e8b57', 'busy': '#d08000', 'failed': '#c0392b', 'idle': '#808080', 'playing': '#2980b9'}
+KIND_TAGS = {'movie': ('MOVIE', '#b35900'), 'series': ('SERIES', '#1c5fa8')}  # amber and blue, dark enough on the popup's white
+
+
+def kind_tag(kind):
+    """The tag that starts the second line of a title's row in Find, Track and Seen: `MOVIE` in amber or `SERIES` in blue,
+    bold and small, as the markup of a Gtk.Label. A library type of `movie` is a movie, anything else (`tv`, `series`) a series."""
+    word, color = KIND_TAGS['movie' if kind == 'movie' else 'series']
+    return f'<span foreground="{color}" weight="bold" size="small">{word}</span>'
 
 
 def media_accordion_height():

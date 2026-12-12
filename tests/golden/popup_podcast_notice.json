@@ -3,6 +3,7 @@
   "list row { padding: 1px 3px; min-height: 0px; }",
   "notebook.media-tabs tab { padding: 3px 4px; min-width: 0; }",
   "button { padding: 1px; }",
+  ".find-bar button, .find-filter button { padding: 2px 8px; }",
   "list, viewport, scrolledwindow, overlay, .popup-content { background: #ffffff; }",
   "list, list label { color: #000000; }",
   ".weather-bar { background: #e8eef5; }",
@@ -1042,18 +1043,172 @@
            {
             "children": [
              {
+              "children": [
+               {
+                "active": true,
+                "children": [
+                 {
+                  "ellipsize": "none",
+                  "markup": false,
+                  "sensitive": true,
+                  "text": "All",
+                  "type": "Label",
+                  "visible": true,
+                  "wrap": false,
+                  "xalign": 0.5
+                 }
+                ],
+                "classes": [
+                 "radio",
+                 "text-button"
+                ],
+                "sensitive": true,
+                "text": "All",
+                "type": "RadioButton",
+                "visible": true
+               },
+               {
+                "active": false,
+                "children": [
+                 {
+                  "ellipsize": "none",
+                  "markup": false,
+                  "sensitive": true,
+                  "text": "Movies",
+                  "type": "Label",
+                  "visible": true,
+                  "wrap": false,
+                  "xalign": 0.5
+                 }
+                ],
+                "classes": [
+                 "radio",
+                 "text-button"
+                ],
+                "sensitive": true,
+                "text": "Movies",
+                "type": "RadioButton",
+                "visible": true
+               },
+               {
+                "active": false,
+                "children": [
+                 {
+                  "ellipsize": "none",
+                  "markup": false,
+                  "sensitive": true,
+                  "text": "Series",
+                  "type": "Label",
+                  "visible": true,
+                  "wrap": false,
+                  "xalign": 0.5
+                 }
+                ],
+                "classes": [
+                 "radio",
+                 "text-button"
+                ],
+                "sensitive": true,
+                "text": "Series",
+                "type": "RadioButton",
+                "visible": true
+               }
+              ],
+              "classes": [
+               "linked"
+              ],
               "sensitive": true,
-              "type": "ListBox",
+              "type": "Box",
+              "visible": true
+             },
+             {
+              "children": [
+               {
+                "children": [
+                 {
+                  "ellipsize": "end",
+                  "markup": false,
+                  "sensitive": true,
+                  "text": "Filter",
+                  "type": "Label",
+                  "visible": true,
+                  "wrap": false,
+                  "xalign": 0.5
+                 },
+                 {
+                  "ellipsize": "none",
+                  "markup": false,
+                  "sensitive": true,
+                  "text": "▾",
+                  "type": "Label",
+                  "visible": true,
+                  "wrap": false,
+                  "xalign": 0.5
+                 }
+                ],
+                "sensitive": true,
+                "type": "Box",
+                "visible": true
+               }
+              ],
+              "sensitive": true,
+              "text": null,
+              "type": "Button",
+              "visible": true
+             },
+             {
+              "classes": [
+               "menu-text"
+              ],
+              "ellipsize": "none",
+              "hexpand": true,
+              "markup": false,
+              "sensitive": true,
+              "text": "",
+              "type": "Label",
+              "visible": true,
+              "wrap": false,
+              "xalign": 1.0
+             }
+            ],
+            "classes": [
+             "find-bar"
+            ],
+            "margins": [
+             6,
+             6,
+             3,
+             3
+            ],
+            "sensitive": true,
+            "type": "Box",
+            "visible": true
+           },
+           {
+            "children": [
+             {
+              "children": [
+               {
+                "sensitive": true,
+                "type": "ListBox",
+                "visible": true
+               }
+              ],
+              "sensitive": true,
+              "type": "Viewport",
               "visible": true
              }
             ],
             "sensitive": true,
-            "type": "Viewport",
+            "type": "ScrolledWindow",
             "visible": true
            }
           ],
+          "classes": [
+           "vertical"
+          ],
           "sensitive": true,
-          "type": "ScrolledWindow",
+          "type": "Box",
           "visible": true
          },
          {
