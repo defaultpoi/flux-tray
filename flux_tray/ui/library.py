@@ -492,7 +492,7 @@ class LibraryAccordion:
     def _on_listbox_motion(self, listbox, event):
         """Track mouse motion over a list to show the hover of the row the pointer is on."""
         row = listbox.get_row_at_y(int(event.y))
-        if row and (hasattr(row, 'discovery_item') or hasattr(row, 'track_key')):
+        if row and (hasattr(row, 'discovery_item') or hasattr(row, 'track_key') or hasattr(row, 'library_key')):
             box = row.get_child()
             if box and getattr(box, 'popover_data', None) and self._hovered_row != row:
                 self._hovered_row = row
@@ -903,11 +903,7 @@ class LibraryAccordion:
         filler.set_hexpand(True)
         box.pack_start(filler, True, True, 0)
         row.add(box)
-        # a ListBoxRow has no window of its own: the box gets the pointer's coming and going, once (a row is updated at
-        # every download tick)
-        box.set_events(box.get_events() | Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
-        box.connect('enter-notify-event', self.parent._on_media_row_enter)
-        box.connect('leave-notify-event', self.parent._on_media_row_leave)
+        # the hover is asked for by the list's pointer motion, as for Discover and Track (`_on_listbox_motion`)
         box.popover_data = {'type': 'library', 'key': key}
         self._update_library_row(row, counts)
         return row

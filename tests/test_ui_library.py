@@ -349,6 +349,17 @@ class TestTheWatchAndTrackTabs(LibraryCase):
         box = self.watch_rows()[1].get_child()
         self.assertEqual(box.popover_data['key'], 'tv:5')
 
+    def test_a_motion_over_a_watch_row_asks_for_its_hover_as_over_a_discover_row(self):
+        self.accordion.refresh()
+        row = self.watch_rows()[1]
+        self.accordion.watch_listbox.get_row_at_y = lambda y: row
+        self.stub._on_media_row_enter = mock.Mock()
+        self.accordion._on_listbox_motion(self.accordion.watch_listbox, mock.Mock(y=5))
+        self.stub._on_media_row_enter.assert_called_once_with(row.get_child(), None)
+        self.assertIs(self.accordion._hovered_row, row)
+        self.accordion._on_listbox_motion(self.accordion.watch_listbox, mock.Mock(y=6))  # the same row: asked once
+        self.stub._on_media_row_enter.assert_called_once()
+
     def test_the_track_tab_has_the_shows_and_the_films_no_site_has_and_not_the_film_a_site_has(self):
         self.accordion.expand()
         self.assertEqual([r.track_key for r in self.accordion.track_listbox.get_children()], ['tv:5', 'tv:8'])
