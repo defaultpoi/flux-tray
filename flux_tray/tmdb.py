@@ -132,7 +132,9 @@ def _first_text(values):
 def parse_details(data, kind):
     """What the hover wants of `/movie/{id}` or `/tv/{id}` (asked with `external_ids`, `credits` and, for a show,
     `content_ratings`): {'imdb_id', 'genres' (names), 'runtime' (minutes or None), 'total_seasons', 'total_episodes',
-    'tagline', 'rated' (a show's US age rating), 'director', 'actors' (the first ten), 'language' (the original's code)}.
+    'tagline', 'rated' (a show's US age rating), 'director', 'actors' (the first ten), 'language' (the original's code),
+    'budget' and 'revenue' (a film's, in dollars: worldwide for the revenue; None when TMDb has 0, which is what it says for
+    "not known", and for every show: the keys are always there)}.
     A film has its IMDb id at the top and in `external_ids`; a show's is only in `external_ids`."""
     ext = data.get('external_ids') if isinstance(data.get('external_ids'), dict) else {}
     imdb_id = data.get('imdb_id') or ext.get('imdb_id') or None
@@ -157,7 +159,8 @@ def parse_details(data, kind):
             'tagline': data.get('tagline') or None, 'rated': rated,
             'director': _first_text(c.get('name') for c in crew if c.get('job') == 'Director'),
             'actors': _first_text(c.get('name') for c in cast[:10]),
-            'language': data.get('original_language') or None}
+            'language': data.get('original_language') or None,
+            'budget': _number(data.get('budget'), int, None) or None, 'revenue': _number(data.get('revenue'), int, None) or None}
 
 
 def parse_follow(data, kind):

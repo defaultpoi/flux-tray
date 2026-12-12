@@ -524,15 +524,31 @@ class TestWhatTheHoverShows(unittest.TestCase):
         self.assertEqual((meta['director'], meta['actors']), ('David Fincher', 'Brad Pitt, Edward Norton'))
 
     def test_omdb_adds_the_imdb_rating_and_what_tmdb_lacks_and_tmdb_wins_where_both_have_it(self):
-        self.store.set_details('movie:550', {'imdb_id': 'tt0137523', 'genres': ['Drama'], 'director': 'David Fincher',
-                                             'rated': None}, 5.0)
+        self.store.set_details('movie:550', {'imdb_id': 'tt0137523', 'genres': ['Drama'], 'director': 'David Fincher'}, 5.0)
         self.store.set_omdb('movie:550', {'imdb_rating': 8.8, 'imdb_votes': '2,500,000', 'metascore': 67, 'rated': 'R',
                                           'director': 'Someone Else', 'writer': 'Chuck Palahniuk', 'awards': 'Nominated',
                                           'ratings': [{'Source': 'Rotten Tomatoes', 'Value': '79%'}]}, 6.0)
         meta = self.meta()
-        self.assertEqual((meta['imdb_rating'], meta['imdb_votes'], meta['metascore'], meta['Rated']), (8.8, '2,500,000', 67, 'R'))
+        self.assertEqual((meta['imdb_rating'], meta['imdb_votes'], meta['metascore']), (8.8, '2,500,000', 67))
         self.assertEqual((meta['director'], meta['writer'], meta['awards']), ('David Fincher', 'Chuck Palahniuk', 'Nominated'))
         self.assertEqual(meta['genre'], 'Drama')  # TMDb's details name the genres; the ids were only the first guess
+
+    def test_the_hover_has_the_budget_and_the_worldwide_revenue_of_tmdb_as_dollars(self):
+        self.store.set_details('movie:550', rt.parse_details(SAMPLES['/3/movie/550'], 'movie'), 5.0)
+        meta = self.meta()
+        self.assertEqual((meta['budget'], meta['box_office']), ('$63,000,000', '$100,853,753'))
+
+    def test_without_a_revenue_of_tmdb_the_box_office_is_omdbs_and_a_zero_is_not_shown(self):
+        self.store.set_details('movie:550', {'imdb_id': 'tt0137523', 'genres': [], 'budget': None, 'revenue': None}, 5.0)
+        self.store.set_omdb('movie:550', {'box_office': '$37,030,102', 'dvd_released': '2005-01-01', 'rated': 'R'}, 6.0)
+        meta = self.meta()
+        self.assertEqual((meta['budget'], meta['box_office']), (None, '$37,030,102'))
+        for gone in ('Rated', 'rated', 'dvd_released', 'DVD'):
+            self.assertNotIn(gone, meta)  # not in the hover's dict: the age rating and the DVD date are not shown
+
+    def test_money_is_dollars_with_thousands_separators_or_nothing(self):
+        self.assertEqual([rt.money(n) for n in (63000000, 950, 0, None, -5, 'x', True)],
+                         ['$63,000,000', '$950', None, None, None, None, None])
 
     def test_a_title_tmdb_gave_no_votes_has_no_tmdb_rating(self):
         self.store.upsert_titles([make_title('movie', 8, 'Unreleased', date='2027-01-01', vote=0.0, votes=0)], 1.0)

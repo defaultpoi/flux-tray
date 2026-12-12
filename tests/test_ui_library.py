@@ -538,10 +538,10 @@ class TestTheHover(LibraryCase):
         return rt.LibraryMixin._on_media_row_enter(self.stub, self.box, None)
 
     PINNED_FILM = ['Fight Club (1999)', 'IMDb', '8.8/10 (2,500,000 votes)', 'TMDb', '8.4/10 (33478 votes)', 'Metascore', '67/100',
-                   'Rotten Tomatoes', '81%', 'Type', 'movie', 'Rated', 'R', 'Genre', 'Drama, Thriller', 'Runtime', '139 min',
+                   'Rotten Tomatoes', '81%', 'Type', 'movie', 'Genre', 'Drama, Thriller', 'Runtime', '139 min',
                    'Released', '1999-10-15', 'Language', 'en', 'Awards', 'Nominated for 1 Oscar', 'Director', 'David Fincher',
                    'Writer', 'Chuck Palahniuk', 'Actors', 'Actor 0, Actor 1, Actor 2', 'Tagline', 'Mischief. Mayhem. Soap.',
-                   'About Fight Club.']
+                   'Budget', '$63,000,000', 'Box Office', '$100,853,753', 'About Fight Club.']
 
     def test_the_hover_of_a_film_is_the_old_hover_with_the_notice_under_it(self):
         self.keep_fight_club()
@@ -572,9 +572,11 @@ class TestTheHover(LibraryCase):
         self.keep_fight_club()
         self.enter('movie:550')
         new = label_texts(self.stub.shown[0][1])
-        self.assertEqual(new, ['Fight Club (1999)', 'IMDb', '8.8/10 (2,500,000 votes)', 'TMDb', '8.4/10 (33478 votes)', 'Metascore', '67/100', 'Rotten Tomatoes', '81%', 'Type', 'movie', 'Rated', 'R', 'Genre', 'Drama, Thriller', 'Runtime', '139 min', 'Released', '1999-10-15', 'Language', 'en', 'Awards', 'Nominated for 1 Oscar', 'Director', 'David Fincher', 'Writer', 'Chuck Palahniuk', 'Actors', 'Actor 0, Actor 1, Actor 2', 'Tagline', 'Mischief. Mayhem. Soap.', 'About Fight Club.', rt.TMDB_ATTRIBUTION])
+        self.assertEqual(new, self.PINNED_FILM + [rt.TMDB_ATTRIBUTION])
+        for gone in ('Rated', 'R', 'DVD'):  # the age rating and the DVD date are not in the hover (OMDb says R and N/A)
+            self.assertNotIn(gone, new)
 
-    def test_the_hover_of_a_show_has_its_age_rating_and_the_attribution_last(self):
+    def test_the_hover_of_a_show_has_no_age_rating_nor_money_and_the_attribution_last(self):
         raw = without_markers(copy.deepcopy(SAMPLES['/3/tv/1399']))
         raw['credits'] = {'cast': [{'name': 'Emilia Clarke'}], 'crew': []}
         self.store.upsert_titles([rt.parse_result({**result('tv', 1399, 'Game of Thrones', date='2011-04-17', vote=8.4,
@@ -584,7 +586,17 @@ class TestTheHover(LibraryCase):
         self.store.set_omdb('tv:1399', rt.omdb_record(OMDB_THRONES), time.time())
         self.enter('tv:1399')
         new = label_texts(self.stub.shown[0][1])
-        self.assertEqual(new, ['Game of Thrones (2011)', 'IMDb', '9.2/10 (2,400,000 votes)', 'TMDb', '8.4/10 (26000 votes)', 'Type', 'series', 'Rated', 'TV-MA', 'Genre', 'Sci-Fi & Fantasy, Drama', 'Released', '2011-04-17', 'Language', 'en', 'Awards', 'Won 59 Primetime Emmys', 'Writer', 'David Benioff', 'Actors', 'Emilia Clarke', 'Tagline', 'Winter is coming.', 'Total Seasons', '8', 'Total Episodes', '73', 'Winter.', rt.TMDB_ATTRIBUTION])
+        self.assertEqual(new, ['Game of Thrones (2011)', 'IMDb', '9.2/10 (2,400,000 votes)', 'TMDb', '8.4/10 (26000 votes)', 'Type', 'series', 'Genre', 'Sci-Fi & Fantasy, Drama', 'Released', '2011-04-17', 'Language', 'en', 'Awards', 'Won 59 Primetime Emmys', 'Writer', 'David Benioff', 'Actors', 'Emilia Clarke', 'Tagline', 'Winter is coming.', 'Total Seasons', '8', 'Total Episodes', '73', 'Winter.', rt.TMDB_ATTRIBUTION])
+
+    def test_a_film_tmdb_has_no_revenue_for_shows_omdbs_box_office_and_no_budget(self):
+        raw = self.keep_fight_club()
+        raw.update(budget=0, revenue=0)
+        self.store.set_details('movie:550', rt.parse_details(raw, 'movie'), time.time())
+        self.enter('movie:550')
+        texts = label_texts(self.stub.shown[0][1])
+        self.assertIn('Box Office', texts)
+        self.assertEqual(texts[texts.index('Box Office') + 1], '$37,030,102')
+        self.assertNotIn('Budget', texts)
 
     def test_before_anything_is_asked_the_hover_has_what_the_catalog_said(self):
         self.store.set_genres({18: 'Drama'}, 1.0)
@@ -638,6 +650,19 @@ class TestTheDetailsOfAHoveredTitle(LibraryCase):
         self.store.db.run('UPDATE lib_titles SET details_at = ?, omdb_at = ?', (time.time() - 8 * 86400,) * 2)
         self.ask(self.row)
         self.assertEqual(len(self.api.requests), asked + 2)
+
+    def test_details_kept_before_they_held_a_budget_are_asked_again_once_even_when_new(self):
+        self.ask(self.row)
+        asked = len(self.api.requests)
+        old = {k: v for k, v in rt.parse_details(without_markers(copy.deepcopy(SAMPLES['/3/movie/550'])), 'movie').items()
+               if k not in ('budget', 'revenue')}
+        self.store.set_details('movie:550', old, time.time())  # as read by the code before this one: a minute old
+        self.ask(self.row)
+        self.assertEqual(len(self.api.asked('/3/movie/550')), 2)  # TMDb again; OMDb's record is a minute old: not again
+        self.assertEqual(len(self.api.requests), asked + 1)
+        self.assertEqual(rt.hover_meta(self.store.title('movie:550'), {})['budget'], '$63,000,000')
+        self.ask(self.row)
+        self.assertEqual(len(self.api.requests), asked + 1)  # and not a third time
 
     def test_the_hover_is_made_again_when_the_answer_comes_and_the_pointer_is_still_on_the_row(self):
         self.ask(self.row)

@@ -192,7 +192,6 @@ def create_metadata_tooltip(meta, footer=None):
     # Fields to display (excluding: production countries, production companies, imdb id, tmdb id, homepage, status, spoken languages, source, plot)
     field_mappings = [
         ('Type', ['type', 'Type']),
-        ('Rated', ['Rated']),
         ('Genre', ['genre', 'Genre']),
         ('Runtime', ['runtime', 'Runtime']),
         ('Released', ['released', 'Released']),
@@ -205,8 +204,8 @@ def create_metadata_tooltip(meta, footer=None):
         ('Tagline', ['tagline']),
         ('Total Seasons', ['total_seasons', 'totalSeasons']),
         ('Total Episodes', ['total_episodes', 'totalEpisodes']),
-        ('DVD', ['DVD']),
-        ('Box Office', ['BoxOffice']),
+        ('Budget', ['budget']),
+        ('Box Office', ['box_office']),
     ]
 
     # Find value from any of the possible keys

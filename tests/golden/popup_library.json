@@ -406,42 +406,6 @@
           "ellipsize": "none",
           "markup": true,
           "sensitive": true,
-          "text": "<b>Rated</b>",
-          "type": "Label",
-          "visible": true,
-          "wrap": false,
-          "xalign": 0.0
-         },
-         {
-          "ellipsize": "none",
-          "markup": false,
-          "sensitive": true,
-          "text": "R",
-          "type": "Label",
-          "visible": true,
-          "wrap": true,
-          "xalign": 0.0
-         }
-        ],
-        "margins": [
-         0,
-         0,
-         1,
-         1
-        ],
-        "sensitive": true,
-        "type": "Box",
-        "visible": true
-       },
-       {
-        "children": [
-         {
-          "classes": [
-           "menu-text"
-          ],
-          "ellipsize": "none",
-          "markup": true,
-          "sensitive": true,
           "text": "<b>Genre</b>",
           "type": "Label",
           "visible": true,
@@ -902,42 +866,6 @@
           "markup": false,
           "sensitive": true,
           "text": "series",
-          "type": "Label",
-          "visible": true,
-          "wrap": true,
-          "xalign": 0.0
-         }
-        ],
-        "margins": [
-         0,
-         0,
-         1,
-         1
-        ],
-        "sensitive": true,
-        "type": "Box",
-        "visible": true
-       },
-       {
-        "children": [
-         {
-          "classes": [
-           "menu-text"
-          ],
-          "ellipsize": "none",
-          "markup": true,
-          "sensitive": true,
-          "text": "<b>Rated</b>",
-          "type": "Label",
-          "visible": true,
-          "wrap": false,
-          "xalign": 0.0
-         },
-         {
-          "ellipsize": "none",
-          "markup": false,
-          "sensitive": true,
-          "text": "TV-MA",
           "type": "Label",
           "visible": true,
           "wrap": true,

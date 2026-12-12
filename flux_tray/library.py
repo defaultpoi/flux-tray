@@ -238,6 +238,11 @@ def discover_item(row, genres, today):
             '_cache_key': row['key'], 'date': row['date']}
 
 
+def money(amount):
+    """`$63,000,000` for a positive amount of dollars; None for 0, nothing or what is not a number."""
+    return f'${amount:,}' if isinstance(amount, int) and not isinstance(amount, bool) and amount > 0 else None
+
+
 def hover_meta(row, genres):
     """The dict the hover shows (`ui.media.create_metadata_tooltip`), from a whole row of the title: what the catalog
     said, TMDb's details and OMDb's record. Whatever TMDb has wins; OMDb adds what TMDb does not have."""
@@ -253,10 +258,10 @@ def hover_meta(row, genres):
         'total_seasons': details.get('total_seasons'), 'total_episodes': details.get('total_episodes'),
         'tagline': details.get('tagline'), 'language': details.get('language'),
         'director': details.get('director') or omdb.get('director'), 'actors': details.get('actors') or omdb.get('actors'),
-        'Rated': details.get('rated') or omdb.get('rated'),
+        'budget': money(details.get('budget')),
+        'box_office': money(details.get('revenue')) or omdb.get('box_office'),  # TMDb's is worldwide, OMDb's is the US's
     }
-    for field in ('imdb_rating', 'imdb_votes', 'metascore', 'ratings', 'writer', 'awards', 'dvd_released', 'box_office',
-                  'production', 'website'):
+    for field in ('imdb_rating', 'imdb_votes', 'metascore', 'ratings', 'writer', 'awards', 'production', 'website'):
         meta[field] = omdb.get(field)
     return meta
 
@@ -264,6 +269,12 @@ def hover_meta(row, genres):
 def details_due(at, now):
     """True when what was asked at `at` (None: never) is to be asked again."""
     return at is None or now - at >= DETAILS_MAX_AGE or at > now
+
+
+def details_stale(row, now):
+    """`details_due` for a whole row of a title, and also True for details read before they held a budget and a revenue
+    (`tmdb.parse_details` always has the keys, so they are asked again once)."""
+    return details_due(row['details_at'], now) or 'budget' not in _loads(row['details'], {})
 
 
 # ---- following a title: when to ask, where to start ---------------------------

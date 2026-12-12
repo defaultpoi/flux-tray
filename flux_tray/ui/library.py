@@ -11,7 +11,7 @@ import time
 from ..config import leftover_media_settings, load_catalog_sources, load_media_settings, omdb_daily_limit, queue_list_id, tmdb_key
 from ..gi_env import Gdk, GLib, Gtk, Pango
 from ..library import (
-    GENRES_MAX_AGE, TMDB_ATTRIBUTION, catalog_due, check_start, details_due, discover_item, hover_meta, queue_snapshot,
+    GENRES_MAX_AGE, TMDB_ATTRIBUTION, catalog_due, check_start, details_due, details_stale, discover_item, hover_meta, queue_snapshot,
     start_label, today,
 )
 from ..log import _log
@@ -296,7 +296,7 @@ class LibraryMixin(FollowingMixin):
             return
         now = time.time()
         wants_omdb = bool(load_media_settings()['omdb_key']) and (row['imdb_id'] is None or details_due(row['omdb_at'], now))
-        if not (details_due(row['details_at'], now) or wants_omdb):
+        if not (details_stale(row, now) or wants_omdb):
             return
         with self._library_details_lock:
             if key in self._library_details_busy:
@@ -308,7 +308,7 @@ class LibraryMixin(FollowingMixin):
         changed = False
         try:
             token, row = tmdb_key(), self.library.title(key)
-            if token and row and details_due(row['details_at'], time.time()):
+            if token and row and details_stale(row, time.time()):
                 details = read_details(token, row['type'], row['tmdb_id'])
                 if details is not None:  # TMDb not knowing a title is not kept: it may know it tomorrow
                     self.library.set_details(key, details, time.time())

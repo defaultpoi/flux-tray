@@ -100,6 +100,15 @@ class TestParsingWhatTmdbGives(unittest.TestCase):
         self.assertEqual(details['actors'], ', '.join(f'Actor {n}' for n in range(10)))
         self.assertIsNone(rt.parse_details(SAMPLES['/3/movie/550'], 'movie')['director'])  # no credits asked: none known
 
+    def test_a_films_budget_and_revenue_are_dollars_and_a_zero_or_a_show_has_none(self):
+        details = rt.parse_details(SAMPLES['/3/movie/550'], 'movie')
+        self.assertEqual((details['budget'], details['revenue']), (63000000, 100853753))
+        zero = rt.parse_details({**SAMPLES['/3/movie/550'], 'budget': 0, 'revenue': 0}, 'movie')
+        self.assertEqual((zero['budget'], zero['revenue']), (None, None))  # TMDb's 0 is "not known"; the keys are still there
+        show = rt.parse_details(SAMPLES['/3/tv/1399'], 'tv')
+        self.assertEqual((show['budget'], show['revenue']), (None, None))
+        self.assertEqual(rt.parse_details({'budget': 'junk', 'revenue': None}, 'movie')['budget'], None)
+
     def test_details_that_are_missing_things_are_not_a_crash(self):
         details = rt.parse_details({'external_ids': 'junk', 'genres': ['x', {'name': 'Drama'}], 'credits': []}, 'tv')
         self.assertEqual((details['imdb_id'], details['genres'], details['runtime'], details['actors']),
