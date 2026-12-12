@@ -292,16 +292,42 @@ class TestWhatDiscoverHides(unittest.TestCase):
         self.store.replace_catalog('trending', 'T', [make_title('movie', 1, 'T1', language='ja')], 3000.0)
         self.assertEqual(self.store.title('movie:1')['lang'], 'ja')
 
-    def test_the_foreign_titles_of_trending_without_an_answer_or_with_an_old_one_are_to_be_rated(self):
+    def test_the_titles_of_every_catalog_without_an_answer_or_with_a_day_old_one_are_to_be_rated(self):
         now = 1e9
         self.trending((1, 'ko', None), (2, 'en', None), (3, 'ja', rated(8.5, '20,000')), (4, 'fr', rated(7.0, '1,000')),
                       (5, None, None), (6, 'de', None))
         self.store.replace_catalog('list:5', 'Mine', [make_title('movie', 7, 'T7', language='ko')], 1000.0, trend=False)
         self.store.mark('movie:6', 'seen', 3.0)
-        self.store.set_omdb('movie:3', rated(8.5, '20,000'), now - 6 * 86400)  # a recent answer stays
-        self.store.set_omdb('movie:4', rated(7.0, '1,000'), now - 8 * 86400)  # an old one is asked again
-        self.assertEqual(keys(self.store.to_rate(now)), ['movie:1', 'movie:4'])
+        self.store.db.run("UPDATE lib_titles SET imdb_id = 'tt' || tmdb_id WHERE omdb IS NOT NULL")  # an answered title has its id
+        self.store.set_omdb('movie:3', rated(8.5, '20,000'), now - 20 * 3600)  # a recent answer stays
+        self.store.set_omdb('movie:4', rated(7.0, '1,000'), now - 30 * 3600)  # one a day old is asked again
+        self.assertEqual(keys(self.store.to_rate(now)), ['movie:1', 'movie:7', 'movie:2', 'movie:5', 'movie:4'])
         self.assertEqual(set(self.store.to_rate(now)[0]), {'key', 'type', 'tmdb_id', 'imdb_id', 'lang', 'omdb_at'})
+
+    def test_the_foreign_titles_of_trending_that_are_hidden_until_rated_come_first(self):
+        self.trending((1, 'en', None), (2, None, None), (3, 'ko', None), (4, 'fr', None))
+        self.assertEqual(keys(self.store.to_rate(1e9)), ['movie:3', 'movie:4', 'movie:1', 'movie:2'])  # not in the chart's order
+
+    def test_the_oldest_answer_is_asked_first(self):
+        now = 1e9
+        self.trending((1, 'en', rated(7.0, '1')), (2, 'en', rated(7.0, '1')), (3, 'en', rated(7.0, '1')))
+        self.store.db.run("UPDATE lib_titles SET imdb_id = 'tt' || tmdb_id")
+        for ident, days in ((1, 3), (2, 5), (3, 2)):
+            self.store.set_omdb(f'movie:{ident}', rated(7.0, '1'), now - days * 86400)
+        self.assertEqual(keys(self.store.to_rate(now)), ['movie:2', 'movie:1', 'movie:3'])
+
+    def test_a_title_answered_with_nothing_because_it_has_no_imdb_id_is_asked_again_in_a_week_not_a_day(self):
+        now = 1e9
+        self.trending((1, 'en', {}))  # TMDb had no IMDb id for it: an answer of nothing
+        self.store.set_omdb('movie:1', {}, now - 2 * 86400)
+        self.assertEqual(self.store.to_rate(now), [])
+        self.store.set_omdb('movie:1', {}, now - 8 * 86400)
+        self.assertEqual(keys(self.store.to_rate(now)), ['movie:1'])
+
+    def test_a_title_in_two_catalogs_is_to_be_rated_once(self):
+        self.trending((1, 'en', None), (2, 'en', None))
+        self.store.replace_catalog('list:5', 'Mine', [make_title('movie', 2, 'T2'), make_title('movie', 3, 'T3')], 1000.0, trend=False)
+        self.assertEqual(sorted(keys(self.store.to_rate(1e9))), ['movie:1', 'movie:2', 'movie:3'])
 
     def test_a_library_made_before_the_language_column_gets_it_and_keeps_what_it_had(self):
         migrations = rt.MIGRATIONS + rt.LIBRARY_MIGRATIONS
@@ -503,6 +529,30 @@ class TestTheRowOfATitle(unittest.TestCase):
         row = self.row(make_title('tv', 4, 'Quiet', vote=0.0, votes=0, genre_ids=()))
         item = rt.discover_item(row, self.genres, '2026-12-04')
         self.assertEqual((item['line'], item['stars'], item['genre']), ('', None, []))
+
+
+class TestTheOmdbDay(unittest.TestCase):
+    """The IMDb ratings are asked again after a day, and the day's requests keep a reserve for the hover."""
+
+    def test_a_rating_is_due_after_a_day_or_when_never_asked_or_when_the_clock_went_back(self):
+        now = 1e9
+        self.assertEqual([rt.rating_due(at, now) for at in (None, now - 86399, now - 86400, now + 5)], [True, False, True, True])
+
+    def test_the_reserve_is_a_hundred_or_a_tenth_of_a_smaller_limit(self):
+        self.assertEqual([rt.omdb_reserve(limit) for limit in (1000, 2000, 500, 50, 5, 0)], [100, 100, 50, 5, 0, 0])
+
+    def test_a_reached_limit_is_said_whatever_waits(self):
+        self.assertIn("limit for today is reached", rt.omdb_limit_notice(0, 1000, 0))
+        self.assertIn("limit for today is reached", rt.omdb_limit_notice(0, 1000, 7))
+
+    def test_titles_that_wait_for_the_reserve_are_counted(self):
+        self.assertIn('nearly used: the IMDb ratings of 3 titles are asked again after midnight UTC', rt.omdb_limit_notice(90, 1000, 3))
+        self.assertIn('of 1 title are', rt.omdb_limit_notice(100, 1000, 1))
+
+    def test_nothing_is_said_without_a_reason(self):
+        self.assertIsNone(rt.omdb_limit_notice(500, 1000, 5))  # a pass that stopped at its cap, not at the limit
+        self.assertIsNone(rt.omdb_limit_notice(90, 1000, 0))  # the reserve is in use and nothing waits
+        self.assertIsNone(rt.omdb_limit_notice(0, 0, 0))  # a limit of 0 is the owner's: no requests at all
 
 
 class TestTheFindFilter(unittest.TestCase):

@@ -11,8 +11,9 @@ import time
 from ..config import leftover_media_settings, load_catalog_sources, load_media_settings, omdb_daily_limit, queue_list_id, tmdb_key
 from ..gi_env import Gdk, GLib, Gtk, Pango
 from ..library import (
-    FIND_KINDS, FIND_SORTS, FIND_STARS, GENRES_MAX_AGE, TMDB_ATTRIBUTION, FindFilter, catalog_due, check_start, details_due,
-    details_stale, discover_item, find_genres, hover_meta, is_kind, queue_snapshot, start_label, today,
+    FIND_KINDS, FIND_SORTS, FIND_STARS, GENRES_MAX_AGE, OMDB_PASS_MAX, TMDB_ATTRIBUTION, FindFilter, catalog_due, check_start,
+    details_due, details_stale, discover_item, find_genres, hover_meta, is_kind, omdb_limit_notice, omdb_reserve, queue_snapshot,
+    start_label, today,
 )
 from ..log import _log
 from ..network import run_when_online
@@ -33,6 +34,7 @@ class LibraryMixin(FollowingMixin):
         """`store` is a library.LibraryStore. Everything else is in memory only."""
         self.library = store
         self._omdb_quota = OmdbQuota(store.db, omdb_daily_limit)
+        self._omdb_waiting = 0  # titles the last pass did not ask OMDb about because the day's requests were used
         self._library_running = threading.Lock()  # held while a check runs
         self._library_details_lock = threading.Lock()  # guards the set below
         self._library_details_busy = set()  # titles whose details are being asked for
@@ -141,20 +143,36 @@ class LibraryMixin(FollowingMixin):
         self.library_notice = '; '.join(problems) or None
         GLib.idle_add(self._library_refresh_popup)
         self.start_library_follow()
-        if self._library_rate_foreign(token):  # what IMDb says may take titles out of Discover
+        if self._library_rate_titles(token):  # the stars of the rows, and what IMDb says may take titles out of Discover
             GLib.idle_add(self._library_refresh_popup)
 
-    def _library_rate_foreign(self, token):
-        """Asks for the IMDb rating of each title of trending that is in neither Romanian nor English and has none kept (or
-        one a week old), which is what Discover judges it by (`library.hidden_in_discover`: until it is rated, it is not
-        listed). Needs `omdb_key`; without it nothing is asked and those titles stay hidden. The first request that fails
-        (no network, the daily limit) ends the pass: what is not rated yet stays hidden. A title the hover is asking about
-        is left to the hover. True when something was kept."""
+    def omdb_notice(self):
+        """What Find says of the day's requests to OMDb (`library.omdb_limit_notice`): None without an `omdb_key`."""
+        if not load_media_settings()['omdb_key']:
+            return None
+        quota = self._omdb_quota
+        return omdb_limit_notice(quota.left(), quota.limit(), self._omdb_waiting)
+
+    def _library_rate_titles(self, token):
+        """Asks for the IMDb rating of the titles Find lists that have none kept or one a day old (`library.to_rate`: the ones
+        Discover hides until they are rated first, then the oldest answer first), so that the stars of a row, a minimum of
+        stars and the sort are IMDb's. At most OMDB_PASS_MAX titles a pass, and none once what is left of the day's requests is
+        the hover's reserve: the titles left are counted for the notice of Find. Needs `omdb_key`; without it nothing is asked
+        and the foreign titles of trending stay hidden. The first request that fails (no network, the daily limit) ends the
+        pass. A title the hover is asking about is left to the hover. True when something was kept or the notice changed."""
         omdb_key = load_media_settings()['omdb_key']
         if not omdb_key:
+            self._omdb_waiting = 0
             return False
-        store, changed = self.library, False
-        for row in store.to_rate(time.time()):
+        store, changed, quota = self.library, False, self._omdb_quota
+        notice, reserve, waiting = self.omdb_notice(), omdb_reserve(quota.limit()), 0
+        due = store.to_rate(time.time())
+        for n, row in enumerate(due):
+            if n >= OMDB_PASS_MAX:
+                break  # the rest are for the next pass
+            if quota.left() <= reserve:
+                waiting = len(due) - n
+                break
             key = row['key']
             with self._library_details_lock:
                 if key in self._library_details_busy:
@@ -168,7 +186,7 @@ class LibraryMixin(FollowingMixin):
                         continue  # TMDb not knowing a title is not an answer: it may know it tomorrow
                     store.set_details(key, details, time.time())
                     imdb_id = details.get('imdb_id')
-                # a title TMDb has no IMDb id for has no IMDb rating: that is an answer too, asked again in a week
+                # a title TMDb has no IMDb id for has no IMDb rating: that is an answer too, asked again in a week (`to_rate`)
                 store.set_omdb(key, read_omdb(omdb_key, imdb_id, self._omdb_quota) if imdb_id else {}, time.time())
                 changed = True
             except (TmdbError, OmdbError) as error:
@@ -177,7 +195,8 @@ class LibraryMixin(FollowingMixin):
             finally:
                 with self._library_details_lock:
                     self._library_details_busy.discard(key)
-        return changed
+        self._omdb_waiting = waiting
+        return changed or self.omdb_notice() != notice
 
     # ---- what the owner does ------------------------------------------------------
 
@@ -729,6 +748,9 @@ class LibraryAccordion:
             self.discover_listbox.add(self._notice_row(leftover))
         if self.parent.library_notice:
             self.discover_listbox.add(self._notice_row(self.parent.library_notice))
+        omdb_note = self.parent.omdb_notice()
+        if omdb_note:
+            self.discover_listbox.add(self._notice_row(omdb_note))
         store = self.parent.library
         rows = store.discover(self.parent._library_catalog_ids())
         genres, day = store.genres(), today()

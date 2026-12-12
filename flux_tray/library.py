@@ -112,6 +112,12 @@ DETAILS_MAX_AGE = 7 * 86400  # a title's details and OMDb's ratings are asked ag
 GENRES_MAX_AGE = 30 * 86400
 DAY = 86400
 WEEK = 7 * DAY
+# The IMDb rating of every title Find lists is asked in the background (the owner chose a day, 2026-12-12), so that the stars of a
+# row, a minimum of stars and the sort are IMDb's. A pass asks about at most OMDB_PASS_MAX titles and leaves OMDB_RESERVE of the
+# day's requests for the hover.
+OMDB_MAX_AGE = DAY
+OMDB_PASS_MAX = 100
+OMDB_RESERVE = 100
 ENDED = ('Ended', 'Canceled')  # TMDb's `status` of a show that will not have another episode
 NEAR_BEFORE, NEAR_AFTER = 1, 3  # the days around the air date of the next episode in which a site is asked at every check
 # TMDb's own words: its terms ask for this wherever its data is shown. (Its logo is not shown.)
@@ -170,6 +176,29 @@ def queue_events(previous, current):
 def catalog_due(read, now):
     """True when a catalog read at `read` (None: never) is to be read again."""
     return read is None or now - read >= CATALOG_MAX_AGE or read > now  # (a clock that went back is not trusted)
+
+
+def rating_due(at, now):
+    """True when the IMDb rating asked at `at` (None: never) is to be asked again by the background pass: after a day."""
+    return at is None or now - at >= OMDB_MAX_AGE or at > now
+
+
+def omdb_reserve(limit):
+    """How many of a day's `limit` requests the background pass leaves for the hover: OMDB_RESERVE, or a tenth of a smaller limit."""
+    return min(OMDB_RESERVE, limit // 10)
+
+
+def omdb_limit_notice(left, limit, waiting):
+    """What Find says when the day's requests to OMDb are used: `left` of the `limit` are left and `waiting` titles were not asked
+    for by the last pass because of it. None while there is no reason, and with a limit of 0 (the owner asked for no requests)."""
+    if limit <= 0:
+        return None
+    if left <= 0:
+        return "OMDb's limit for today is reached: IMDb ratings are asked again after midnight UTC."
+    if waiting and left <= omdb_reserve(limit):
+        return (f"OMDb's limit for today is nearly used: the IMDb ratings of {waiting} "
+                f"title{'' if waiting == 1 else 's'} are asked again after midnight UTC.")
+    return None
 
 
 def moved_places(previous_pos, pos, previous_moved):
@@ -516,13 +545,18 @@ class LibraryStore:
         return count
 
     def to_rate(self, now):
-        """The titles of the trending catalog, in its order, whose IMDb rating is to be asked so that Discover can judge
-        them: not in Romanian or English, not marked, with no OMDb answer kept or one a week old. Dicts with `key`, `type`,
-        `tmdb_id`, `imdb_id`."""
+        """The titles of the catalogs Find lists (not marked) whose IMDb rating is to be asked: none kept, or one a day old. First
+        the ones of trending that are in neither Romanian nor English and have no answer, which Discover hides until it has one;
+        then the oldest answer first, a title in a catalog's earlier place before a later one. Dicts with `key`, `type`,
+        `tmdb_id`, `imdb_id`, `lang`, `omdb_at`."""
         rows = self.db.all(
-            'SELECT t.key, t.type, t.tmdb_id, t.imdb_id, t.lang, t.omdb_at FROM lib_entries e JOIN lib_titles t ON t.key = e.key '
-            'WHERE e.catalog = ? AND NOT EXISTS (SELECT 1 FROM lib_marks m WHERE m.key = e.key) ORDER BY e.pos', (FILTERED_CATALOG,))
-        return [dict(r) for r in rows if is_foreign(r['lang']) and details_due(r['omdb_at'], now)]
+            'SELECT t.key, t.type, t.tmdb_id, t.imdb_id, t.lang, t.omdb_at, MIN(e.pos) AS pos, '
+            'MAX(e.catalog = ?) AS trending FROM lib_entries e JOIN lib_titles t ON t.key = e.key '
+            'WHERE NOT EXISTS (SELECT 1 FROM lib_marks m WHERE m.key = e.key) GROUP BY t.key', (FILTERED_CATALOG,))
+        # (a title TMDb has no IMDb id for was answered with nothing: asked again in a week, not a day, for it costs TMDb's details too)
+        due = [r for r in rows if (details_due if r['imdb_id'] is None and r['omdb_at'] is not None else rating_due)(r['omdb_at'], now)]
+        due.sort(key=lambda r: (not (r['trending'] and is_foreign(r['lang']) and r['omdb_at'] is None), r['omdb_at'] or 0, r['pos'], r['key']))
+        return [{name: r[name] for name in ('key', 'type', 'tmdb_id', 'imdb_id', 'lang', 'omdb_at')} for r in due]
 
     # -- what the owner did
 

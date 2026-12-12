@@ -1,4 +1,5 @@
 import copy
+import json
 import threading
 import time
 import unittest
@@ -903,19 +904,20 @@ def omdb_answer(rating, votes, ident):
 
 
 class TestTheRatingOfForeignTitles(LibraryCase):
-    """The check asks IMDb's rating of the titles of trending in neither Romanian nor English, which Discover judges them by."""
+    """The check asks IMDb's rating of the titles Find lists, a day apart: first those of trending in neither Romanian nor English,
+    which Discover judges them by, then the oldest answer; at most a hundred a pass, and the hover's reserve is left."""
 
     def setUp(self):
         super().setUp()
         page = [result('movie', 1, 'One', language='en'), result('movie', 2, 'Hit', language='ko'), result('movie', 3, 'Meh', language='ja'),
                 result('tv', 4, 'Ghost', language='fr'), result('movie', 5, 'No Id', language='de')]
-        self.omdb = {'tt2': omdb_answer('8.6', '20,000', 'tt2'), 'tt3': omdb_answer('7.2', '50,000', 'tt3'),
-                     'tt4': {'Response': 'False', 'Error': 'Incorrect IMDb ID.'}}
+        self.omdb = {'tt1': omdb_answer('6.5', '1,000', 'tt1'), 'tt2': omdb_answer('8.6', '20,000', 'tt2'),
+                     'tt3': omdb_answer('7.2', '50,000', 'tt3'), 'tt4': {'Response': 'False', 'Error': 'Incorrect IMDb ID.'}}
         self.routes = {
             '/3/trending/all/day': lambda q, h: (200, {'total_pages': 500, 'results': page if q['page'] == '1' else []}, {}),
             '/3/genre/movie/list': {'genres': [{'id': 18, 'name': 'Drama'}]},
             '/3/genre/tv/list': {'genres': [{'id': 10765, 'name': 'Sci-Fi & Fantasy'}]},
-            '/3/movie/2': {'id': 2, 'imdb_id': 'tt2'}, '/3/movie/3': {'id': 3, 'imdb_id': 'tt3'},
+            '/3/movie/1': {'id': 1, 'imdb_id': 'tt1'}, '/3/movie/2': {'id': 2, 'imdb_id': 'tt2'}, '/3/movie/3': {'id': 3, 'imdb_id': 'tt3'},
             '/3/tv/4': {'id': 4, 'external_ids': {'imdb_id': 'tt4'}}, '/3/movie/5': {'id': 5},
             '/': lambda q, h: (200, self.omdb[q['i']], {}),
         }
@@ -936,23 +938,28 @@ class TestTheRatingOfForeignTitles(LibraryCase):
         self.check()
         self.assertEqual(self.listed(), ['movie:1', 'movie:2'])  # 3 is rated 7.2, 4 is not on OMDb, 5 has no IMDb id
         self.assertEqual(self.store.discover_count(['trending']), 2)
-        self.assertEqual(sorted(q['i'] for q, _ in api.asked('/')), ['tt2', 'tt3', 'tt4'])  # not the English one, not the one with no id
+        self.assertEqual(sorted(q['i'] for q, _ in api.asked('/')), ['tt1', 'tt2', 'tt3', 'tt4'])  # the English one too; not the one with no id
         self.assertEqual([len(api.asked(f'/3/{kind}/{ident}')) for kind, ident in (('movie', 1), ('movie', 2), ('movie', 3), ('tv', 4), ('movie', 5))],
-                         [0, 1, 1, 1, 1])
+                         [1, 1, 1, 1, 1])
+        self.assertEqual(self.store.title('movie:1')['omdb_at'] is not None, True)  # the rows of Find show IMDb's number, not only the hidden ones
         self.run_idle()
         self.assertEqual(self.stub.refreshed, 2)  # once for the catalog, once for what IMDb said
         self.assertFalse(self.stub._library_running.locked())
 
-    def test_what_was_asked_is_not_asked_again_until_it_is_a_week_old(self):
+    def test_what_was_asked_is_asked_again_after_a_day_and_a_title_without_an_imdb_id_after_a_week(self):
         self.config()
         api = self.serving(self.routes)
         self.check()
         self.check()
-        self.assertEqual(len(api.asked('/')), 3)
+        self.assertEqual(len(api.asked('/')), 4)  # nothing is asked twice in a day
         self.assertEqual(len(api.asked('/3/movie/5')), 1)
+        self.store.db.run('UPDATE lib_titles SET omdb_at = ? WHERE omdb_at IS NOT NULL', (time.time() - 25 * 3600,))
+        self.check()
+        self.assertEqual(len(api.asked('/')), 8)
+        self.assertEqual(len(api.asked('/3/movie/5')), 1)  # the one with no IMDb id costs TMDb's details too: not asked for a week
         self.store.db.run('UPDATE lib_titles SET omdb_at = ? WHERE omdb_at IS NOT NULL', (time.time() - 8 * 86400,))
         self.check()
-        self.assertEqual(len(api.asked('/')), 6)
+        self.assertEqual(len(api.asked('/')), 12)
         self.assertEqual(len(api.asked('/3/movie/5')), 2)  # TMDb may have its IMDb id by now
         self.assertEqual(len(api.asked('/3/movie/2')), 1)  # it has it already
 
@@ -962,6 +969,8 @@ class TestTheRatingOfForeignTitles(LibraryCase):
         self.check()
         self.assertEqual(self.listed(), ['movie:1'])  # nothing can rate the others
         self.assertEqual(api.asked('/'), [])
+        self.store.db.put('omdb_quota', {'day': time.strftime('%Y-%m-%d', time.gmtime()), 'used': 1000})
+        self.assertIsNone(self.stub.omdb_notice())  # no key: no requests, so no limit to say
         self.assertEqual([p for p, _, _ in api.requests if p.startswith('/3/movie/') or p.startswith('/3/tv/')], [])
         self.run_idle()
         self.assertEqual(self.stub.refreshed, 1)
@@ -982,8 +991,9 @@ class TestTheRatingOfForeignTitles(LibraryCase):
         self.config('omdb_daily_limit=2\n')
         api = self.serving(self.routes)
         self.check()
-        self.assertEqual(sorted(q['i'] for q, _ in api.asked('/')), ['tt2', 'tt3'])
+        self.assertEqual(sorted(q['i'] for q, _ in api.asked('/')), ['tt2', 'tt3'])  # the hidden foreign ones come first
         self.assertEqual(self.listed(), ['movie:1', 'movie:2'])  # 3 was rated 7.2; 4 and 5 wait for tomorrow, hidden
+        self.assertIn('limit for today is reached', self.stub.omdb_notice())
 
     def test_a_title_tmdb_does_not_know_is_not_rated_and_the_others_still_are(self):
         self.config()
@@ -992,17 +1002,20 @@ class TestTheRatingOfForeignTitles(LibraryCase):
         self.check()
         self.assertEqual(self.listed(), ['movie:1'])  # 2 is not rated, so not listed; 3, 4 and 5 are rated and fall
         self.assertIsNone(self.store.title('movie:2')['omdb'])
-        self.assertEqual(sorted(q['i'] for q, _ in api.asked('/')), ['tt3', 'tt4'])
+        self.assertEqual(sorted(q['i'] for q, _ in api.asked('/')), ['tt1', 'tt3', 'tt4'])
         self.check()
         self.assertEqual(len(api.asked('/3/movie/2')), 2)  # asked again at the next check
 
-    def test_a_list_title_is_not_rated(self):
+    def test_a_list_title_is_rated_too_and_a_low_rating_does_not_hide_it(self):
         self.config('[catalogs]\ntrending\nlist:5|Mine\n')
         self.routes['/4/list/5'] = {'name': 'Mine', 'total_pages': 1, 'results': [result('movie', 99, 'Mine', language='ko')]}
+        self.routes['/3/movie/99'] = {'id': 99, 'imdb_id': 'tt99'}
+        self.omdb['tt99'] = omdb_answer('3.1', '40', 'tt99')
         api = self.serving(self.routes)
         self.check()
-        self.assertEqual(api.asked('/3/movie/99'), [])
-        self.assertEqual([r['key'] for r in self.store.discover(['list:5'])], ['movie:99'])
+        self.assertEqual([q['i'] for q, _ in api.asked('/') if q['i'] == 'tt99'], ['tt99'])
+        self.assertEqual(json.loads(self.store.title('movie:99')['omdb'])['imdb_rating'], 3.1)
+        self.assertEqual([r['key'] for r in self.store.discover(['list:5'])], ['movie:99'])  # a list is not judged: the owner chose it
 
     def test_a_title_the_hover_is_asking_about_is_left_to_it(self):
         self.config()
@@ -1011,7 +1024,63 @@ class TestTheRatingOfForeignTitles(LibraryCase):
         self.check()
         self.assertEqual(api.asked('/3/movie/2'), [])
         self.assertEqual(self.stub._library_details_busy, {'movie:2'})  # the pass took none of its own with it
-        self.assertEqual(sorted(q['i'] for q, _ in api.asked('/')), ['tt3', 'tt4'])
+        self.assertEqual(sorted(q['i'] for q, _ in api.asked('/')), ['tt1', 'tt3', 'tt4'])
+
+    def test_at_most_a_hundred_titles_are_asked_in_a_pass_and_the_rest_in_the_next(self):
+        self.config()
+        page = [result('movie', n, f'T{n}', language='en') for n in range(1, 131)]
+        self.routes['/3/trending/all/day'] = lambda q, h: (200, {'total_pages': 500, 'results': page if q['page'] == '1' else []}, {})
+        self.routes.update({f'/3/movie/{n}': {'id': n, 'imdb_id': f'tt{n}'} for n in range(1, 131)})
+        self.routes['/'] = lambda q, h: (200, omdb_answer('7.0', '1,000', q['i']), {})
+        api = self.serving(self.routes)
+        self.check()
+        self.assertEqual(len(api.asked('/')), 100)
+        self.check()
+        self.assertEqual(len(api.asked('/')), 130)  # the thirty left, none twice
+        self.assertEqual(len({q['i'] for q, _ in api.asked('/')}), 130)
+        self.check()
+        self.assertEqual(len(api.asked('/')), 130)
+
+    def test_the_reserve_is_left_for_the_hover_and_the_titles_left_are_said(self):
+        self.config('omdb_daily_limit=12\n')  # a reserve of 1
+        self.store.db.put('omdb_quota', {'day': time.strftime('%Y-%m-%d', time.gmtime()), 'used': 9})  # 3 left
+        api = self.serving(self.routes)
+        self.check()
+        self.assertEqual(len(api.asked('/')), 2)  # the third request would take the reserve
+        self.assertEqual(self.stub._omdb_waiting, 3)
+        self.assertIn('nearly used: the IMDb ratings of 3 titles are asked again after midnight UTC', self.stub.omdb_notice())
+        self.run_idle()
+        self.assertEqual(self.stub.refreshed, 2)
+
+    def test_a_notice_that_appears_refreshes_the_popup_though_nothing_was_kept(self):
+        self.config('omdb_daily_limit=12\n')
+        self.store.db.put('omdb_quota', {'day': time.strftime('%Y-%m-%d', time.gmtime()), 'used': 11})  # 1 left: the reserve's
+        api = self.serving(self.routes)
+        self.check()
+        self.assertEqual(api.asked('/'), [])
+        self.assertEqual(self.stub._omdb_waiting, 5)
+        self.run_idle()
+        self.assertEqual(self.stub.refreshed, 2)  # once for the catalog, once for the notice
+
+    def test_a_pass_that_finds_nothing_to_ask_does_not_keep_an_old_count_of_waiting_titles(self):
+        self.config()
+        self.serving(self.routes)
+        self.stub._omdb_waiting = 4
+        self.check()
+        self.assertEqual(self.stub._omdb_waiting, 0)
+        self.assertIsNone(self.stub.omdb_notice())
+
+    @REAL_GTK
+    def test_find_says_when_the_limit_is_reached(self):
+        self.config('omdb_daily_limit=2\n')
+        self.serving(self.routes)
+        self.check()
+        accordion = rt.LibraryAccordion(self.stub)
+        header, revealer = accordion.build()
+        self.stub._media_accordion = accordion
+        accordion.expand()
+        notices = [label_texts(row)[0] for row in accordion.discover_listbox.get_children() if not hasattr(row, 'discovery_item')]
+        self.assertEqual(notices, ["OMDb's limit for today is reached: IMDb ratings are asked again after midnight UTC."])
 
 
 class TestWhatThePopupAsks(LibraryCase):
