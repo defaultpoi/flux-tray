@@ -329,7 +329,7 @@ class TestNoticeOfTheNewSection(PodcastCase):
         self.assertIn('1 line is still in [media]', text)
         self.assertIn('Old Pod', text)
         self.assertIn('[podcasts]', text)
-        self.assertIn('Discover', text)
+        self.assertIn('Find', text)
 
     def test_a_line_without_a_name_is_named_by_its_address_and_many_are_counted(self):
         self.leftover_media_sources.return_value = [(f'https://old.example/{n}.xml', None if n == 0 else f'Pod {n}') for n in range(7)]

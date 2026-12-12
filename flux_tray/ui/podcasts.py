@@ -440,7 +440,7 @@ class PodcastsMixin:
         shown = ', '.join(names[:NOTICE_NAMES_SHOWN]) + (f' and {len(names) - NOTICE_NAMES_SHOWN} more' if len(names) > NOTICE_NAMES_SHOWN else '')
         text = (f'{_count_text(len(names), "line is", "lines are")} still in [media], where '
                 f'{"it is" if len(names) == 1 else "they are"} not read any more: {shown}. '
-                'Move a podcast to [podcasts] in config.conf; a series or a film is tracked from Discover.')
+                'Move a podcast to [podcasts] in config.conf; a series or a film is tracked from the Find tab.')
         if self._podcast_notice_logged != names:
             self._podcast_notice_logged = names
             _log(text)

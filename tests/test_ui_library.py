@@ -147,7 +147,7 @@ class TestTheAccordion(LibraryCase):
         for listbox in (self.accordion.discover_listbox, self.accordion.track_listbox, self.accordion.dismissed_listbox):
             self.assertEqual(self.rows(listbox), [])
         self.assertEqual([self.accordion._tab_labels[i].get_text() for i in range(4)],
-                         ['Watch', 'Discover (3)', 'Track (2)', 'Seen (1)'])
+                         ['Watch', 'Find (3)', 'Track (2)', 'Seen (1)'])
         self.assertEqual(self.accordion.header_label.get_text(), 'Movies (0 - 3)')  # Watch's rows, then Discover's
 
     def test_opening_it_makes_the_rows_of_the_three_tabs(self):
@@ -167,7 +167,7 @@ class TestTheAccordion(LibraryCase):
         self.accordion.collapse()
         self.accordion.refresh()
         self.assertEqual(self.rows(self.accordion.discover_listbox), [])
-        self.assertEqual(self.accordion._tab_labels[1].get_text(), 'Discover (1)')
+        self.assertEqual(self.accordion._tab_labels[1].get_text(), 'Find (1)')
 
     def test_a_discover_row_is_the_old_row_with_its_places_title_and_line(self):
         self.accordion.expand()
@@ -191,7 +191,7 @@ class TestTheAccordion(LibraryCase):
         self.assertEqual(self.store.mark_of('tv:2')['state'], 'track')
         self.assertEqual([r.discovery_item['title'] for r in self.rows(self.accordion.discover_listbox)], ['Gamma', 'Alpha'])
         self.assertEqual([r.track_key for r in self.rows(self.accordion.track_listbox)], ['tv:2', 'tv:5', 'movie:4'])
-        self.assertEqual(self.accordion._tab_labels[1].get_text(), 'Discover (2)')
+        self.assertEqual(self.accordion._tab_labels[1].get_text(), 'Find (2)')
         self.assertEqual(self.accordion._tab_labels[2].get_text(), 'Track (3)')
         self.assertEqual(self.accordion.header_label.get_text(), 'Movies (0 - 2)')
 
@@ -241,7 +241,7 @@ class TestTheAccordion(LibraryCase):
         self.assertFalse(first.get_activatable())
         self.accordion._on_discover_row_activated(None, first)  # nothing to choose
         self.assertEqual(self.store.discover_count(['trending']), 3)
-        self.assertEqual(self.accordion._tab_labels[1].get_text(), 'Discover (3)')  # the notice is not counted
+        self.assertEqual(self.accordion._tab_labels[1].get_text(), 'Find (3)')  # the notice is not counted
 
     def test_what_a_tab_lists_is_read_from_the_catalogs_in_the_config(self):
         self.store.replace_catalog('list:9', 'Mine', [title('movie', 9, 'Nine')], 3.0, trend=False)
@@ -306,12 +306,15 @@ class TestTheHeader(LibraryCase):
         self.store.merge_episodes('movie:4', [{**site_episode(None, None, 'Delta'), 'season': None, 'episode': None}])
         self.store.set_page('movie:4', 'fsonline_one', 'https://site/delta', 'Delta', 1.0)
         self.assertEqual(self.header_text(), 'Movies (1 - 3)')
-        self.assertEqual([self.accordion._tab_labels[i].get_text() for i in (0, 1)], ['Watch (1)', 'Discover (3)'])
+        self.assertEqual([self.accordion._tab_labels[i].get_text() for i in (0, 1)], ['Watch (1)', 'Find (3)'])
+
+    def test_the_four_tabs_are_called_watch_find_track_and_seen(self):
+        self.assertEqual([self.accordion._tab_labels[i].get_text() for i in range(4)], ['Watch', 'Find', 'Track', 'Seen'])  # as built
 
     def test_the_counts_of_the_tabs_are_as_big_and_bold_as_their_names(self):
         self.store.replace_catalog('trending', 'Trending', [title('movie', 1, 'Alpha', vote=8.0)], 1.0)
         self.accordion.refresh()
-        self.assertEqual(self.accordion._tab_labels[1].get_label(), '<b>Discover (1)</b>')  # one bold run
+        self.assertEqual(self.accordion._tab_labels[1].get_label(), '<b>Find (1)</b>')  # one bold run
         self.assertEqual(self.accordion._tab_labels[0].get_label(), '<b>Watch</b>')  # and nothing to count stays plain
 
     def test_the_numbers_are_as_big_and_bold_as_the_name(self):

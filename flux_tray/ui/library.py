@@ -22,7 +22,7 @@ from ..watching import track_line
 from .following import FollowingMixin
 from .rows import MEDIA_MARKER_COLORS, _destroy_rows, create_metadata_tooltip, media_accordion_height
 
-NO_KEY_NOTICE = 'Discover needs tmdb_key in [media] (the API Read Access Token of themoviedb.org).'
+NO_KEY_NOTICE = 'Find needs tmdb_key in [media] (the API Read Access Token of themoviedb.org).'
 
 
 class LibraryMixin(FollowingMixin):
@@ -346,7 +346,7 @@ class LibraryMixin(FollowingMixin):
 
 class LibraryAccordion:
     """The Movies accordion (it was called Media): a slide-up accordion (Gtk.Revealer) with a Gtk.Notebook of four tabs, Watch (what can be watched
-    or is downloading), Discover (the catalogs), Track (what is looked for and followed) and Seen (what was seen; a click
+    or is downloading), Discover (the catalogs; its tab says `Find`, which is shorter), Track (what is looked for and followed) and Seen (what was seen; a click
     tracks it again). It is collapsed by default and its header, `Movies (6 - 20)`, shows the rows of Watch and then those
     of Discover. The rows of Discover, Track and Seen are made when the accordion is opened, not each time the popup is
     built: a popup that is built with it closed asks the store for counts only."""
@@ -437,7 +437,7 @@ class LibraryAccordion:
         self.discover_scroller = Gtk.ScrolledWindow()
         self.discover_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.discover_scroller.add(self.discover_listbox)
-        self._add_tab(self.discover_scroller, 'Discover', 1)
+        self._add_tab(self.discover_scroller, 'Find', 1)  # (the Discover tab: Find is shorter, the four tabs share a narrow popup)
 
         # Tab 2: Track - titles being looked for and series being followed
         self.track_listbox = Gtk.ListBox()
@@ -662,7 +662,7 @@ class LibraryAccordion:
     def _update_tab_counts(self):
         counts = self._counts()
         for index, label in self._tab_labels.items():
-            title = ['Watch', 'Discover', 'Track', 'Seen'][index]
+            title = ['Watch', 'Find', 'Track', 'Seen'][index]
             if counts[index] > 0:
                 label.set_markup(f'<b>{title} ({counts[index]})</b>')  # the numbers as big and bold as the name
             else:
