@@ -308,6 +308,12 @@ class TestTheHeader(LibraryCase):
         self.assertEqual(self.header_text(), 'Movies (1 - 3)')
         self.assertEqual([self.accordion._tab_labels[i].get_text() for i in (0, 1)], ['Watch (1)', 'Discover (3)'])
 
+    def test_the_numbers_are_as_big_and_bold_as_the_name(self):
+        self.store.replace_catalog('trending', 'Trending', [title('movie', 1, 'Alpha', vote=8.0)], 1.0)
+        self.accordion.refresh()
+        markup = self.accordion.header_label.get_label()
+        self.assertEqual(markup, '<b>Movies (0 - 1)</b>')  # one bold run: no smaller or lighter span for the numbers
+
 
 @REAL_GTK
 class TestTheWatchAndTrackTabs(LibraryCase):

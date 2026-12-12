@@ -655,7 +655,7 @@ class LibraryAccordion:
     def _update_header_label(self):
         counts = self._counts()
         if counts[0] + counts[1] > 0:  # Watch's rows, then Discover's: `Movies (6 - 20)`
-            self.header_label.set_markup(f'<b>Movies</b> <span size="small">({counts[0]} - {counts[1]})</span>')
+            self.header_label.set_markup(f'<b>Movies ({counts[0]} - {counts[1]})</b>')  # the numbers as big and bold as the name
         else:
             self.header_label.set_markup('<b>Movies</b>')
 
