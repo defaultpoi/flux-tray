@@ -242,14 +242,22 @@ def discover_item(row, genres, today):
 
 FIND_KINDS = (('all', 'All'), ('movie', 'Movies'), ('series', 'Series'))
 FIND_STARS = (6, 7, 7.5, 8)  # the minimums of stars the Find filter offers
+FIND_SORTS = (('chart', 'Chart order'), ('stars', 'Stars ↓'))  # the order of Find's list: the catalog's own, or the most stars first
+
+
+def is_kind(kind, library_type):
+    """True when a title of `library_type` (`movie`; `tv` or `series` for a show) is of `kind` (`all`, `movie` or `series`): the
+    switch of Find and of Track."""
+    return kind == 'all' or (kind == 'movie') == (library_type == 'movie')
 
 
 class FindFilter:
     """What the Find tab is narrowed to: a kind (`all`, `movie` or `series`), one genre by its name and a minimum of stars.
-    The app keeps one, so a popup that is built again keeps it; it is not kept on disk."""
+    The app keeps one, so a popup that is built again keeps it; it is not kept on disk. It also has the order of the list
+    (`sort`: `chart`, the catalog's own, or `stars`), which narrows nothing."""
 
     def __init__(self):
-        self.kind, self.genre, self.stars = 'all', None, None
+        self.kind, self.genre, self.stars, self.sort = 'all', None, None, 'chart'
 
     @property
     def active(self):
@@ -263,6 +271,13 @@ class FindFilter:
         if self.genre and self.genre not in item['genre']:
             return False
         return self.stars is None or (item['stars'] is not None and item['stars'] >= self.stars)
+
+    def ordered(self, items):
+        """`items` of `discover_item` in the order of `sort`: as they come (the chart's), or the most stars first with the ones that
+        show none last; titles with the same stars keep the chart's order."""
+        if self.sort != 'stars':
+            return list(items)
+        return sorted(items, key=lambda item: -(item['stars'] or 0))  # a title with no stars is 0: stars are never 0 when shown
 
     def clear_extras(self):
         """Back to any genre and any stars; the kind is the switch's own."""

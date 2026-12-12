@@ -556,6 +556,28 @@ class TestTheFindFilter(unittest.TestCase):
         self.filter.clear_extras()
         self.assertEqual((self.filter.kind, self.filter.genre, self.filter.stars, self.filter.active), ('series', None, None, True))
 
+    def test_the_chart_order_is_kept_unless_sorted_by_stars(self):
+        self.assertEqual(self.filter.ordered(self.items), self.items)
+        self.filter.sort = 'stars'
+        self.assertEqual([self.items.index(i) for i in self.filter.ordered(self.items)], [3, 0, 4, 1, 2])  # 9.0 8.4 7.0 6.5, none last
+
+    def test_titles_with_the_same_stars_keep_the_chart_order(self):
+        items = [{'type': 'movie', 'stars': 7.0, 'genre': [], 'n': n} for n in (1, 2, 3)]
+        items.insert(1, {'type': 'movie', 'stars': 8.0, 'genre': [], 'n': 0})
+        self.filter.sort = 'stars'
+        self.assertEqual([i['n'] for i in self.filter.ordered(items)], [0, 1, 2, 3])
+
+    def test_a_sort_narrows_nothing_and_clearing_leaves_it(self):
+        self.filter.sort = 'stars'
+        self.assertEqual((self.listed(), self.filter.active, self.filter.label()), ([0, 1, 2, 3, 4], False, 'Filter'))
+        self.filter.genre = 'Drama'
+        self.filter.clear_extras()
+        self.assertEqual(self.filter.sort, 'stars')
+
+    def test_a_library_type_is_of_a_kind(self):
+        self.assertEqual([rt.is_kind(kind, kind_of) for kind in ('all', 'movie', 'series') for kind_of in ('movie', 'tv', 'series')],
+                         [True, True, True, True, False, False, False, True, True])  # Track says `tv`, Find says `series`
+
     def test_the_genres_offered_are_those_of_the_kind_in_alphabetical_order(self):
         self.items.append({'type': 'movie', 'stars': 7.0, 'genre': ['Épopée', 'Action']})
         self.assertEqual(rt.find_genres(self.items, 'all'), ['Action', 'Comedy', 'Crime', 'Drama', 'Épopée', 'Thriller'])

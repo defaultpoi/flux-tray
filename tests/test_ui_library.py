@@ -1113,7 +1113,7 @@ class TestTheFindBar(LibraryCase):
 
     def test_a_minimum_of_stars_lists_what_shows_that_many_and_not_what_shows_none(self):
         content = self.accordion._filter_content(mock.Mock())
-        self.assertEqual([b.get_label() for b in find_all(content, rt.Gtk.RadioButton)][:5], ['Any', '6+', '7+', '7.5+', '8+'])
+        self.assertEqual([b.get_label() for b in find_all(content, rt.Gtk.RadioButton)][2:7], ['Any', '6+', '7+', '7.5+', '8+'])
         self.choose(content, '7+')
         self.assertEqual(self.listed(), ['Alpha', 'Beta', 'Delta'])  # Gamma's 6.0 is out, and Epsilon shows a day, not stars
         self.assertEqual((self.accordion.filter_label.get_text(), self.accordion.find_count.get_text()), ('⭐7+', '3 of 5'))
@@ -1123,11 +1123,11 @@ class TestTheFindBar(LibraryCase):
         self.assertEqual(len(self.listed()), 5)
 
     def test_the_genres_offered_are_those_of_the_kind_and_one_narrows_the_list(self):
-        self.assertEqual([b.get_label() for b in find_all(self.accordion._filter_content(mock.Mock()), rt.Gtk.RadioButton)][5:],
+        self.assertEqual([b.get_label() for b in find_all(self.accordion._filter_content(mock.Mock()), rt.Gtk.RadioButton)][7:],
                          ['Any genre', 'Comedy', 'Crime', 'Drama'])
         self.accordion._kind_buttons['movie'].set_active(True)
         content = self.accordion._filter_content(mock.Mock())
-        self.assertEqual([b.get_label() for b in find_all(content, rt.Gtk.RadioButton)][5:], ['Any genre', 'Comedy', 'Drama'])  # no Crime film
+        self.assertEqual([b.get_label() for b in find_all(content, rt.Gtk.RadioButton)][7:], ['Any genre', 'Comedy', 'Drama'])  # no Crime film
         self.choose(content, 'Comedy')
         self.assertEqual((self.listed(), self.accordion.filter_label.get_text()), (['Gamma'], 'Comedy'))
 
@@ -1148,7 +1148,7 @@ class TestTheFindBar(LibraryCase):
         self.choose(self.accordion._filter_content(mock.Mock()), 'Crime')
         self.accordion._kind_buttons['movie'].set_active(True)  # no film is Crime
         self.assertEqual(self.listed(), [])
-        names = [b.get_label() for b in find_all(self.accordion._filter_content(mock.Mock()), rt.Gtk.RadioButton)][5:]
+        names = [b.get_label() for b in find_all(self.accordion._filter_content(mock.Mock()), rt.Gtk.RadioButton)][7:]
         self.assertEqual(names, ['Any genre', 'Crime', 'Comedy', 'Drama'])
 
     def test_clear_takes_off_the_genre_and_the_stars_and_leaves_the_kind(self):
@@ -1184,8 +1184,32 @@ class TestTheFindBar(LibraryCase):
         delta = self.accordion.discover_listbox.get_children()[1]
         self.accordion._on_discover_row_activated(None, delta)
         self.assertEqual((self.listed(), self.accordion.find_count.get_text()), (['Beta'], '1 of 4'))
-        names = [b.get_label() for b in find_all(self.accordion._filter_content(mock.Mock()), rt.Gtk.RadioButton)][5:]
+        names = [b.get_label() for b in find_all(self.accordion._filter_content(mock.Mock()), rt.Gtk.RadioButton)][7:]
         self.assertEqual(names, ['Any genre', 'Drama'])  # Delta's Comedy and Crime went with it
+
+    def test_the_popover_sorts_the_list_by_stars_and_says_so_on_the_right(self):
+        content = self.accordion._filter_content(mock.Mock())
+        self.assertEqual([b.get_label() for b in find_all(content, rt.Gtk.RadioButton)][:2], ['Chart order', 'Stars ↓'])
+        self.choose(content, 'Stars ↓')
+        self.assertEqual(self.listed(), ['Beta', 'Alpha', 'Delta', 'Gamma', 'Epsilon'])  # 9.0 8.0 7.2 6.0, and the one with none last
+        self.assertEqual(self.accordion.find_count.get_text(), 'by stars')  # nothing is narrowed
+        self.assertEqual(self.accordion.filter_label.get_text(), 'Filter')
+        self.choose(content, 'Chart order')
+        self.assertEqual((self.listed(), self.accordion.find_count.get_text()), (['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon'], ''))
+
+    def test_the_sort_goes_with_the_filter_and_survives_clear_and_a_popup_built_again(self):
+        self.accordion._kind_buttons['series'].set_active(True)
+        content = self.accordion._filter_content(mock.Mock())
+        self.choose(content, 'Stars ↓')
+        self.choose(content, '8+')
+        self.assertEqual((self.listed(), self.accordion.find_count.get_text()), (['Beta'], '1 of 5 · by stars'))
+        self.accordion._on_filter_clear(None, mock.Mock())
+        self.assertEqual((self.listed(), self.accordion.find_count.get_text()), (['Beta', 'Delta'], '2 of 5 · by stars'))
+        again = rt.LibraryAccordion(self.stub)
+        again.build()
+        again.expand()
+        self.assertEqual([r.discovery_item['title'] for r in again.discover_listbox.get_children()], ['Beta', 'Delta'])
+        self.assertTrue(find_all(again._filter_content(mock.Mock()), rt.Gtk.RadioButton)[1].get_active())  # `Stars ↓` shows pressed
 
     def test_the_filter_button_opens_a_popover_the_popup_stays_under(self):
         button = find_buttons(self.accordion.discover_page)[0]
@@ -1205,6 +1229,58 @@ class TestTheFindBar(LibraryCase):
         self.accordion.refresh()
         row = self.accordion.dismissed_listbox.get_children()[0]
         self.assertEqual(label_texts(row), ['', 'Beta', 'SERIES', '⭐ 9.0 🎭 Drama'])  # the empty one is the cell of the move
+
+
+@REAL_GTK
+class TestTheTrackSwitch(LibraryCase):
+    """Above Track's list: the switch All | Movies | Series (Echo and Foxtrot are shows, Delta a film)."""
+
+    def setUp(self):
+        super().setUp()
+        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
+        self.store.upsert_titles([title('tv', 20, 'Echo'), title('movie', 21, 'Delta'), title('tv', 22, 'Foxtrot')], 1.0)
+        for key, start in (('tv:20', (2, 5)), ('movie:21', None), ('tv:22', (1, 1))):
+            self.store.mark(key, 'track', 5.0, start)
+        self.accordion = rt.LibraryAccordion(self.stub)
+        self.header, self.revealer = self.accordion.build()
+        self.stub._media_accordion = self.accordion
+        self.accordion.expand()
+
+    def listed(self):
+        return [label_texts(row)[0] for row in self.accordion.track_listbox.get_children() if hasattr(row, 'track_key')]
+
+    def test_the_bar_is_above_the_list_and_everything_is_listed_at_first(self):
+        children = self.accordion.track_page.get_children()
+        self.assertEqual(children, [children[0], self.accordion.track_scroller])
+        self.assertEqual([b.get_label() for b in self.accordion._track_kind_buttons.values()], ['All', 'Movies', 'Series'])
+        self.assertEqual((self.listed(), self.accordion.track_count.get_text()), (['Delta', 'Echo', 'Foxtrot'], ''))
+
+    def test_the_switch_lists_only_movies_or_only_series_and_the_tab_count_stays(self):
+        self.accordion._track_kind_buttons['movie'].set_active(True)
+        self.assertEqual((self.listed(), self.accordion.track_count.get_text()), (['Delta'], '1 of 3'))
+        self.assertEqual(self.accordion._tab_labels[2].get_text(), 'Track (3)')
+        self.accordion._track_kind_buttons['series'].set_active(True)
+        self.assertEqual((self.listed(), self.accordion.track_count.get_text()), (['Echo', 'Foxtrot'], '2 of 3'))
+        self.accordion._track_kind_buttons['all'].set_active(True)
+        self.assertEqual((len(self.listed()), self.accordion.track_count.get_text()), (3, ''))
+
+    def test_a_switch_that_leaves_nothing_says_so(self):
+        self.store.db.run("DELETE FROM lib_marks WHERE key != 'movie:21'")  # only the film is tracked
+        self.accordion.refresh()
+        self.accordion._track_kind_buttons['series'].set_active(True)
+        notice = self.accordion.track_listbox.get_children()[0]
+        self.assertEqual(label_texts(notice), ['Nothing matches the switch.'])
+        self.assertEqual(self.accordion.track_count.get_text(), '0 of 1')
+
+    def test_the_switch_is_the_apps_so_a_popup_built_again_keeps_it_and_closing_clears_the_count(self):
+        self.accordion._track_kind_buttons['series'].set_active(True)
+        again = rt.LibraryAccordion(self.stub)
+        again.build()
+        self.assertTrue(again._track_kind_buttons['series'].get_active())
+        self.accordion.collapse()
+        self.accordion.refresh()
+        self.assertEqual(self.accordion.track_count.get_text(), '')
+        self.assertEqual(self.stub.track_kind, 'series')
 
 
 class TestTheKindTag(unittest.TestCase):

@@ -11,8 +11,8 @@ import time
 from ..config import leftover_media_settings, load_catalog_sources, load_media_settings, omdb_daily_limit, queue_list_id, tmdb_key
 from ..gi_env import Gdk, GLib, Gtk, Pango
 from ..library import (
-    FIND_KINDS, FIND_STARS, GENRES_MAX_AGE, TMDB_ATTRIBUTION, FindFilter, catalog_due, check_start, details_due, details_stale,
-    discover_item, find_genres, hover_meta, queue_snapshot, start_label, today,
+    FIND_KINDS, FIND_SORTS, FIND_STARS, GENRES_MAX_AGE, TMDB_ATTRIBUTION, FindFilter, catalog_due, check_start, details_due,
+    details_stale, discover_item, find_genres, hover_meta, is_kind, queue_snapshot, start_label, today,
 )
 from ..log import _log
 from ..network import run_when_online
@@ -38,6 +38,7 @@ class LibraryMixin(FollowingMixin):
         self._library_details_busy = set()  # titles whose details are being asked for
         self.library_notice = None  # why Discover may be empty: no key, a key TMDb refuses, a list it cannot read
         self.find_filter = FindFilter()  # what Find is narrowed to; here, so that a popup built again keeps it
+        self.track_kind = 'all'  # the switch of Track: all, movie or series
         self._library_leftovers_logged = None  # the settings of the old media code the log has already named
         self.init_following()
 
@@ -358,6 +359,8 @@ class LibraryAccordion:
         self.parent = parent  # The PopupMixin instance
         if not hasattr(parent, 'find_filter'):
             parent.find_filter = FindFilter()
+        if not hasattr(parent, 'track_kind'):
+            parent.track_kind = 'all'
         self.revealer = None
         self.notebook = None
         self.header_button = None
@@ -365,6 +368,9 @@ class LibraryAccordion:
         self.watch_scroller = None
         self.discover_scroller = None
         self.discover_page = None  # the bar and the scroller of Find
+        self.track_page = None  # the bar and the scroller of Track
+        self._track_kind_buttons = {}
+        self.track_count = None
         self.dismissed_scroller = None
         self.track_scroller = None
         self.watch_listbox = None
@@ -460,7 +466,10 @@ class LibraryAccordion:
         self.track_scroller = Gtk.ScrolledWindow()
         self.track_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.track_scroller.add(self.track_listbox)
-        self._add_tab(self.track_scroller, 'Track', 2)
+        self.track_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.track_page.pack_start(self._build_track_bar(), False, False, 0)
+        self.track_page.pack_start(self.track_scroller, True, True, 0)
+        self._add_tab(self.track_page, 'Track', 2)
 
         # Tab 3: Seen - titles that were dismissed; a click puts one back on the watch list (Track)
         self.dismissed_listbox = Gtk.ListBox()
@@ -657,6 +666,7 @@ class LibraryAccordion:
                 _destroy_rows(listbox)
             self._find_items = []
             self._update_find_bar()
+            self._update_track_bar(0, 0)
             self._built = False
         self._update_tab_counts()
         self._update_header_label()
@@ -723,11 +733,11 @@ class LibraryAccordion:
         rows = store.discover(self.parent._library_catalog_ids())
         genres, day = store.genres(), today()
         self._find_items = [discover_item(data, genres, day) for data in rows]
+        by_key = {item['_cache_key']: data for data, item in zip(rows, self._find_items)}
         listed = 0
-        for data, item in zip(rows, self._find_items):
-            if self.filter.matches(item):
-                self.discover_listbox.add(self._library_row(data, item))
-                listed += 1
+        for item in self.filter.ordered(i for i in self._find_items if self.filter.matches(i)):
+            self.discover_listbox.add(self._library_row(by_key[item['_cache_key']], item))
+            listed += 1
         if self._find_items and not listed:
             self.discover_listbox.add(self._notice_row('Nothing matches the filter.'))
         self.discover_listbox.show_all()
@@ -745,13 +755,25 @@ class LibraryAccordion:
         self._clear_listbox(self.track_listbox)
         store = self.parent.library
         counts = store.watch_counts()
+        total = shown = 0
         for item in store.following():
             listed = counts.get(item['key'], (0, 0, 0))[2]
             if item['type'] == 'movie' and listed:
                 continue  # a film that a site has is in Watch, not here
-            self.track_listbox.add(self._library_track_row(item, listed))
+            total += 1
+            if is_kind(self.parent.track_kind, item['type']):
+                self.track_listbox.add(self._library_track_row(item, listed))
+                shown += 1
+        if total and not shown:
+            self.track_listbox.add(self._notice_row('Nothing matches the switch.'))
         self.track_listbox.show_all()
+        self._update_track_bar(shown, total)
         self._update_tab_counts()
+
+    def _update_track_bar(self, shown, total):
+        """`1 of 2` on the right of Track's bar while the switch narrows its list."""
+        narrowed = self.parent.track_kind != 'all' and total
+        self.track_count.set_text(f'{shown} of {total}' if narrowed else '')
 
     def _library_track_row(self, data, listed):
         """A tracked title: what it is, where it is followed or why not yet, a button for where a show is started from, and a
@@ -818,24 +840,8 @@ class LibraryAccordion:
     def _build_find_bar(self):
         """The bar above Find's list: the switch of the kind, the Filter button (genre and stars, in a popover) and, while a
         filter is set, how many titles are listed of how many."""
-        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        bar.get_style_context().add_class('find-bar')  # roomier buttons than the popup's 1px: POPUP_CSS
-        bar.set_margin_start(6)
-        bar.set_margin_end(6)
-        bar.set_margin_top(3)
-        bar.set_margin_bottom(3)
-        switch = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-        switch.get_style_context().add_class('linked')
-        group = None
-        for kind, text in FIND_KINDS:
-            button = Gtk.RadioButton.new_with_label_from_widget(group, text)
-            button.set_mode(False)  # a toggle button, not a radio dot
-            group = group or button
-            if kind == self.filter.kind:
-                button.set_active(True)
-            button.connect('toggled', self._on_kind_toggled, kind)  # after the state is set: building is not a choice
-            self._kind_buttons[kind] = button
-            switch.pack_start(button, False, False, 0)
+        bar = self._new_list_bar()
+        switch, self._kind_buttons = self._build_kind_switch(self.filter.kind, self._on_kind_toggled)
         bar.pack_start(switch, False, False, 0)
 
         button = Gtk.Button()
@@ -857,17 +863,69 @@ class LibraryAccordion:
         self._update_find_bar()
         return bar
 
+    def _new_list_bar(self):
+        """The bar above the list of Find or of Track."""
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        bar.get_style_context().add_class('list-bar')  # roomier buttons than the popup's 1px: POPUP_CSS
+        bar.set_margin_start(6)
+        bar.set_margin_end(6)
+        bar.set_margin_top(3)
+        bar.set_margin_bottom(3)
+        return bar
+
+    @staticmethod
+    def _build_kind_switch(current, on_toggled):
+        """The switch All | Movies | Series as a box of toggle buttons and the buttons by kind; `on_toggled(button, kind)` is
+        connected once `current` is set, because building is not a choice."""
+        switch = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        switch.get_style_context().add_class('linked')
+        buttons, group = {}, None
+        for kind, text in FIND_KINDS:
+            button = Gtk.RadioButton.new_with_label_from_widget(group, text)
+            button.set_mode(False)  # a toggle button, not a radio dot
+            group = group or button
+            if kind == current:
+                button.set_active(True)
+            button.connect('toggled', on_toggled, kind)
+            buttons[kind] = button
+            switch.pack_start(button, False, False, 0)
+        return switch, buttons
+
+    def _build_track_bar(self):
+        """The bar above Track's list: the switch of the kind and, while it narrows the list, `1 of 2`."""
+        bar = self._new_list_bar()
+        switch, self._track_kind_buttons = self._build_kind_switch(self.parent.track_kind, self._on_track_kind_toggled)
+        bar.pack_start(switch, False, False, 0)
+        self.track_count = Gtk.Label()
+        self.track_count.set_xalign(1)
+        self.track_count.set_hexpand(True)
+        self.track_count.get_style_context().add_class('menu-text')
+        bar.pack_start(self.track_count, True, True, 0)
+        return bar
+
+    def _on_track_kind_toggled(self, button, kind):
+        if button.get_active() and self.parent.track_kind != kind:
+            self.parent.track_kind = kind
+            self._refresh_track_tab()
+
     def _update_find_bar(self):
-        """What the Filter button says, and `12 of 20` while a filter is set and Find has rows."""
+        """What the Filter button says, and on the right `12 of 20` while a filter is set and Find has rows, then `by stars` when
+        the list is sorted."""
         flt = self.filter
         self.filter_label.set_text(flt.label())
         listed = sum(1 for row in self.discover_listbox.get_children() if hasattr(row, 'discovery_item'))
         total = len(self._find_items)
-        self.find_count.set_text(f'{listed} of {total}' if flt.active and total else '')
+        parts = [f'{listed} of {total}' if flt.active and total else '', 'by stars' if flt.sort == 'stars' else '']
+        self.find_count.set_text(' · '.join(part for part in parts if part))
 
     def _on_kind_toggled(self, button, kind):
         if button.get_active() and self.filter.kind != kind:
             self.filter.kind = kind
+            self._refresh_discover_tab()
+
+    def _on_sort_toggled(self, button, sort):
+        if button.get_active() and self.filter.sort != sort:
+            self.filter.sort = sort
             self._refresh_discover_tab()
 
     def _on_stars_toggled(self, button, stars):
@@ -890,13 +948,30 @@ class LibraryAccordion:
         popover.popup()
 
     def _filter_content(self, popover):
-        """The minimum of stars (as the row shows it: IMDb's where it is known, TMDb's otherwise) and one genre of the titles of
-        the kind the switch has, and a button to clear both."""
+        """The order of the list (the chart's or the most stars first), the minimum of stars (as the row shows it: IMDb's where it
+        is known, TMDb's otherwise) and one genre of the titles of the kind the switch has, and a button to clear the last two."""
         flt = self.filter
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.get_style_context().add_class('find-filter')
         for side in ('start', 'end', 'top', 'bottom'):
             getattr(box, f'set_margin_{side}')(8)
+
+        sort_title = Gtk.Label()
+        sort_title.set_markup('<b>Sort</b>')
+        sort_title.set_xalign(0)
+        box.pack_start(sort_title, False, False, 0)
+        sort_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        sort_box.get_style_context().add_class('linked')
+        group = None
+        for value, text in FIND_SORTS:
+            radio = Gtk.RadioButton.new_with_label_from_widget(group, text)
+            radio.set_mode(False)
+            group = group or radio
+            if value == flt.sort:
+                radio.set_active(True)
+            radio.connect('toggled', self._on_sort_toggled, value)
+            sort_box.pack_start(radio, False, False, 0)
+        box.pack_start(sort_box, False, False, 0)
 
         stars_title = Gtk.Label()
         stars_title.set_markup('<b>Stars</b>')

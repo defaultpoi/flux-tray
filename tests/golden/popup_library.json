@@ -258,7 +258,7 @@
           }
          ],
          "classes": [
-          "find-bar"
+          "list-bar"
          ],
          "margins": [
           6,
@@ -302,18 +302,137 @@
         {
          "children": [
           {
+           "children": [
+            {
+             "active": true,
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": false,
+               "sensitive": true,
+               "text": "All",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              }
+             ],
+             "classes": [
+              "radio",
+              "text-button"
+             ],
+             "sensitive": true,
+             "text": "All",
+             "type": "RadioButton",
+             "visible": true
+            },
+            {
+             "active": false,
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": false,
+               "sensitive": true,
+               "text": "Movies",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              }
+             ],
+             "classes": [
+              "radio",
+              "text-button"
+             ],
+             "sensitive": true,
+             "text": "Movies",
+             "type": "RadioButton",
+             "visible": true
+            },
+            {
+             "active": false,
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": false,
+               "sensitive": true,
+               "text": "Series",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              }
+             ],
+             "classes": [
+              "radio",
+              "text-button"
+             ],
+             "sensitive": true,
+             "text": "Series",
+             "type": "RadioButton",
+             "visible": true
+            }
+           ],
+           "classes": [
+            "linked"
+           ],
            "sensitive": true,
-           "type": "ListBox",
+           "type": "Box",
+           "visible": true
+          },
+          {
+           "classes": [
+            "menu-text"
+           ],
+           "ellipsize": "none",
+           "hexpand": true,
+           "markup": false,
+           "sensitive": true,
+           "text": "",
+           "type": "Label",
+           "visible": true,
+           "wrap": false,
+           "xalign": 1.0
+          }
+         ],
+         "classes": [
+          "list-bar"
+         ],
+         "margins": [
+          6,
+          6,
+          3,
+          3
+         ],
+         "sensitive": true,
+         "type": "Box",
+         "visible": true
+        },
+        {
+         "children": [
+          {
+           "children": [
+            {
+             "sensitive": true,
+             "type": "ListBox",
+             "visible": true
+            }
+           ],
+           "sensitive": true,
+           "type": "Viewport",
            "visible": true
           }
          ],
          "sensitive": true,
-         "type": "Viewport",
+         "type": "ScrolledWindow",
          "visible": true
         }
        ],
+       "classes": [
+        "vertical"
+       ],
        "sensitive": true,
-       "type": "ScrolledWindow",
+       "type": "Box",
        "visible": true
       },
       {
@@ -1578,7 +1697,7 @@
           }
          ],
          "classes": [
-          "find-bar"
+          "list-bar"
          ],
          "margins": [
           6,
@@ -1836,244 +1955,363 @@
           {
            "children": [
             {
-             "activatable": true,
-             "attrs": {
-              "track_key": "movie:77",
-              "track_type": "tracked"
-             },
+             "active": true,
              "children": [
               {
-               "children": [
-                {
-                 "children": [
-                  {
-                   "ellipsize": "end",
-                   "hexpand": true,
-                   "markup": true,
-                   "sensitive": true,
-                   "text": "<b>An Old Film</b>",
-                   "type": "Label",
-                   "visible": true,
-                   "wrap": false,
-                   "xalign": 0.0
-                  },
-                  {
-                   "children": [
-                    {
-                     "ellipsize": "none",
-                     "markup": true,
-                     "sensitive": true,
-                     "text": "<span foreground=\"#b35900\" weight=\"bold\" size=\"small\">MOVIE</span>",
-                     "type": "Label",
-                     "visible": true,
-                     "wrap": false,
-                     "xalign": 0.5
-                    },
-                    {
-                     "classes": [
-                      "menu-text"
-                     ],
-                     "ellipsize": "end",
-                     "markup": true,
-                     "sensitive": true,
-                     "text": "<span size=\"small\"><i>Looking for a site…</i></span>",
-                     "type": "Label",
-                     "visible": true,
-                     "wrap": false,
-                     "xalign": 0.0
-                    }
-                   ],
-                   "sensitive": true,
-                   "type": "Box",
-                   "visible": true
-                  }
-                 ],
-                 "classes": [
-                  "vertical"
-                 ],
-                 "hexpand": true,
-                 "sensitive": true,
-                 "type": "Box",
-                 "visible": true
-                },
-                {
-                 "children": [
-                  {
-                   "ellipsize": "none",
-                   "markup": false,
-                   "sensitive": true,
-                   "text": "Stop tracking",
-                   "type": "Label",
-                   "visible": true,
-                   "wrap": false,
-                   "xalign": 0.5
-                  }
-                 ],
-                 "classes": [
-                  "flat",
-                  "menu-text",
-                  "text-button"
-                 ],
-                 "sensitive": true,
-                 "text": "Stop tracking",
-                 "type": "Button",
-                 "visible": true
-                }
-               ],
-               "margins": [
-                6,
-                6,
-                3,
-                3
-               ],
+               "ellipsize": "none",
+               "markup": false,
                "sensitive": true,
-               "type": "Box",
-               "visible": true
+               "text": "All",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
               }
              ],
-             "selectable": false,
+             "classes": [
+              "radio",
+              "text-button"
+             ],
              "sensitive": true,
-             "type": "ListBoxRow",
+             "text": "All",
+             "type": "RadioButton",
              "visible": true
             },
             {
-             "activatable": true,
-             "attrs": {
-              "track_key": "tv:42009",
-              "track_type": "tracked"
-             },
+             "active": false,
              "children": [
               {
+               "ellipsize": "none",
+               "markup": false,
+               "sensitive": true,
+               "text": "Movies",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              }
+             ],
+             "classes": [
+              "radio",
+              "text-button"
+             ],
+             "sensitive": true,
+             "text": "Movies",
+             "type": "RadioButton",
+             "visible": true
+            },
+            {
+             "active": false,
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": false,
+               "sensitive": true,
+               "text": "Series",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              }
+             ],
+             "classes": [
+              "radio",
+              "text-button"
+             ],
+             "sensitive": true,
+             "text": "Series",
+             "type": "RadioButton",
+             "visible": true
+            }
+           ],
+           "classes": [
+            "linked"
+           ],
+           "sensitive": true,
+           "type": "Box",
+           "visible": true
+          },
+          {
+           "classes": [
+            "menu-text"
+           ],
+           "ellipsize": "none",
+           "hexpand": true,
+           "markup": false,
+           "sensitive": true,
+           "text": "",
+           "type": "Label",
+           "visible": true,
+           "wrap": false,
+           "xalign": 1.0
+          }
+         ],
+         "classes": [
+          "list-bar"
+         ],
+         "margins": [
+          6,
+          6,
+          3,
+          3
+         ],
+         "sensitive": true,
+         "type": "Box",
+         "visible": true
+        },
+        {
+         "children": [
+          {
+           "children": [
+            {
+             "children": [
+              {
+               "activatable": true,
+               "attrs": {
+                "track_key": "movie:77",
+                "track_type": "tracked"
+               },
                "children": [
                 {
                  "children": [
                   {
-                   "ellipsize": "end",
+                   "children": [
+                    {
+                     "ellipsize": "end",
+                     "hexpand": true,
+                     "markup": true,
+                     "sensitive": true,
+                     "text": "<b>An Old Film</b>",
+                     "type": "Label",
+                     "visible": true,
+                     "wrap": false,
+                     "xalign": 0.0
+                    },
+                    {
+                     "children": [
+                      {
+                       "ellipsize": "none",
+                       "markup": true,
+                       "sensitive": true,
+                       "text": "<span foreground=\"#b35900\" weight=\"bold\" size=\"small\">MOVIE</span>",
+                       "type": "Label",
+                       "visible": true,
+                       "wrap": false,
+                       "xalign": 0.5
+                      },
+                      {
+                       "classes": [
+                        "menu-text"
+                       ],
+                       "ellipsize": "end",
+                       "markup": true,
+                       "sensitive": true,
+                       "text": "<span size=\"small\"><i>Looking for a site…</i></span>",
+                       "type": "Label",
+                       "visible": true,
+                       "wrap": false,
+                       "xalign": 0.0
+                      }
+                     ],
+                     "sensitive": true,
+                     "type": "Box",
+                     "visible": true
+                    }
+                   ],
+                   "classes": [
+                    "vertical"
+                   ],
                    "hexpand": true,
-                   "markup": true,
                    "sensitive": true,
-                   "text": "<b>Black Mirror</b>",
-                   "type": "Label",
-                   "visible": true,
-                   "wrap": false,
-                   "xalign": 0.0
+                   "type": "Box",
+                   "visible": true
                   },
                   {
                    "children": [
                     {
                      "ellipsize": "none",
-                     "markup": true,
+                     "markup": false,
                      "sensitive": true,
-                     "text": "<span foreground=\"#1c5fa8\" weight=\"bold\" size=\"small\">SERIES</span>",
+                     "text": "Stop tracking",
                      "type": "Label",
                      "visible": true,
                      "wrap": false,
                      "xalign": 0.5
-                    },
+                    }
+                   ],
+                   "classes": [
+                    "flat",
+                    "menu-text",
+                    "text-button"
+                   ],
+                   "sensitive": true,
+                   "text": "Stop tracking",
+                   "type": "Button",
+                   "visible": true
+                  }
+                 ],
+                 "margins": [
+                  6,
+                  6,
+                  3,
+                  3
+                 ],
+                 "sensitive": true,
+                 "type": "Box",
+                 "visible": true
+                }
+               ],
+               "selectable": false,
+               "sensitive": true,
+               "type": "ListBoxRow",
+               "visible": true
+              },
+              {
+               "activatable": true,
+               "attrs": {
+                "track_key": "tv:42009",
+                "track_type": "tracked"
+               },
+               "children": [
+                {
+                 "children": [
+                  {
+                   "children": [
                     {
-                     "classes": [
-                      "menu-text"
-                     ],
                      "ellipsize": "end",
+                     "hexpand": true,
                      "markup": true,
                      "sensitive": true,
-                     "text": "<span size=\"small\"><i>On fsonline.one - from S02E03 - next episode 2999-01-01</i></span>",
+                     "text": "<b>Black Mirror</b>",
                      "type": "Label",
                      "visible": true,
                      "wrap": false,
                      "xalign": 0.0
+                    },
+                    {
+                     "children": [
+                      {
+                       "ellipsize": "none",
+                       "markup": true,
+                       "sensitive": true,
+                       "text": "<span foreground=\"#1c5fa8\" weight=\"bold\" size=\"small\">SERIES</span>",
+                       "type": "Label",
+                       "visible": true,
+                       "wrap": false,
+                       "xalign": 0.5
+                      },
+                      {
+                       "classes": [
+                        "menu-text"
+                       ],
+                       "ellipsize": "end",
+                       "markup": true,
+                       "sensitive": true,
+                       "text": "<span size=\"small\"><i>On fsonline.one - from S02E03 - next episode 2999-01-01</i></span>",
+                       "type": "Label",
+                       "visible": true,
+                       "wrap": false,
+                       "xalign": 0.0
+                      }
+                     ],
+                     "sensitive": true,
+                     "type": "Box",
+                     "visible": true
                     }
                    ],
+                   "classes": [
+                    "vertical"
+                   ],
+                   "hexpand": true,
                    "sensitive": true,
                    "type": "Box",
                    "visible": true
+                  },
+                  {
+                   "children": [
+                    {
+                     "ellipsize": "none",
+                     "markup": false,
+                     "sensitive": true,
+                     "text": "From S02E03",
+                     "type": "Label",
+                     "visible": true,
+                     "wrap": false,
+                     "xalign": 0.5
+                    }
+                   ],
+                   "classes": [
+                    "flat",
+                    "menu-text",
+                    "text-button"
+                   ],
+                   "sensitive": true,
+                   "text": "From S02E03",
+                   "tooltip": "Skips the episodes before the one you choose: they are not downloaded and not counted as new.",
+                   "type": "Button",
+                   "visible": true
+                  },
+                  {
+                   "children": [
+                    {
+                     "ellipsize": "none",
+                     "markup": false,
+                     "sensitive": true,
+                     "text": "Stop tracking",
+                     "type": "Label",
+                     "visible": true,
+                     "wrap": false,
+                     "xalign": 0.5
+                    }
+                   ],
+                   "classes": [
+                    "flat",
+                    "menu-text",
+                    "text-button"
+                   ],
+                   "sensitive": true,
+                   "text": "Stop tracking",
+                   "type": "Button",
+                   "visible": true
                   }
                  ],
-                 "classes": [
-                  "vertical"
+                 "margins": [
+                  6,
+                  6,
+                  3,
+                  3
                  ],
-                 "hexpand": true,
                  "sensitive": true,
                  "type": "Box",
                  "visible": true
-                },
-                {
-                 "children": [
-                  {
-                   "ellipsize": "none",
-                   "markup": false,
-                   "sensitive": true,
-                   "text": "From S02E03",
-                   "type": "Label",
-                   "visible": true,
-                   "wrap": false,
-                   "xalign": 0.5
-                  }
-                 ],
-                 "classes": [
-                  "flat",
-                  "menu-text",
-                  "text-button"
-                 ],
-                 "sensitive": true,
-                 "text": "From S02E03",
-                 "tooltip": "Skips the episodes before the one you choose: they are not downloaded and not counted as new.",
-                 "type": "Button",
-                 "visible": true
-                },
-                {
-                 "children": [
-                  {
-                   "ellipsize": "none",
-                   "markup": false,
-                   "sensitive": true,
-                   "text": "Stop tracking",
-                   "type": "Label",
-                   "visible": true,
-                   "wrap": false,
-                   "xalign": 0.5
-                  }
-                 ],
-                 "classes": [
-                  "flat",
-                  "menu-text",
-                  "text-button"
-                 ],
-                 "sensitive": true,
-                 "text": "Stop tracking",
-                 "type": "Button",
-                 "visible": true
                 }
                ],
-               "margins": [
-                6,
-                6,
-                3,
-                3
-               ],
+               "selectable": false,
                "sensitive": true,
-               "type": "Box",
+               "type": "ListBoxRow",
                "visible": true
               }
              ],
-             "selectable": false,
              "sensitive": true,
-             "type": "ListBoxRow",
+             "type": "ListBox",
              "visible": true
             }
            ],
            "sensitive": true,
-           "type": "ListBox",
+           "type": "Viewport",
            "visible": true
           }
          ],
          "sensitive": true,
-         "type": "Viewport",
+         "type": "ScrolledWindow",
          "visible": true
         }
        ],
+       "classes": [
+        "vertical"
+       ],
        "sensitive": true,
-       "type": "ScrolledWindow",
+       "type": "Box",
        "visible": true
       },
       {
@@ -2535,7 +2773,7 @@
           }
          ],
          "classes": [
-          "find-bar"
+          "list-bar"
          ],
          "margins": [
           6,
@@ -2821,244 +3059,363 @@
           {
            "children": [
             {
-             "activatable": true,
-             "attrs": {
-              "track_key": "movie:77",
-              "track_type": "tracked"
-             },
+             "active": true,
              "children": [
               {
-               "children": [
-                {
-                 "children": [
-                  {
-                   "ellipsize": "end",
-                   "hexpand": true,
-                   "markup": true,
-                   "sensitive": true,
-                   "text": "<b>An Old Film</b>",
-                   "type": "Label",
-                   "visible": true,
-                   "wrap": false,
-                   "xalign": 0.0
-                  },
-                  {
-                   "children": [
-                    {
-                     "ellipsize": "none",
-                     "markup": true,
-                     "sensitive": true,
-                     "text": "<span foreground=\"#b35900\" weight=\"bold\" size=\"small\">MOVIE</span>",
-                     "type": "Label",
-                     "visible": true,
-                     "wrap": false,
-                     "xalign": 0.5
-                    },
-                    {
-                     "classes": [
-                      "menu-text"
-                     ],
-                     "ellipsize": "end",
-                     "markup": true,
-                     "sensitive": true,
-                     "text": "<span size=\"small\"><i>Looking for a site…</i></span>",
-                     "type": "Label",
-                     "visible": true,
-                     "wrap": false,
-                     "xalign": 0.0
-                    }
-                   ],
-                   "sensitive": true,
-                   "type": "Box",
-                   "visible": true
-                  }
-                 ],
-                 "classes": [
-                  "vertical"
-                 ],
-                 "hexpand": true,
-                 "sensitive": true,
-                 "type": "Box",
-                 "visible": true
-                },
-                {
-                 "children": [
-                  {
-                   "ellipsize": "none",
-                   "markup": false,
-                   "sensitive": true,
-                   "text": "Stop tracking",
-                   "type": "Label",
-                   "visible": true,
-                   "wrap": false,
-                   "xalign": 0.5
-                  }
-                 ],
-                 "classes": [
-                  "flat",
-                  "menu-text",
-                  "text-button"
-                 ],
-                 "sensitive": true,
-                 "text": "Stop tracking",
-                 "type": "Button",
-                 "visible": true
-                }
-               ],
-               "margins": [
-                6,
-                6,
-                3,
-                3
-               ],
+               "ellipsize": "none",
+               "markup": false,
                "sensitive": true,
-               "type": "Box",
-               "visible": true
+               "text": "All",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
               }
              ],
-             "selectable": false,
+             "classes": [
+              "radio",
+              "text-button"
+             ],
              "sensitive": true,
-             "type": "ListBoxRow",
+             "text": "All",
+             "type": "RadioButton",
              "visible": true
             },
             {
-             "activatable": true,
-             "attrs": {
-              "track_key": "tv:42009",
-              "track_type": "tracked"
-             },
+             "active": false,
              "children": [
               {
+               "ellipsize": "none",
+               "markup": false,
+               "sensitive": true,
+               "text": "Movies",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              }
+             ],
+             "classes": [
+              "radio",
+              "text-button"
+             ],
+             "sensitive": true,
+             "text": "Movies",
+             "type": "RadioButton",
+             "visible": true
+            },
+            {
+             "active": false,
+             "children": [
+              {
+               "ellipsize": "none",
+               "markup": false,
+               "sensitive": true,
+               "text": "Series",
+               "type": "Label",
+               "visible": true,
+               "wrap": false,
+               "xalign": 0.5
+              }
+             ],
+             "classes": [
+              "radio",
+              "text-button"
+             ],
+             "sensitive": true,
+             "text": "Series",
+             "type": "RadioButton",
+             "visible": true
+            }
+           ],
+           "classes": [
+            "linked"
+           ],
+           "sensitive": true,
+           "type": "Box",
+           "visible": true
+          },
+          {
+           "classes": [
+            "menu-text"
+           ],
+           "ellipsize": "none",
+           "hexpand": true,
+           "markup": false,
+           "sensitive": true,
+           "text": "",
+           "type": "Label",
+           "visible": true,
+           "wrap": false,
+           "xalign": 1.0
+          }
+         ],
+         "classes": [
+          "list-bar"
+         ],
+         "margins": [
+          6,
+          6,
+          3,
+          3
+         ],
+         "sensitive": true,
+         "type": "Box",
+         "visible": true
+        },
+        {
+         "children": [
+          {
+           "children": [
+            {
+             "children": [
+              {
+               "activatable": true,
+               "attrs": {
+                "track_key": "movie:77",
+                "track_type": "tracked"
+               },
                "children": [
                 {
                  "children": [
                   {
-                   "ellipsize": "end",
+                   "children": [
+                    {
+                     "ellipsize": "end",
+                     "hexpand": true,
+                     "markup": true,
+                     "sensitive": true,
+                     "text": "<b>An Old Film</b>",
+                     "type": "Label",
+                     "visible": true,
+                     "wrap": false,
+                     "xalign": 0.0
+                    },
+                    {
+                     "children": [
+                      {
+                       "ellipsize": "none",
+                       "markup": true,
+                       "sensitive": true,
+                       "text": "<span foreground=\"#b35900\" weight=\"bold\" size=\"small\">MOVIE</span>",
+                       "type": "Label",
+                       "visible": true,
+                       "wrap": false,
+                       "xalign": 0.5
+                      },
+                      {
+                       "classes": [
+                        "menu-text"
+                       ],
+                       "ellipsize": "end",
+                       "markup": true,
+                       "sensitive": true,
+                       "text": "<span size=\"small\"><i>Looking for a site…</i></span>",
+                       "type": "Label",
+                       "visible": true,
+                       "wrap": false,
+                       "xalign": 0.0
+                      }
+                     ],
+                     "sensitive": true,
+                     "type": "Box",
+                     "visible": true
+                    }
+                   ],
+                   "classes": [
+                    "vertical"
+                   ],
                    "hexpand": true,
-                   "markup": true,
                    "sensitive": true,
-                   "text": "<b>Black Mirror</b>",
-                   "type": "Label",
-                   "visible": true,
-                   "wrap": false,
-                   "xalign": 0.0
+                   "type": "Box",
+                   "visible": true
                   },
                   {
                    "children": [
                     {
                      "ellipsize": "none",
-                     "markup": true,
+                     "markup": false,
                      "sensitive": true,
-                     "text": "<span foreground=\"#1c5fa8\" weight=\"bold\" size=\"small\">SERIES</span>",
+                     "text": "Stop tracking",
                      "type": "Label",
                      "visible": true,
                      "wrap": false,
                      "xalign": 0.5
-                    },
+                    }
+                   ],
+                   "classes": [
+                    "flat",
+                    "menu-text",
+                    "text-button"
+                   ],
+                   "sensitive": true,
+                   "text": "Stop tracking",
+                   "type": "Button",
+                   "visible": true
+                  }
+                 ],
+                 "margins": [
+                  6,
+                  6,
+                  3,
+                  3
+                 ],
+                 "sensitive": true,
+                 "type": "Box",
+                 "visible": true
+                }
+               ],
+               "selectable": false,
+               "sensitive": true,
+               "type": "ListBoxRow",
+               "visible": true
+              },
+              {
+               "activatable": true,
+               "attrs": {
+                "track_key": "tv:42009",
+                "track_type": "tracked"
+               },
+               "children": [
+                {
+                 "children": [
+                  {
+                   "children": [
                     {
-                     "classes": [
-                      "menu-text"
-                     ],
                      "ellipsize": "end",
+                     "hexpand": true,
                      "markup": true,
                      "sensitive": true,
-                     "text": "<span size=\"small\"><i>On fsonline.one - from S02E03 - next episode 2999-01-01</i></span>",
+                     "text": "<b>Black Mirror</b>",
                      "type": "Label",
                      "visible": true,
                      "wrap": false,
                      "xalign": 0.0
+                    },
+                    {
+                     "children": [
+                      {
+                       "ellipsize": "none",
+                       "markup": true,
+                       "sensitive": true,
+                       "text": "<span foreground=\"#1c5fa8\" weight=\"bold\" size=\"small\">SERIES</span>",
+                       "type": "Label",
+                       "visible": true,
+                       "wrap": false,
+                       "xalign": 0.5
+                      },
+                      {
+                       "classes": [
+                        "menu-text"
+                       ],
+                       "ellipsize": "end",
+                       "markup": true,
+                       "sensitive": true,
+                       "text": "<span size=\"small\"><i>On fsonline.one - from S02E03 - next episode 2999-01-01</i></span>",
+                       "type": "Label",
+                       "visible": true,
+                       "wrap": false,
+                       "xalign": 0.0
+                      }
+                     ],
+                     "sensitive": true,
+                     "type": "Box",
+                     "visible": true
                     }
                    ],
+                   "classes": [
+                    "vertical"
+                   ],
+                   "hexpand": true,
                    "sensitive": true,
                    "type": "Box",
                    "visible": true
+                  },
+                  {
+                   "children": [
+                    {
+                     "ellipsize": "none",
+                     "markup": false,
+                     "sensitive": true,
+                     "text": "From S02E03",
+                     "type": "Label",
+                     "visible": true,
+                     "wrap": false,
+                     "xalign": 0.5
+                    }
+                   ],
+                   "classes": [
+                    "flat",
+                    "menu-text",
+                    "text-button"
+                   ],
+                   "sensitive": true,
+                   "text": "From S02E03",
+                   "tooltip": "Skips the episodes before the one you choose: they are not downloaded and not counted as new.",
+                   "type": "Button",
+                   "visible": true
+                  },
+                  {
+                   "children": [
+                    {
+                     "ellipsize": "none",
+                     "markup": false,
+                     "sensitive": true,
+                     "text": "Stop tracking",
+                     "type": "Label",
+                     "visible": true,
+                     "wrap": false,
+                     "xalign": 0.5
+                    }
+                   ],
+                   "classes": [
+                    "flat",
+                    "menu-text",
+                    "text-button"
+                   ],
+                   "sensitive": true,
+                   "text": "Stop tracking",
+                   "type": "Button",
+                   "visible": true
                   }
                  ],
-                 "classes": [
-                  "vertical"
+                 "margins": [
+                  6,
+                  6,
+                  3,
+                  3
                  ],
-                 "hexpand": true,
                  "sensitive": true,
                  "type": "Box",
                  "visible": true
-                },
-                {
-                 "children": [
-                  {
-                   "ellipsize": "none",
-                   "markup": false,
-                   "sensitive": true,
-                   "text": "From S02E03",
-                   "type": "Label",
-                   "visible": true,
-                   "wrap": false,
-                   "xalign": 0.5
-                  }
-                 ],
-                 "classes": [
-                  "flat",
-                  "menu-text",
-                  "text-button"
-                 ],
-                 "sensitive": true,
-                 "text": "From S02E03",
-                 "tooltip": "Skips the episodes before the one you choose: they are not downloaded and not counted as new.",
-                 "type": "Button",
-                 "visible": true
-                },
-                {
-                 "children": [
-                  {
-                   "ellipsize": "none",
-                   "markup": false,
-                   "sensitive": true,
-                   "text": "Stop tracking",
-                   "type": "Label",
-                   "visible": true,
-                   "wrap": false,
-                   "xalign": 0.5
-                  }
-                 ],
-                 "classes": [
-                  "flat",
-                  "menu-text",
-                  "text-button"
-                 ],
-                 "sensitive": true,
-                 "text": "Stop tracking",
-                 "type": "Button",
-                 "visible": true
                 }
                ],
-               "margins": [
-                6,
-                6,
-                3,
-                3
-               ],
+               "selectable": false,
                "sensitive": true,
-               "type": "Box",
+               "type": "ListBoxRow",
                "visible": true
               }
              ],
-             "selectable": false,
              "sensitive": true,
-             "type": "ListBoxRow",
+             "type": "ListBox",
              "visible": true
             }
            ],
            "sensitive": true,
-           "type": "ListBox",
+           "type": "Viewport",
            "visible": true
           }
          ],
          "sensitive": true,
-         "type": "Viewport",
+         "type": "ScrolledWindow",
          "visible": true
         }
        ],
+       "classes": [
+        "vertical"
+       ],
        "sensitive": true,
-       "type": "ScrolledWindow",
+       "type": "Box",
        "visible": true
       },
       {
