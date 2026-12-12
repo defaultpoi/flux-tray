@@ -148,7 +148,7 @@ class TestTheAccordion(LibraryCase):
             self.assertEqual(self.rows(listbox), [])
         self.assertEqual([self.accordion._tab_labels[i].get_text() for i in range(4)],
                          ['Watch', 'Discover (3)', 'Track (2)', 'Seen (1)'])
-        self.assertEqual(self.accordion.header_label.get_text(), 'Media (3)')  # Watch and Discover only
+        self.assertEqual(self.accordion.header_label.get_text(), 'Movies (0 - 3)')  # Watch's rows, then Discover's
 
     def test_opening_it_makes_the_rows_of_the_three_tabs(self):
         self.accordion.refresh()
@@ -193,7 +193,7 @@ class TestTheAccordion(LibraryCase):
         self.assertEqual([r.track_key for r in self.rows(self.accordion.track_listbox)], ['tv:2', 'tv:5', 'movie:4'])
         self.assertEqual(self.accordion._tab_labels[1].get_text(), 'Discover (2)')
         self.assertEqual(self.accordion._tab_labels[2].get_text(), 'Track (3)')
-        self.assertEqual(self.accordion.header_label.get_text(), 'Media (2)')
+        self.assertEqual(self.accordion.header_label.get_text(), 'Movies (0 - 2)')
 
     def test_a_right_click_on_a_title_of_discover_makes_it_seen(self):
         self.accordion.expand()
@@ -279,6 +279,37 @@ def site_episode(season, number, title=None):
 
 
 @REAL_GTK
+class TestTheHeader(LibraryCase):
+    """The accordion's header is `Movies`, and with something in Watch or Discover `Movies (6 - 20)`: the rows of Watch, then
+    the rows of Discover (Track and Seen are not counted)."""
+
+    def setUp(self):
+        super().setUp()
+        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
+        self.accordion = rt.LibraryAccordion(self.stub)
+        self.header, self.revealer = self.accordion.build()
+        self.stub._media_accordion = self.accordion
+
+    def header_text(self):
+        self.accordion.refresh()
+        return self.accordion.header_label.get_text()
+
+    def test_it_is_called_movies_before_anything_is_counted(self):
+        self.assertEqual(self.accordion.header_label.get_text(), 'Movies')
+        self.assertEqual(self.header_text(), 'Movies')  # and with nothing to count it stays plain
+
+    def test_it_says_the_rows_of_watch_and_then_those_of_discover(self):
+        self.store.replace_catalog('trending', 'Trending',
+                                   [title('movie', n, f'Title {n}', vote=8.0) for n in (1, 2, 3)], 1.0)
+        self.store.upsert_titles([title('movie', 4, 'Delta')], 1.0)
+        self.store.mark('movie:4', 'track', 6.0)
+        self.store.merge_episodes('movie:4', [{**site_episode(None, None, 'Delta'), 'season': None, 'episode': None}])
+        self.store.set_page('movie:4', 'fsonline_one', 'https://site/delta', 'Delta', 1.0)
+        self.assertEqual(self.header_text(), 'Movies (1 - 3)')
+        self.assertEqual([self.accordion._tab_labels[i].get_text() for i in (0, 1)], ['Watch (1)', 'Discover (3)'])
+
+
+@REAL_GTK
 class TestTheWatchAndTrackTabs(LibraryCase):
     """Echo (a show, from S01E02, three episodes read) and Delta (a film a site has) are tracked; Foxtrot waits for a site."""
 
@@ -304,7 +335,7 @@ class TestTheWatchAndTrackTabs(LibraryCase):
         self.accordion.refresh()
         self.assertEqual([r.library_key for r in self.watch_rows()], ['movie:4', 'tv:5'])  # the one tracked last first
         self.assertEqual(self.accordion._tab_labels[0].get_text(), 'Watch (2)')
-        self.assertEqual(self.accordion.header_label.get_text(), 'Media (2)')
+        self.assertEqual(self.accordion.header_label.get_text(), 'Movies (2 - 0)')
 
     def test_a_row_says_the_title_its_next_episode_and_what_is_done_about_it(self):
         self.accordion.refresh()
@@ -328,7 +359,7 @@ class TestTheWatchAndTrackTabs(LibraryCase):
         self.accordion.refresh_watch_rows()
         self.assertEqual([r.library_key for r in self.watch_rows()], ['tv:5'])
         self.assertEqual(self.accordion._tab_labels[0].get_text(), 'Watch (1)')
-        self.assertEqual(self.accordion.header_label.get_text(), 'Media (1)')
+        self.assertEqual(self.accordion.header_label.get_text(), 'Movies (1 - 0)')
 
     def test_a_click_plays_it_and_a_right_click_opens_its_menu(self):
         self.accordion.refresh()

@@ -345,11 +345,11 @@ class LibraryMixin(FollowingMixin):
 
 
 class LibraryAccordion:
-    """The Media accordion: a slide-up accordion (Gtk.Revealer) with a Gtk.Notebook of four tabs, Watch (what can be watched
+    """The Movies accordion (it was called Media): a slide-up accordion (Gtk.Revealer) with a Gtk.Notebook of four tabs, Watch (what can be watched
     or is downloading), Discover (the catalogs), Track (what is looked for and followed) and Seen (what was seen; a click
-    tracks it again). It is collapsed by default and its header shows the counts. The rows of Discover, Track and Seen are made
-    when the accordion is opened, not each time the popup is built: a popup that is built with it closed asks the store for
-    counts only."""
+    tracks it again). It is collapsed by default and its header, `Movies (6 - 20)`, shows the rows of Watch and then those
+    of Discover. The rows of Discover, Track and Seen are made when the accordion is opened, not each time the popup is
+    built: a popup that is built with it closed asks the store for counts only."""
 
     def __init__(self, parent):
         self.parent = parent  # The PopupMixin instance
@@ -397,7 +397,7 @@ class LibraryAccordion:
         header_box.set_halign(Gtk.Align.CENTER)
         header_box.set_hexpand(True)
 
-        self.header_label = Gtk.Label(label='Media')
+        self.header_label = Gtk.Label(label='Movies')
         self.header_label.set_xalign(0.5)  # centered
         self.header_label.set_hexpand(True)
         header_box.pack_start(self.header_label, True, True, 0)
@@ -654,11 +654,10 @@ class LibraryAccordion:
 
     def _update_header_label(self):
         counts = self._counts()
-        total = counts[0] + counts[1]
-        if total > 0:
-            self.header_label.set_markup(f'<b>Media</b> <span size="small">({total})</span>')
+        if counts[0] + counts[1] > 0:  # Watch's rows, then Discover's: `Movies (6 - 20)`
+            self.header_label.set_markup(f'<b>Movies</b> <span size="small">({counts[0]} - {counts[1]})</span>')
         else:
-            self.header_label.set_markup('<b>Media</b>')
+            self.header_label.set_markup('<b>Movies</b>')
 
     def _update_tab_counts(self):
         counts = self._counts()

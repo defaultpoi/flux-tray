@@ -986,7 +986,7 @@
           "hexpand": true,
           "markup": true,
           "sensitive": true,
-          "text": "<b>Media</b>",
+          "text": "<b>Movies</b>",
           "type": "Label",
           "visible": true,
           "wrap": false,
