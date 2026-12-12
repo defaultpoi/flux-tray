@@ -308,6 +308,12 @@ class TestTheHeader(LibraryCase):
         self.assertEqual(self.header_text(), 'Movies (1 - 3)')
         self.assertEqual([self.accordion._tab_labels[i].get_text() for i in (0, 1)], ['Watch (1)', 'Discover (3)'])
 
+    def test_the_counts_of_the_tabs_are_as_big_and_bold_as_their_names(self):
+        self.store.replace_catalog('trending', 'Trending', [title('movie', 1, 'Alpha', vote=8.0)], 1.0)
+        self.accordion.refresh()
+        self.assertEqual(self.accordion._tab_labels[1].get_label(), '<b>Discover (1)</b>')  # one bold run
+        self.assertEqual(self.accordion._tab_labels[0].get_label(), '<b>Watch</b>')  # and nothing to count stays plain
+
     def test_the_numbers_are_as_big_and_bold_as_the_name(self):
         self.store.replace_catalog('trending', 'Trending', [title('movie', 1, 'Alpha', vote=8.0)], 1.0)
         self.accordion.refresh()

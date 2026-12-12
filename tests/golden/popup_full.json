@@ -1510,7 +1510,7 @@
           "hexpand": true,
           "markup": true,
           "sensitive": true,
-          "text": "<b>Podcasts</b> <span size=\"small\">(1)</span>",
+          "text": "<b>Podcasts (1)</b>",
           "type": "Label",
           "visible": true,
           "wrap": false,

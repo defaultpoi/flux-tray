@@ -1068,7 +1068,7 @@ class TestAccordion(PodcastCase):
         self.assertTrue(self.header.get_visible())
         self.assertTrue(self.revealer.get_visible())
         self.assertFalse(self.revealer.get_reveal_child())  # collapsed until it is opened
-        self.assertEqual(self.accordion.header_label.get_label(), '<b>Podcasts</b> <span size="small">(1)</span>')
+        self.assertEqual(self.accordion.header_label.get_label(), '<b>Podcasts (1)</b>')
 
     def test_the_accordion_goes_away_again_when_the_last_episode_is_watched(self):
         self.merge(POD, episode('a', '2026-01-01'))

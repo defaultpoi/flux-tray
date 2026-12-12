@@ -664,7 +664,7 @@ class LibraryAccordion:
         for index, label in self._tab_labels.items():
             title = ['Watch', 'Discover', 'Track', 'Seen'][index]
             if counts[index] > 0:
-                label.set_markup(f'<b>{title}</b> <span size="small">({counts[index]})</span>')
+                label.set_markup(f'<b>{title} ({counts[index]})</b>')  # the numbers as big and bold as the name
             else:
                 label.set_markup(f'<b>{title}</b>')
 

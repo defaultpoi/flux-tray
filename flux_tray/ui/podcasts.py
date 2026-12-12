@@ -605,7 +605,7 @@ class PodcastAccordion:
                 self.listbox.add(row)
         count = len([r for r in self.listbox.get_children() if hasattr(r, 'podcast_source')])
         if self.listbox.get_children():
-            self.header_label.set_markup(f'<b>Podcasts</b> <span size="small">({count})</span>' if count else '<b>Podcasts</b>')
+            self.header_label.set_markup(f'<b>Podcasts ({count})</b>' if count else '<b>Podcasts</b>')
             self.listbox.show_all()
             self.header_button.show()
             self.revealer.show()
