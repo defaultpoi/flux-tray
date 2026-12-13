@@ -1,7 +1,7 @@
 # Plan: favourite films, replayed from the site and not from a file
 
 Written 2026-12-13 against commit `b5fdcab`. Nothing of it is built. A fresh chat implements it one stage at a time, one commit
-each ([AGENTS.md](../AGENTS.md): over about 200 lines, plan first); the forks of section 3 are settled, the one of section 6 is open.
+each ([AGENTS.md](../AGENTS.md): over about 200 lines, plan first); the forks of section 3 and the invocation of section 6 are settled.
 
 ## 1. What the owner asked (2026-12-12 and 2026-12-13)
 
@@ -9,7 +9,8 @@ each ([AGENTS.md](../AGENTS.md): over about 200 lines, plan first); the forks of
 - No file of a favourite stays on disk. A favourite is saved as where it comes from and is played from there in mpv, as a stream.
 - The list of favourites is a switch `All | ♥` above Seen, not a tab of its own. Few of the films come through mfw09.org.
 - Everything else of the first proposal at its default (section 3).
-- Asked as a possible extra: a *watch now* on Find that plays a film without downloading it. How it is invoked is open (section 6).
+- Asked as an extra: a *watch now* on Find, invoked by a middle click on a row, that plays a film without downloading it and, for a
+  series, serves as a preview (2026-12-13).
 
 ## 2. What the code does today (read at `b5fdcab`)
 
@@ -77,20 +78,27 @@ is a list separated by `,`, `sub-files` a list separated by `:` on Linux, and an
 test of the browser way has one), a real mpv under Xvfb asked through its socket what it loaded, the failing cases (a site that
 answers 404, a provider that raises, no mpv).
 
-**F3. Watch now on Find (open, section 6).** The same replay path for a film that is only in Find: `find_page`, `list_episodes`,
-`resolve`, mpv. It sets no mark: the film stays in Find. A series does nothing (which episode, a playlist: not asked).
+**F3. Watch now on Find.** A middle click on a row of Find (`_on_discover_button_press`, button 2 beside the right click's
+button 3; a left click still tracks). The path of F2 for a title not yet tracked: `find_page`, `list_episodes`, `resolve`, mpv.
+A film plays. A series is a preview: the first episode the provider lists (the lowest season, then the lowest episode, whatever
+the order of the site; a season 0, if a provider lists one, is skipped), played alone, no playlist, no download. It sets no mark and
+keeps nothing: the title stays in Find, not tracked, not seen, with no episode row. The row says `looking` while it works (a few
+requests) and one sentence when no provider has the title; a second middle click while it works is ignored. Tests: `test_ui_library`
+(button 2 calls the handler and neither the left's nor the right's; the title stays in Find), `test_ui_following` (a film; the
+first episode of a series chosen whatever order the site gives; nothing marked or stored), and a real middle click under Xvfb that
+does not also track the title. A row in FEATURES.md.
 
 ## 5. Not verified, and cannot be here
 
 - Any real site: the sandbox cannot reach them. Whether a provider's `resolve` answers a fresh address each time, and whether the
   address plays in mpv with the headers (the probe of S0 proved ffmpeg, not mpv), is the owner's to try on a real film.
 - A caught browser address played in mpv instead of downloaded (3.8), for the same reason.
-- A real click on the heart, the switch and a favourite's row (XFCE-VALIDATION gets items with F1 and F2).
+- A real click on the heart, the switch and a favourite's row, and a real middle click on a row of Find (XFCE-VALIDATION gets items
+  with F1, F2 and F3). Whether the owner's pointer gives a middle click is not known; three-finger tap does on many touchpads.
 
-## 6. Open: how a Find row is told "watch now"
+## 6. Decided: how a Find row is told "watch now"
 
-A left click tracks and a right click marks seen; both stay. Proposed: a middle click, and Ctrl+left click for a pointer with no
-middle button. Neither changes the row, and Find has no button on its rows by the owner's choice. The cost is that neither can be
-seen: the hover has no room to say it. Other ways: a ▶ on the row (seen, costs width and goes against that choice), or a left click
-that opens a menu of Track, Watch now and Seen (costs a click on the common action). Whether Ctrl+click can be taken in the row's
-press handler without the row also tracking the title is to be tried with real events under Xvfb before F3 is built.
+A middle click. A left click still tracks and a right click still marks seen. Ctrl+left click, for a pointer with no middle
+button, was offered with it and the owner chose the middle click alone; it would be one more condition in the same handler. A ▶ on
+the row and a left click that opens a menu were the other ways offered and not taken. The middle click cannot be seen on the row,
+and Find has no buttons on its rows by the owner's choice; the hover has no room to say it.
