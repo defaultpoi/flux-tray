@@ -11,9 +11,9 @@ import time
 from ..config import leftover_media_settings, load_catalog_sources, load_media_settings, omdb_daily_limit, queue_list_id, tmdb_key
 from ..gi_env import Gdk, GLib, Gtk, Pango
 from ..library import (
-    FIND_KINDS, FIND_SORTS, FIND_STARS, GENRES_MAX_AGE, OMDB_PASS_MAX, TMDB_ATTRIBUTION, FindFilter, catalog_due, check_start,
-    details_due, details_stale, discover_item, find_genres, hover_meta, is_kind, omdb_limit_notice, omdb_reserve, queue_snapshot,
-    start_label, today,
+    FIND_KINDS, FIND_SORTS, FIND_STARS, GENRES_MAX_AGE, OMDB_PASS_MAX, SEEN_VIEWS, TMDB_ATTRIBUTION, FindFilter, catalog_due,
+    check_start, details_due, details_stale, discover_item, favourite_line, find_genres, hover_meta, is_kind, omdb_limit_notice,
+    omdb_reserve, queue_snapshot, start_label, today,
 )
 from ..log import _log
 from ..network import run_when_online
@@ -217,6 +217,22 @@ class LibraryMixin(FollowingMixin):
         self.library_queue.cancel_group(key)
         self._library_forget_by_hand(key)
 
+    def library_set_favourite(self, key, on):
+        """The heart of a film (Watch and Seen): a favourite, or not any more. Taking the heart off a film that is in Seen and
+        has no file leaves nothing of it but the mark: what was kept for replaying it goes (left, the film tracked again
+        would be in neither Watch nor Track, its one episode being watched). A film that has files, or is not in Seen, loses
+        the heart and nothing else."""
+        store = self.library
+        if on:
+            return store.set_favourite(key, time.time())
+        store.clear_favourite(key)
+        marked = store.mark_of(key)
+        if marked and marked['state'] == 'seen' and not store.files_of(key) and not self._library_downloading(key):
+            unwatched, _new, listed = store.counts(key)
+            if listed and not unwatched:
+                store.forget(key)
+        return True
+
     # ---- keeping the rows in line ---------------------------------------------------
 
     def _refresh_library_rows(self, rebuild=False):
@@ -372,7 +388,8 @@ class LibraryAccordion:
     of Discover. The rows of Discover, Track and Seen are made when the accordion is opened, not each time the popup is
     built: a popup that is built with it closed asks the store for counts only. Above Find's list is a bar: a switch of
     the kind (All, Movies, Series) and a Filter button (a genre, a minimum of stars); what they say is the app's
-    `find_filter`, and the counts of the tab and the header stay the whole list's."""
+    `find_filter`, and the counts of the tab and the header stay the whole list's. Above Seen's list is a switch, All or the
+    favourite films (`\u2665`), kept by the app as `seen_view`; the films of Watch and of Seen have a heart that makes them favourites."""
 
     def __init__(self, parent):
         self.parent = parent  # The PopupMixin instance
@@ -380,6 +397,8 @@ class LibraryAccordion:
             parent.find_filter = FindFilter()
         if not hasattr(parent, 'track_kind'):
             parent.track_kind = 'all'
+        if not hasattr(parent, 'seen_view'):
+            parent.seen_view = 'all'
         self.revealer = None
         self.notebook = None
         self.header_button = None
@@ -390,6 +409,9 @@ class LibraryAccordion:
         self.track_page = None  # the bar and the scroller of Track
         self._track_kind_buttons = {}
         self.track_count = None
+        self.seen_page = None  # the bar and the scroller of Seen
+        self._seen_view_buttons = {}
+        self.seen_count = None
         self.dismissed_scroller = None
         self.track_scroller = None
         self.watch_listbox = None
@@ -497,7 +519,10 @@ class LibraryAccordion:
         self.dismissed_scroller = Gtk.ScrolledWindow()
         self.dismissed_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.dismissed_scroller.add(self.dismissed_listbox)
-        self._add_tab(self.dismissed_scroller, 'Seen', 3)
+        self.seen_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.seen_page.pack_start(self._build_seen_bar(), False, False, 0)
+        self.seen_page.pack_start(self.dismissed_scroller, True, True, 0)
+        self._add_tab(self.seen_page, 'Seen', 3)
 
         # Constrain the notebook height so scrolled windows can scroll: the accordion gets half the screen (the same
         # height as the Music accordion, see media_accordion_height)
@@ -652,8 +677,8 @@ class LibraryAccordion:
         self._update_tab_counts()
 
     def _on_dismissed_row_activated(self, _listbox, row):
-        if hasattr(row, 'discovery_item'):
-            self._brought_back(row.discovery_item)
+        if hasattr(row, 'discovery_item') and not self.parent.library.is_favourite(row.discovery_item['_cache_key']):
+            self._brought_back(row.discovery_item)  # (a favourite's row will replay the film: F2 of FAVOURITES-PLAN.md)
 
     def _on_track_row_activated(self, _listbox, row):
         # Left-click on track row - could trigger a manual search
@@ -686,6 +711,7 @@ class LibraryAccordion:
             self._find_items = []
             self._update_find_bar()
             self._update_track_bar(0, 0)
+            self._update_seen_bar(0, 0)
             self._built = False
         self._update_tab_counts()
         self._update_header_label()
@@ -767,11 +793,85 @@ class LibraryAccordion:
         self._update_tab_counts()
 
     def _refresh_dismissed_tab(self):
+        """Seen: every title in alphabetical order, or, with the heart of the switch, the favourite films, the one replayed
+        least recently first, each saying how often and when it was played. A film has a heart."""
         self._clear_listbox(self.dismissed_listbox)
-        for data in self.parent.library.marked('seen'):
-            self.dismissed_listbox.add(self._library_row(data))
+        store = self.parent.library
+        total = store.marked_count('seen')
+        if self.parent.seen_view == 'favourites':
+            now, genres, day = time.time(), store.genres(), today()
+            rows = store.favourites('seen')
+            for data in rows:
+                item = discover_item(data, genres, day)
+                said = favourite_line(data['plays'], data['last_played'], data['added'], now)
+                item['line'] = f'{said} \u00b7 {item["line"]}' if item['line'] else said
+                self.dismissed_listbox.add(self._seen_row(data, item))
+            shown = len(rows)
+            if total and not shown:
+                self.dismissed_listbox.add(self._notice_row('No favourite film is in Seen yet: click the \u2661 of a film.'))
+        else:
+            shown = total
+            for data in store.marked('seen'):
+                self.dismissed_listbox.add(self._seen_row(data))
         self.dismissed_listbox.show_all()
+        self._update_seen_bar(shown, total)
         self._update_tab_counts()
+
+    def _seen_row(self, data, item=None):
+        """A row of Seen: the title's row, and for a film a heart at its end."""
+        row = self._library_row(data, item)
+        if data['type'] == 'movie':
+            row.library_heart = self._heart_button(data['key'], self.parent.library.is_favourite(data['key']))
+            row.get_child().pack_start(row.library_heart, False, False, 0)
+        return row
+
+    def _build_seen_bar(self):
+        """The bar above Seen's list: the switch All | \u2665 and, while it narrows the list, `1 of 3`."""
+        bar = self._new_list_bar()
+        switch, self._seen_view_buttons = self._build_kind_switch(self.parent.seen_view, self._on_seen_view_toggled, SEEN_VIEWS)
+        bar.pack_start(switch, False, False, 0)
+        self.seen_count = Gtk.Label()
+        self.seen_count.set_xalign(1)
+        self.seen_count.set_hexpand(True)
+        self.seen_count.get_style_context().add_class('menu-text')
+        bar.pack_start(self.seen_count, True, True, 0)
+        return bar
+
+    def _on_seen_view_toggled(self, button, view):
+        if button.get_active() and self.parent.seen_view != view:
+            self.parent.seen_view = view
+            self._refresh_dismissed_tab()
+
+    def _update_seen_bar(self, shown, total):
+        """`1 of 3` on the right of Seen's bar while the switch narrows its list."""
+        narrowed = self.parent.seen_view != 'all' and total
+        self.seen_count.set_text(f'{shown} of {total}' if narrowed else '')
+
+    # ---- the heart of a film ---------------------------------------------------------
+
+    def _heart_button(self, key, favourite):
+        """The \u2661 or \u2665 at the end of a film's row in Watch or Seen."""
+        button = Gtk.Button()
+        button.set_relief(Gtk.ReliefStyle.NONE)
+        button.set_focus_on_click(False)
+        button.connect('clicked', self._on_heart_clicked, key)
+        self._show_heart(button, favourite)
+        return button
+
+    @staticmethod
+    def _show_heart(button, favourite):
+        button.set_label('\u2665' if favourite else '\u2661')
+        button.set_tooltip_text('A favourite: click to take the heart off' if favourite else 'Click to make this film a favourite')
+
+    def _on_heart_clicked(self, button, key):
+        """Turns the heart: a favourite is a flag on the film, so nothing else about it changes (a favourite that is taken off
+        a film in Seen with no file goes with what was kept to replay it, see `library_set_favourite`). Seen's list of
+        favourites is made again at once, because a film leaves it."""
+        favourite = not self.parent.library.is_favourite(key)
+        self.parent.library_set_favourite(key, favourite)
+        self._show_heart(button, self.parent.library.is_favourite(key))
+        if self._built and self.parent.seen_view == 'favourites':
+            self._refresh_dismissed_tab()
 
     def _refresh_track_tab(self):
         self._clear_listbox(self.track_listbox)
@@ -896,13 +996,14 @@ class LibraryAccordion:
         return bar
 
     @staticmethod
-    def _build_kind_switch(current, on_toggled):
-        """The switch All | Movies | Series as a box of toggle buttons and the buttons by kind; `on_toggled(button, kind)` is
-        connected once `current` is set, because building is not a choice."""
+    def _build_kind_switch(current, on_toggled, options=FIND_KINDS):
+        """A switch as a box of toggle buttons and the buttons by name: All | Movies | Series (`options`: pairs of a name and
+        its text, as FIND_KINDS and SEEN_VIEWS); `on_toggled(button, kind)` is connected once `current` is set, because
+        building is not a choice."""
         switch = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         switch.get_style_context().add_class('linked')
         buttons, group = {}, None
-        for kind, text in FIND_KINDS:
+        for kind, text in options:
             button = Gtk.RadioButton.new_with_label_from_widget(group, text)
             button.set_mode(False)  # a toggle button, not a radio dot
             group = group or button
@@ -1168,6 +1269,9 @@ class LibraryAccordion:
         filler = Gtk.Box()
         filler.set_hexpand(True)
         box.pack_start(filler, True, True, 0)
+        if self.parent.library.title(key)['type'] == 'movie':
+            row.library_heart = self._heart_button(key, self.parent.library.is_favourite(key))
+            box.pack_start(row.library_heart, False, False, 0)
         row.add(box)
         # the hover is asked for by the list's pointer motion, as for Discover and Track (`_on_listbox_motion`)
         box.popover_data = {'type': 'library', 'key': key}

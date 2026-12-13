@@ -356,7 +356,7 @@ class TestTheWatchAndTrackTabs(LibraryCase):
     def test_a_row_says_the_title_its_next_episode_and_what_is_done_about_it(self):
         self.accordion.refresh()
         film, show = self.watch_rows()
-        self.assertEqual(label_texts(film), ['\u25cf', 'Delta', '- not downloaded'])
+        self.assertEqual(label_texts(film), ['\u25cf', 'Delta', '- not downloaded', '\u2661'])  # (a film has a heart, a show none)
         self.assertEqual(label_texts(show), ['\u25cf', 'Echo - S01E02 Episode 2', '- not downloaded'])  # the first is before the start
         self.assertEqual(show.get_child().popover_data, {'type': 'library', 'key': 'tv:5'})
 
@@ -1129,10 +1129,11 @@ class TestWhatThePopupAsks(LibraryCase):
 
     def test_the_app_has_the_library_in_its_bases_and_its_tables_in_the_file(self):
         self.assertTrue(issubclass(rt.FluxTray, rt.LibraryMixin))
-        self.assertEqual(len(rt.LIBRARY_MIGRATIONS), 3)  # the titles and marks of R4, what following them keeps (R5), the language
+        self.assertEqual(len(rt.LIBRARY_MIGRATIONS), 4)  # the titles and marks of R4, what following them keeps (R5), the language, the favourites
         self.assertTrue(all(name in rt.LIBRARY_MIGRATIONS[0] for name in ('lib_titles', 'lib_marks', 'lib_queue')))
         self.assertTrue(all(name in rt.LIBRARY_MIGRATIONS[1] for name in ('lib_follow', 'lib_episodes')))
         self.assertIn('lang', rt.LIBRARY_MIGRATIONS[2])
+        self.assertIn('lib_favourites', rt.LIBRARY_MIGRATIONS[3])
 
 
 @REAL_GTK
@@ -1350,6 +1351,247 @@ class TestTheTrackSwitch(LibraryCase):
         self.accordion.refresh()
         self.assertEqual(self.accordion.track_count.get_text(), '')
         self.assertEqual(self.stub.track_kind, 'series')
+
+
+@REAL_GTK
+class TestFavouriteFilmsInThePopup(LibraryCase):
+    """docs/FAVOURITES-PLAN.md, F1. Delta (a film) and Echo (a show) are in Watch; Alpha, Mike and Zulu (films) and Foxtrot (a
+    show) are in Seen."""
+
+    def setUp(self):
+        super().setUp()
+        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
+        self.store.upsert_titles([title('movie', 4, 'Delta'), title('tv', 5, 'Echo'), title('movie', 1, 'Alpha'),
+                                  title('movie', 6, 'Zulu'), title('movie', 7, 'Mike'), title('tv', 8, 'Foxtrot')], 1.0)
+        self.store.mark('movie:4', 'track', 6.0)
+        self.store.mark('tv:5', 'track', 5.0, (1, 2))
+        for key in ('movie:1', 'movie:6', 'movie:7', 'tv:8'):
+            self.store.mark(key, 'seen', 2.0)
+        self.store.merge_episodes('tv:5', [site_episode(1, n) for n in (1, 2, 3)], (1, 2))
+        self.store.merge_episodes('movie:4', [{**site_episode(None, None, 'Delta'), 'season': None, 'episode': None}])
+        self.accordion = rt.LibraryAccordion(self.stub)
+        self.header, self.revealer = self.accordion.build()
+        self.stub._media_accordion = self.accordion
+        self.accordion.expand()
+        self.accordion.refresh()  # (the rows of Watch too)
+        self.now = time.time()
+
+    def seen_rows(self):
+        return [r for r in self.accordion.dismissed_listbox.get_children() if hasattr(r, 'discovery_item')]
+
+    def seen_titles(self):
+        return [r.discovery_item['title'] for r in self.seen_rows()]
+
+    def seen_row(self, name):
+        return next(r for r in self.seen_rows() if r.discovery_item['title'] == name)
+
+    def watch_row(self, key):
+        return next(r for r in self.accordion.watch_listbox.get_children() if r.library_key == key)
+
+    def favourites(self):
+        """Zulu was never replayed, Mike once, Alpha three times; so Zulu, Mike, Alpha is the order of the list."""
+        day = 86400
+        self.store.set_favourite('movie:6', self.now - 30 * day)
+        self.store.set_favourite('movie:7', self.now - 60 * day)
+        self.store.note_play('movie:7', self.now - 5 * day)
+        self.store.set_favourite('movie:1', self.now - 90 * day)
+        for days in (20, 10, 1):
+            self.store.note_play('movie:1', self.now - days * day)
+
+    def heart_of(self, row):
+        heart = getattr(row, 'library_heart', None)
+        return heart.get_label() if heart else None
+
+    def choose_hearts(self):
+        self.accordion._seen_view_buttons['favourites'].set_active(True)
+
+    # -- where the heart is
+
+    def test_a_film_has_a_heart_in_watch_and_in_seen_and_a_show_has_none(self):
+        self.assertEqual(self.heart_of(self.watch_row('movie:4')), '\u2661')
+        self.assertIsNone(self.heart_of(self.watch_row('tv:5')))
+        self.assertEqual([(t, self.heart_of(self.seen_row(t))) for t in ('Alpha', 'Mike', 'Zulu')], [(t, '\u2661') for t in ('Alpha', 'Mike', 'Zulu')])
+        self.assertIsNone(self.heart_of(self.seen_row('Foxtrot')))
+
+    def test_find_and_track_have_no_heart(self):
+        self.store.replace_catalog('trending', 'Trending', [title('movie', 11, 'Whiskey', vote=8.0)], 1.0)
+        self.store.upsert_titles([title('movie', 12, 'Papa')], 1.0)
+        self.store.mark('movie:12', 'track', 7.0)  # a film no site has yet: it is in Track
+        self.accordion.refresh()
+        find = [r for r in self.accordion.discover_listbox.get_children() if hasattr(r, 'discovery_item')]
+        track = [r for r in self.accordion.track_listbox.get_children() if hasattr(r, 'track_key')]
+        self.assertEqual(([r.discovery_item['title'] for r in find], sorted(r.track_key for r in track)), (['Whiskey'], ['movie:12', 'tv:5']))
+        for row in find + track:
+            self.assertFalse(any(b.get_label() in ('\u2661', '\u2665') for b in find_buttons(row)))
+
+    def test_a_heart_that_was_set_shows_when_the_rows_are_made_again(self):
+        self.favourites()
+        self.store.set_favourite('movie:4', 1.0)
+        self.accordion.refresh()
+        self.assertEqual(self.heart_of(self.watch_row('movie:4')), '\u2665')
+        self.assertEqual((self.heart_of(self.seen_row('Alpha')), self.heart_of(self.seen_row('Zulu'))), ('\u2665', '\u2665'))
+
+    # -- the heart's click
+
+    def test_a_click_on_the_heart_of_a_film_in_watch_makes_it_a_favourite_and_a_second_takes_it_off(self):
+        row = self.watch_row('movie:4')
+        before = label_texts(row)[:-1]
+        row.library_heart.clicked()
+        self.assertTrue(self.store.is_favourite('movie:4'))
+        self.assertEqual(self.heart_of(row), '\u2665')
+        self.assertEqual(label_texts(row)[:-1], before)  # nothing else on the row changed
+        self.assertEqual(self.store.mark_of('movie:4')['state'], 'track')
+        row.library_heart.clicked()
+        self.assertFalse(self.store.is_favourite('movie:4'))
+        self.assertEqual(self.heart_of(row), '\u2661')
+
+    def test_a_click_on_the_heart_of_a_film_in_seen_does_the_same_and_does_not_track_it(self):
+        row = self.seen_row('Alpha')
+        row.library_heart.clicked()
+        self.assertTrue(self.store.is_favourite('movie:1'))
+        self.assertEqual(self.heart_of(row), '\u2665')
+        self.assertEqual(self.store.mark_of('movie:1')['state'], 'seen')
+        self.stub.start_library_follow.assert_not_called()
+        self.assertEqual(self.seen_titles(), ['Alpha', 'Foxtrot', 'Mike', 'Zulu'])
+
+    def test_a_click_on_the_row_of_a_favourite_does_nothing_yet_and_one_on_any_other_row_tracks_the_film(self):
+        self.favourites()
+        self.accordion._on_dismissed_row_activated(None, self.seen_row('Alpha'))
+        self.assertEqual(self.store.mark_of('movie:1')['state'], 'seen')
+        self.stub.start_library_follow.assert_not_called()
+        with mock.patch.object(self.stub, '_library_load_details'):
+            self.accordion._on_dismissed_row_activated(None, self.seen_row('Foxtrot'))
+        self.assertEqual(self.store.mark_of('tv:8')['state'], 'track')
+
+    # -- the switch
+
+    def test_the_switch_is_above_seens_list_and_everything_is_listed_at_first(self):
+        children = self.accordion.seen_page.get_children()
+        self.assertEqual(children, [children[0], self.accordion.dismissed_scroller])
+        self.assertEqual([b.get_label() for b in self.accordion._seen_view_buttons.values()], ['All', '\u2665'])
+        self.assertEqual((self.seen_titles(), self.accordion.seen_count.get_text()), (['Alpha', 'Foxtrot', 'Mike', 'Zulu'], ''))
+
+    def test_the_heart_of_the_switch_lists_the_favourites_the_one_played_least_recently_first(self):
+        self.favourites()
+        self.choose_hearts()
+        self.assertEqual(self.seen_titles(), ['Zulu', 'Mike', 'Alpha'])
+        self.assertEqual(self.accordion.seen_count.get_text(), '3 of 4')
+        self.assertEqual(self.accordion.dismissed_listbox.get_children()[0].discovery_item['title'], 'Zulu')
+
+    def test_the_counts_of_the_tab_and_the_header_stay_what_they_are(self):
+        self.favourites()
+        self.accordion._update_tab_counts()
+        self.accordion._update_header_label()
+        tab, header = self.accordion._tab_labels[3].get_text(), self.accordion.header_label.get_text()
+        self.choose_hearts()
+        self.assertEqual((self.accordion._tab_labels[3].get_text(), self.accordion.header_label.get_text()), (tab, header))
+        self.assertEqual(tab, 'Seen (4)')
+
+    def test_a_row_of_the_list_says_how_often_and_when_the_film_was_played(self):
+        self.favourites()
+        self.choose_hearts()
+
+        def says(name):  # (the rating and the genres follow it on the same line)
+            return next(t for t in label_texts(self.seen_row(name)) if t.startswith(('played', 'never'))).split(' \u00b7 ')[0]
+        self.assertEqual(says('Zulu'), 'never played, added 4 weeks ago')
+        self.assertEqual(says('Mike'), 'played once, last 5 days ago')
+        self.assertEqual(says('Alpha'), 'played 3 times, last yesterday')
+
+    def test_the_rows_of_all_do_not_say_it(self):
+        self.favourites()
+        self.assertFalse(any(t.startswith(('played', 'never')) for row in self.seen_rows() for t in label_texts(row)))
+
+    def test_a_favourite_that_is_in_watch_is_not_in_the_list_of_seen(self):
+        self.favourites()
+        self.store.set_favourite('movie:4', self.now)
+        self.choose_hearts()
+        self.assertEqual((self.seen_titles(), self.accordion.seen_count.get_text()), (['Zulu', 'Mike', 'Alpha'], '3 of 4'))
+
+    def test_all_brings_back_the_alphabetical_list_and_clears_the_count(self):
+        self.favourites()
+        self.choose_hearts()
+        self.accordion._seen_view_buttons['all'].set_active(True)
+        self.assertEqual((self.seen_titles(), self.accordion.seen_count.get_text()), (['Alpha', 'Foxtrot', 'Mike', 'Zulu'], ''))
+
+    def test_with_no_favourite_the_list_says_so(self):
+        self.choose_hearts()
+        self.assertEqual(self.seen_titles(), [])
+        notice, = self.accordion.dismissed_listbox.get_children()
+        self.assertIn('No favourite film', label_texts(notice)[0])
+        self.assertEqual(self.accordion.seen_count.get_text(), '0 of 4')
+
+    def test_a_heart_taken_off_in_the_list_takes_the_film_out_of_it_at_once(self):
+        self.favourites()
+        self.choose_hearts()
+        self.seen_row('Mike').library_heart.clicked()
+        self.assertEqual((self.seen_titles(), self.accordion.seen_count.get_text()), (['Zulu', 'Alpha'], '2 of 4'))
+        self.accordion._seen_view_buttons['all'].set_active(True)
+        self.assertIn('Mike', self.seen_titles())  # still seen
+
+    def test_a_film_made_a_favourite_in_watch_is_in_the_list_once_it_is_seen(self):
+        self.watch_row('movie:4').library_heart.clicked()
+        self.store.mark('movie:4', 'seen', time.time())
+        self.choose_hearts()
+        self.assertEqual(self.seen_titles(), ['Delta'])
+
+    def test_the_switch_is_the_apps_so_a_popup_built_again_keeps_it_and_closing_clears_the_count(self):
+        self.favourites()
+        self.choose_hearts()
+        again = rt.LibraryAccordion(self.stub)
+        again.build()
+        self.assertTrue(again._seen_view_buttons['favourites'].get_active())
+        self.accordion.collapse()
+        self.accordion.refresh()
+        self.assertEqual(self.accordion.seen_count.get_text(), '')
+        self.assertEqual(self.stub.seen_view, 'favourites')
+
+
+class TestTakingTheHeartOffAFilmInSeen(LibraryCase):
+    """A favourite keeps its page and its episode for replaying it; when the heart goes, what only the heart kept goes too."""
+
+    def setUp(self):
+        super().setUp()
+        self.store.upsert_titles([title('movie', 4, 'Delta')], 1.0)
+        self.store.mark('movie:4', 'seen', 2.0)
+        self.store.set_page('movie:4', 'one', 'https://site.example/film/delta/', 'Delta', 3.0)
+        self.store.merge_episodes('movie:4', [{**site_episode(None, None, 'Delta'), 'season': None, 'episode': None}])
+        self.episode = self.store.episodes('movie:4')[0]['id']
+        self.store.mark_watched('movie:4', self.episode, 4.0)
+        self.store.set_favourite('movie:4', 5.0)
+
+    def test_what_was_kept_for_replaying_the_film_goes_and_it_can_be_tracked_again(self):
+        self.stub.library_set_favourite('movie:4', False)
+        self.assertFalse(self.store.is_favourite('movie:4'))
+        self.assertEqual((self.store.counts('movie:4')[2], self.store.page_title('movie:4')), (0, ''))
+        self.store.mark('movie:4', 'track', 6.0)
+        self.assertEqual(self.store.track_count(), 1)  # in Track, where a film no site has yet is
+
+    def test_a_film_with_a_file_keeps_it_all_for_when_it_is_tracked_again(self):
+        self.store.set_file('movie:4', self.episode, '/films/delta.mp4')
+        self.stub.library_set_favourite('movie:4', False)
+        self.assertFalse(self.store.is_favourite('movie:4'))
+        self.assertEqual((self.store.counts('movie:4')[2], self.store.page_title('movie:4')), (1, 'Delta'))
+
+    def test_a_film_that_is_being_downloaded_keeps_its_episode(self):
+        with mock.patch.object(self.stub, '_library_downloading', return_value=True):
+            self.stub.library_set_favourite('movie:4', False)
+        self.assertEqual(self.store.counts('movie:4')[2], 1)
+
+    def test_a_film_that_is_not_watched_keeps_its_episode(self):
+        self.store.mark_unwatched('movie:4', self.episode)
+        self.stub.library_set_favourite('movie:4', False)
+        self.assertEqual(self.store.counts('movie:4')[2], 1)
+
+    def test_a_film_that_is_tracked_loses_the_heart_and_nothing_else(self):
+        self.store.mark('movie:4', 'track', 6.0)
+        self.stub.library_set_favourite('movie:4', False)
+        self.assertFalse(self.store.is_favourite('movie:4'))
+        self.assertEqual(self.store.counts('movie:4')[2], 1)
+
+    def test_a_show_cannot_be_made_a_favourite(self):
+        self.store.upsert_titles([title('tv', 5, 'Echo')], 1.0)
+        self.assertFalse(self.stub.library_set_favourite('tv:5', True))
+        self.assertEqual(self.store.favourite_keys(), {'movie:4'})
 
 
 class TestTheKindTag(unittest.TestCase):

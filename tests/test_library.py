@@ -333,7 +333,7 @@ class TestWhatDiscoverHides(unittest.TestCase):
         migrations = rt.MIGRATIONS + rt.LIBRARY_MIGRATIONS
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, 'media.db')
-            old = rt.Db(path, migrations[:-1])
+            old = rt.Db(path, migrations[:-2])  # (the language column is the library's third migration, the favourites' table the fourth)
             old.run("INSERT INTO lib_titles (key, type, tmdb_id, title, first_seen) VALUES ('movie:1', 'movie', 1, 'Old', 1.0)")
             old.close()
             db = rt.Db(path, migrations)
@@ -341,6 +341,127 @@ class TestWhatDiscoverHides(unittest.TestCase):
             row = rt.LibraryStore(db).title('movie:1')
             self.assertEqual((row['title'], row['lang']), ('Old', None))
             self.assertEqual(db.value('PRAGMA user_version'), len(migrations))
+
+
+class TestFavouriteFilms(unittest.TestCase):
+    """docs/FAVOURITES-PLAN.md, F1: the heart is a flag on a film (`lib_favourites`), whichever place it sits in."""
+
+    def setUp(self):
+        self.store = new_store(self)
+        self.store.upsert_titles([make_title('movie', 1, 'Zorro'), make_title('movie', 2, 'Émile'), make_title('movie', 3, 'Alpha'),
+                                  make_title('tv', 4, 'Dark')], 1.0)
+        for key in ('movie:1', 'movie:2', 'movie:3', 'tv:4'):
+            self.store.mark(key, 'seen', 2.0)
+
+    def test_a_film_is_a_favourite_once_it_is_made_one_and_not_after_the_heart_is_taken_off(self):
+        self.assertFalse(self.store.is_favourite('movie:1'))
+        self.assertTrue(self.store.set_favourite('movie:1', 10.0))
+        self.assertTrue(self.store.is_favourite('movie:1'))
+        self.assertEqual(self.store.favourite_keys(), {'movie:1'})
+        self.assertTrue(self.store.clear_favourite('movie:1'))
+        self.assertFalse(self.store.is_favourite('movie:1'))
+        self.assertFalse(self.store.clear_favourite('movie:1'))  # (it was not one any more)
+
+    def test_a_show_has_no_heart_and_a_title_that_is_not_here_cannot_have_one(self):
+        self.assertFalse(self.store.set_favourite('tv:4', 10.0))
+        self.assertFalse(self.store.set_favourite('movie:99', 10.0))
+        self.assertEqual((self.store.favourite_keys(), self.store.favourites()), (set(), []))
+
+    def test_a_film_made_a_favourite_again_keeps_its_day_and_its_plays(self):
+        self.store.set_favourite('movie:1', 10.0)
+        self.store.note_play('movie:1', 50.0)
+        self.assertTrue(self.store.set_favourite('movie:1', 99.0))
+        row, = self.store.favourites()
+        self.assertEqual((row['added'], row['last_played'], row['plays']), (10.0, 50.0, 1))
+
+    def test_the_film_replayed_least_recently_comes_first_and_one_never_replayed_counts_from_the_day_it_was_favourited(self):
+        for key, day in (('movie:1', 30.0), ('movie:2', 10.0), ('movie:3', 20.0)):
+            self.store.set_favourite(key, day)
+        self.store.note_play('movie:2', 40.0)  # favourited first, but replayed last
+        self.assertEqual(keys(self.store.favourites()), ['movie:3', 'movie:1', 'movie:2'])
+        self.store.note_play('movie:3', 35.0)
+        self.assertEqual(keys(self.store.favourites()), ['movie:1', 'movie:3', 'movie:2'])
+
+    def test_films_that_tie_are_in_alphabetical_order(self):
+        for key in ('movie:1', 'movie:2', 'movie:3'):
+            self.store.set_favourite(key, 10.0)
+        self.assertEqual([r['title'] for r in self.store.favourites()], ['Alpha', 'Émile', 'Zorro'])
+
+    def test_a_play_is_counted_and_dated_and_only_a_favourite_has_them(self):
+        self.store.set_favourite('movie:1', 10.0)
+        self.assertEqual(self.store.favourites()[0]['plays'], 0)
+        self.assertIsNone(self.store.favourites()[0]['last_played'])
+        self.assertTrue(self.store.note_play('movie:1', 20.0))
+        self.assertTrue(self.store.note_play('movie:1', 30.0))
+        row, = self.store.favourites()
+        self.assertEqual((row['plays'], row['last_played']), (2, 30.0))
+        self.assertFalse(self.store.note_play('movie:2', 30.0))
+
+    def test_the_list_can_be_asked_for_by_what_the_films_are_marked(self):
+        self.store.set_favourite('movie:1', 10.0)
+        self.store.set_favourite('movie:2', 10.0)
+        self.store.mark('movie:2', 'track', 3.0)
+        self.assertEqual(keys(self.store.favourites('seen')), ['movie:1'])
+        self.assertEqual(keys(self.store.favourites('track')), ['movie:2'])
+        self.assertEqual(sorted(keys(self.store.favourites())), ['movie:1', 'movie:2'])
+
+    def test_taking_the_heart_off_touches_nothing_else_of_the_film(self):
+        self.store.set_favourite('movie:1', 10.0)
+        self.store.set_page('movie:1', 'one', 'https://site.example/film/zorro/', 'Zorro', 3.0)
+        self.store.merge_episodes('movie:1', rt.episode_rows([{'id': 'e1', 'title': 'Zorro', 'date': '', 'ref': 'e1', 'driver': 'one',
+                                                               'subs': []}]))
+        self.store.clear_favourite('movie:1')
+        self.assertEqual(self.store.mark_of('movie:1')['state'], 'seen')
+        self.assertEqual(self.store.counts('movie:1')[2], 1)
+        self.assertEqual(self.store.page_title('movie:1'), 'Zorro')
+
+    def test_forgetting_what_is_kept_of_following_a_film_leaves_its_heart(self):
+        self.store.set_favourite('movie:1', 10.0)
+        self.store.set_page('movie:1', 'one', 'https://site.example/film/zorro/', 'Zorro', 3.0)
+        self.store.forget('movie:1')
+        self.assertTrue(self.store.is_favourite('movie:1'))
+        self.assertEqual(self.store.page_title('movie:1'), '')
+
+    def test_a_favourite_goes_with_its_title(self):
+        self.store.set_favourite('movie:1', 10.0)
+        self.store.db.run("DELETE FROM lib_titles WHERE key = 'movie:1'")
+        self.assertFalse(self.store.is_favourite('movie:1'))
+
+    def test_a_library_made_before_the_favourites_gets_the_table_and_keeps_what_it_had(self):
+        migrations = rt.MIGRATIONS + rt.LIBRARY_MIGRATIONS
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'media.db')
+            old = rt.Db(path, migrations[:-1])
+            old.run("INSERT INTO lib_titles (key, type, tmdb_id, title, first_seen) VALUES ('movie:1', 'movie', 1, 'Old', 1.0)")
+            old.run("INSERT INTO lib_marks (key, state, changed) VALUES ('movie:1', 'seen', 2.0)")
+            self.assertIsNone(old.one("SELECT name FROM sqlite_master WHERE name = 'lib_favourites'"))
+            old.close()
+            db = rt.Db(path, migrations)
+            self.addCleanup(db.close)
+            store = rt.LibraryStore(db)
+            self.assertEqual((store.title('movie:1')['title'], store.mark_of('movie:1')['state']), ('Old', 'seen'))
+            self.assertEqual(store.favourites(), [])
+            self.assertTrue(store.set_favourite('movie:1', 5.0))
+            self.assertEqual(db.value('PRAGMA user_version'), len(migrations))
+
+
+class TestTheWordsOfAFavourite(unittest.TestCase):
+    def test_how_long_ago_is_said_in_a_few_words(self):
+        day = 86400
+        self.assertEqual([rt.ago(seconds) for seconds in (-5, 0, day - 1, day, 2 * day, 13 * day, 14 * day, 62 * day, 63 * day,
+                                                         729 * day, 730 * day)],
+                         ['today', 'today', 'today', 'yesterday', '2 days ago', '13 days ago', '2 weeks ago', '8 weeks ago',
+                          '2 months ago', '24 months ago', '2 years ago'])
+
+    def test_a_row_says_how_often_and_when_last(self):
+        now, day = 1_000_000.0, 86400
+        self.assertEqual(rt.favourite_line(1, now - 3 * day, now - 90 * day, now), 'played once, last 3 days ago')
+        self.assertEqual(rt.favourite_line(4, now - 20 * day, now - 90 * day, now), 'played 4 times, last 2 weeks ago')
+
+    def test_a_film_never_played_says_since_when_it_is_a_favourite(self):
+        now, day = 1_000_000.0, 86400
+        self.assertEqual(rt.favourite_line(0, None, now - 3 * day, now), 'never played, added 3 days ago')
+        self.assertEqual(rt.favourite_line(0, None, now - 100, now), 'never played, added today')
 
 
 class TestWhatTheOwnerDid(unittest.TestCase):

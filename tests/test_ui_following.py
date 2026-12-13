@@ -924,6 +924,76 @@ class TestFilms(FollowingCase):
         self.assertEqual(self.store.mark_of(self.film)['state'], 'seen')
 
 
+class TestAFavouriteFilmThatIsRemoved(FollowingCase):
+    """docs/FAVOURITES-PLAN.md, F1: a favourite's file goes to the Trash like any watched film's, but the way to replay it from
+    the site stays: its provider, its page and its episode as the site gave it."""
+
+    def setUp(self):
+        super().setUp()
+        self.film = self.track('movie', 4, 'Delta')
+        self.store.merge_episodes(self.film, rt.episode_rows([film_episode()]))
+        self.path = os.path.join(self.dir, 'delta.mp4')
+        open(self.path, 'wb').close()
+        self.store.set_file(self.film, FILM_PAGE, self.path, ['/delta.srt'])
+        self.store.set_page(self.film, 'one', FILM_PAGE, 'Delta (the site)', 2.0)
+        self.assertTrue(self.store.set_favourite(self.film, 3.0))
+
+    def watch(self):
+        self.stub._on_library_played(self.film, FILM_PAGE, 100.0, 0.0)
+
+    def kept(self):
+        return self.store.db.one('SELECT provider, page, page_title FROM lib_follow WHERE key = ?', (self.film,))
+
+    def remove(self):
+        self.watch()
+        self.store.set_remove_at(self.film, time.time() - 1)
+        self.assertEqual(self.stub.remove_due_films(), [self.film])
+
+    def test_the_file_goes_to_the_trash_and_the_film_to_seen(self):
+        self.remove()
+        self.assertEqual(self.stub._trash_episode_files.call_args.args[0], {'video': self.path, 'subs': ['/delta.srt']})
+        self.assertEqual(self.store.mark_of(self.film)['state'], 'seen')
+        self.assertTrue(self.store.is_favourite(self.film))
+
+    def test_its_provider_its_page_and_its_episode_stay_without_the_file_paths(self):
+        self.remove()
+        self.assertEqual(tuple(self.kept()), ('one', FILM_PAGE, 'Delta (the site)'))
+        episode, = self.store.episodes(self.film)
+        self.assertEqual((episode['id'], episode['title'], episode['video'], episode['subs_files']), (FILM_PAGE, 'Delta', None, []))
+        self.assertIsNotNone(episode['played'])
+        self.assertEqual(self.store.files_of(self.film), [])
+
+    def test_no_removal_is_pending_any_more(self):
+        self.remove()
+        self.assertIsNone(self.store.remove_at(self.film))
+
+    def test_with_no_grace_it_is_the_same_at_once(self):
+        self.settings['grace'] = 0
+        self.watch()
+        self.assertEqual(self.store.mark_of(self.film)['state'], 'seen')
+        self.assertEqual(tuple(self.kept()), ('one', FILM_PAGE, 'Delta (the site)'))
+        self.assertEqual(len(self.store.episodes(self.film)), 1)
+
+    def test_removing_it_by_hand_keeps_them_too(self):
+        self.watch()
+        self.assertTrue(self.stub._remove_film(self.film))
+        self.assertEqual(tuple(self.kept()), ('one', FILM_PAGE, 'Delta (the site)'))
+        self.assertEqual(len(self.store.episodes(self.film)), 1)
+
+    def test_a_file_that_cannot_go_to_the_trash_leaves_the_film_as_it_was(self):
+        self.watch()
+        self.stub._trash_episode_files.return_value = False
+        self.assertFalse(self.stub._remove_film(self.film))
+        self.assertEqual(self.store.mark_of(self.film)['state'], 'track')
+        self.assertEqual(len(self.store.files_of(self.film)), 1)
+
+    def test_a_film_whose_heart_was_taken_off_is_forgotten_as_before(self):
+        self.store.clear_favourite(self.film)
+        self.remove()
+        self.assertEqual(self.store.episodes(self.film), [])
+        self.assertIsNone(self.kept())
+
+
 class TestStopAndStart(Episodes):
     def test_stopping_sends_the_title_to_seen_stops_its_downloads_and_keeps_its_episodes_and_files(self):
         self.have(1)

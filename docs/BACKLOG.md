@@ -8,7 +8,7 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 ## Asked, open
 
 - [owner] Films that only mfw09.org has (2026-12-08): built, S0 to S5 of [BROWSER-STREAM-PLAN.md](BROWSER-STREAM-PLAN.md); open is the desktop check (XFCE-VALIDATION section 3, the film with the window; Playwright installed as the README says). To decide: the first window of a film opens by itself when its download comes up (the plan's reading); a window not used is not opened again by the check, only by a click. Say if the first one should wait for a click too.
-- [owner] Favourite films (2026-12-12): a ♡/♥ on the film rows of Watch and Seen, a switch `All | ♥` above Seen, a favourite's file goes to the Trash as any watched film's and a click on its row plays it from the site in mpv, so no file is kept; planned in [FAVOURITES-PLAN.md](FAVOURITES-PLAN.md), nothing built. Stage F3 is *watch now* on Find, by a middle click on a row (2026-12-13): a film plays without downloading, a series plays its first episode as a preview.
+- [owner] Favourite films (2026-12-12): a ♡/♥ on the film rows of Watch and Seen, a switch `All | ♥` above Seen, a favourite's file goes to the Trash as any watched film's and a click on its row plays it from the site in mpv, so no file is kept; planned in [FAVOURITES-PLAN.md](FAVOURITES-PLAN.md). F1 is built (the data, the heart, the switch, the removal; a click on a favourite's row does nothing yet); F2 (replay from the site) and F3 are not. Stage F3 is *watch now* on Find, by a middle click on a row (2026-12-13): a film plays without downloading, a series plays its first episode as a preview.
 
 ## Found, not changed
 
@@ -49,6 +49,7 @@ Cleanup:
 - [found] `clean_title` (`mediafiles.py`) cuts the longest name that begins an episode's title, not the first one given: an episode of a site's `Echo (online)` is cut to its own name when the title is `Echo` and the site's name is longer. The library and the podcasts share the rule.
 - [found] While a browser window waits for the owner (up to 5 minutes) the library's one download worker is busy, so other films and episodes wait behind it; a second queue for such jobs would not hold them up.
 - [found] CI installs no Playwright, so the real-window tests of `tests/test_browsercatch.py` skip there (the ones with a stand-in for a missing Playwright or browser run); WORKFLOW says how to run them in the sandbox.
+- [found] The Seen tab is not made again when a title comes to it while the accordion is open (a film removed after it was watched, *Stop tracking* in a Watch row's menu): `refresh_following` makes Watch and Track again, not Seen, so a row shows only at the next `refresh()` (the popup rebuilt); the tab's count in its label is right at once. Read in the code, not seen on the desktop.
 - [found] A film that was watched through is removed by the pass that follows the library check, so up to one check interval after its grace period is over (the old stack removed it on its own check as well).
 
 ## Proposed

@@ -105,6 +105,16 @@ LIBRARY_MIGRATIONS = (
     """
     ALTER TABLE lib_titles ADD COLUMN lang TEXT;
     """,
+    # Favourite films (docs/FAVOURITES-PLAN.md, F1): a flag on a film, whichever place it sits in; when it was favourited, and
+    # when and how often it was replayed.
+    """
+    CREATE TABLE lib_favourites (
+        key TEXT PRIMARY KEY REFERENCES lib_titles (key) ON DELETE CASCADE,
+        added REAL NOT NULL,
+        last_played REAL,
+        plays INTEGER NOT NULL DEFAULT 0
+    ) WITHOUT ROWID;
+    """,
 )
 
 CATALOG_MAX_AGE = 6 * 3600  # a catalog is read again when it is older than this (seconds)
@@ -270,6 +280,7 @@ def discover_item(row, genres, today):
 
 
 FIND_KINDS = (('all', 'All'), ('movie', 'Movies'), ('series', 'Series'))
+SEEN_VIEWS = (('all', 'All'), ('favourites', '\u2665'))  # the switch above Seen: every title, or the favourite films
 FIND_STARS = (6, 7, 7.5, 8)  # the minimums of stars the Find filter offers
 FIND_SORTS = (('chart', 'Chart order'), ('stars', 'Stars ↓'))  # the order of Find's list: the catalog's own, or the most stars first
 
@@ -325,6 +336,32 @@ def find_genres(items, kind):
     accents and capitals not counted."""
     names = {name for item in items if kind == 'all' or item['type'] == kind for name in item['genre']}
     return sorted(names, key=lambda name: unicodedata.normalize('NFKD', name).encode('ascii', 'ignore').decode().lower())
+
+
+def ago(seconds):
+    """How long ago, in a few words: `today`, `yesterday`, `5 days ago`, `3 weeks ago`, `4 months ago`, `2 years ago`. A clock
+    that went back is today."""
+    days = int(max(0, seconds) // DAY)
+    if days < 1:
+        return 'today'
+    if days == 1:
+        return 'yesterday'
+    if days < 14:
+        return f'{days} days ago'
+    if days < 63:
+        return f'{days // 7} weeks ago'
+    if days < 730:
+        return f'{days // 30} months ago'
+    return f'{days // 365} years ago'
+
+
+def favourite_line(plays, last_played, added, now):
+    """What a favourite's row in Seen says of its replays: how often and when last, or that it was never replayed and since
+    when it is a favourite."""
+    if not plays or last_played is None:
+        return f'never played, added {ago(now - added)}'
+    times = 'once' if plays == 1 else f'{plays} times'
+    return f'played {times}, last {ago(now - last_played)}'
 
 
 def money(amount):
@@ -586,6 +623,39 @@ class LibraryStore:
 
     def marked_count(self, state):
         return self.db.value('SELECT COUNT(*) FROM lib_marks WHERE state = ?', (state,), default=0)
+
+    # -- favourite films
+
+    def set_favourite(self, key, when):
+        """Makes a film a favourite. False for a title that is not here or is not a film (a show has no heart). One that is
+        already a favourite keeps its date and its plays."""
+        if self.db.value("SELECT 1 FROM lib_titles WHERE key = ? AND type = 'movie'", (key,)) is None:
+            return False
+        self.db.run('INSERT INTO lib_favourites (key, added) VALUES (?, ?) ON CONFLICT (key) DO NOTHING', (key, when))
+        return True
+
+    def clear_favourite(self, key):
+        """Takes the heart off. True when the title was a favourite. Nothing else is touched."""
+        return self.db.run('DELETE FROM lib_favourites WHERE key = ?', (key,)) > 0
+
+    def is_favourite(self, key):
+        return self.db.value('SELECT 1 FROM lib_favourites WHERE key = ?', (key,)) is not None
+
+    def favourite_keys(self):
+        return {row[0] for row in self.db.all('SELECT key FROM lib_favourites')}
+
+    def favourites(self, state=None):
+        """The favourite films (those marked `state` when it is given), the one replayed least recently first; one never
+        replayed counts from the day it was favourited. Rows with `added`, `last_played`, `plays` and the mark's `state`."""
+        sql = (f'SELECT {_ROW_COLUMNS}, f.added, f.last_played, f.plays, m.state FROM lib_favourites f '
+               'JOIN lib_titles t ON t.key = f.key LEFT JOIN lib_marks m ON m.key = f.key')
+        rows = self.db.all(sql + (' WHERE m.state = ?' if state else ''), (state,) if state else ())
+        return sorted(rows, key=lambda r: (r['added'] if r['last_played'] is None else r['last_played'],
+                                           alphabetical(r['title']), r['key']))
+
+    def note_play(self, key, when):
+        """A favourite was played (a replay started): when, and one more time. False for a title that is not a favourite."""
+        return self.db.run('UPDATE lib_favourites SET last_played = ?, plays = plays + 1 WHERE key = ?', (when, key)) > 0
 
     # -- the queue list
 

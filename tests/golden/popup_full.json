@@ -2005,18 +2005,114 @@
            {
             "children": [
              {
+              "children": [
+               {
+                "active": true,
+                "children": [
+                 {
+                  "ellipsize": "none",
+                  "markup": false,
+                  "sensitive": true,
+                  "text": "All",
+                  "type": "Label",
+                  "visible": true,
+                  "wrap": false,
+                  "xalign": 0.5
+                 }
+                ],
+                "classes": [
+                 "radio",
+                 "text-button"
+                ],
+                "sensitive": true,
+                "text": "All",
+                "type": "RadioButton",
+                "visible": true
+               },
+               {
+                "active": false,
+                "children": [
+                 {
+                  "ellipsize": "none",
+                  "markup": false,
+                  "sensitive": true,
+                  "text": "♥",
+                  "type": "Label",
+                  "visible": true,
+                  "wrap": false,
+                  "xalign": 0.5
+                 }
+                ],
+                "classes": [
+                 "radio",
+                 "text-button"
+                ],
+                "sensitive": true,
+                "text": "♥",
+                "type": "RadioButton",
+                "visible": true
+               }
+              ],
+              "classes": [
+               "linked"
+              ],
               "sensitive": true,
-              "type": "ListBox",
+              "type": "Box",
+              "visible": true
+             },
+             {
+              "classes": [
+               "menu-text"
+              ],
+              "ellipsize": "none",
+              "hexpand": true,
+              "markup": false,
+              "sensitive": true,
+              "text": "",
+              "type": "Label",
+              "visible": true,
+              "wrap": false,
+              "xalign": 1.0
+             }
+            ],
+            "classes": [
+             "list-bar"
+            ],
+            "margins": [
+             6,
+             6,
+             3,
+             3
+            ],
+            "sensitive": true,
+            "type": "Box",
+            "visible": true
+           },
+           {
+            "children": [
+             {
+              "children": [
+               {
+                "sensitive": true,
+                "type": "ListBox",
+                "visible": true
+               }
+              ],
+              "sensitive": true,
+              "type": "Viewport",
               "visible": true
              }
             ],
             "sensitive": true,
-            "type": "Viewport",
+            "type": "ScrolledWindow",
             "visible": true
            }
           ],
+          "classes": [
+           "vertical"
+          ],
           "sensitive": true,
-          "type": "ScrolledWindow",
+          "type": "Box",
           "visible": true
          }
         ],

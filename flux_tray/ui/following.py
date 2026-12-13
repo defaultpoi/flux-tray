@@ -423,12 +423,16 @@ class FollowingMixin:
         return removed
 
     def _remove_film(self, key):
-        """The file to the Trash, the downloads of the title stopped, its episodes forgotten, the title to Seen. False
-        (and nothing forgotten) when a file could not go to the Trash."""
+        """The file to the Trash, the downloads of the title stopped, its episodes forgotten, the title to Seen. A favourite
+        keeps its page, its provider and its episode (the way to replay it from the site; the file paths went with the
+        file), and no removal is pending any more. False (and nothing forgotten) when a file could not go to the Trash."""
         self.library_queue.cancel_group(key, wait=5)
         if not self._trash_library_files(key):
             return False
-        self.library.forget(key)
+        if self.library.is_favourite(key):
+            self.library.set_remove_at(key, None)
+        else:
+            self.library.forget(key)
         self.library.mark(key, 'seen', time.time())
         self.library_errors.pop(key, None)
         return True
