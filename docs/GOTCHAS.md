@@ -23,6 +23,13 @@ Read before touching GTK threads, popups, mpv, ffmpeg, yt-dlp, feedparser or any
   `xvfb-run`, and compare RSS and the number of live accordions (`gc.get_objects()`) after 20
   rebuilds. `Gtk.Window.destroy()` leaves the rows alive when Python objects hold the widgets;
   see the design notes in README.md.
+- Telling mpv how to ask for a stream (`playback.mpv_stream_options`): on mpv 0.37 a `Referer` inside `http-header-fields` never
+  reaches the site (a `User-Agent` and any other header do), so the Referer and the User-Agent go as mpv's own `referrer=` and
+  `user-agent=`; and with yt-dlp installed mpv's `ytdl_hook` asks the address once more without any of the headers (the second
+  request in the server's log, with yt-dlp's own User-Agent), so a provider's stream is loaded with `ytdl=no`. A header and a
+  subtitle address hold the commas and colons a list option is cut at: every value is escaped by length (`%n%`), and
+  `http-header-fields-append` and `sub-files-append` take one item each. Found by running real mpv 0.37.0 and 0.42.0 against a
+  local server that answers 403 unless it gets the Referer, the User-Agent and one more header (F2 of FAVOURITES-PLAN.md).
 - Mock-heavy UI tests are brittle, and most failures after feature work are stub
   fixtures (stubs borrow real methods: `class Stub: method = rt.FluxTray.method`).
   New logic gets pure tests; UI gets a few behaviour tests plus a real-GTK run.

@@ -7,12 +7,15 @@ import threading
 import time
 import types
 import unittest
+import urllib.error
 from unittest import mock
 
 from facade import rt
 from fakes_tmdb import result
 from helpers import isolate_media_caches
+import test_playback  # (its real-mpv class is borrowed below, not imported by name: the loader would run it twice)
 from test_browsercatch import chromium_available, press_play
+from test_playback import wait_until
 from test_ui_podcasts import FileSite
 
 TOKEN = 'tmdb-read-access-token'
@@ -992,6 +995,398 @@ class TestAFavouriteFilmThatIsRemoved(FollowingCase):
         self.remove()
         self.assertEqual(self.store.episodes(self.film), [])
         self.assertIsNone(self.kept())
+
+
+class TestReplayingAFavourite(FollowingCase):
+    """docs/FAVOURITES-PLAN.md, F2: a favourite film in Seen is played again from its site, as a stream, from what is kept of its
+    way there. `play_stream` and the version pick are mocks here (their real runs are in test_playback and test_hls)."""
+
+    URL = 'https://cdn.example/delta/master.m3u8'
+    HEADERS = {'Referer': 'https://embed.example/', 'User-Agent': 'UA'}
+    SUBS = [{'url': 'https://cdn.example/ro.vtt', 'ext': '.vtt', 'lang': 'ro'}]
+
+    def setUp(self):
+        super().setUp()
+        self.resolved, self.picked = [], []
+        self.film = self.track('movie', 4, 'Delta')
+        self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta (the site)', [film_episode()])}, resolve=self.resolve)
+        self.store.merge_episodes(self.film, rt.episode_rows([film_episode()]))
+        self.store.set_page(self.film, 'one', FILM_PAGE, 'Delta (the site)', 2.0)
+        self.store.mark_watched(self.film, FILM_PAGE, 10.0)
+        self.store.mark(self.film, 'seen', 20.0)
+        self.assertTrue(self.store.set_favourite(self.film, 30.0))
+        self.play = self.patch('play_stream', mock.Mock(return_value=True))
+        self.play_file = self.patch('play_media_file', mock.Mock(return_value=True))
+        self.patch('variant_to_play', mock.Mock(side_effect=self.pick))
+
+    def patch(self, name, value):
+        patcher = mock.patch.object(rt, name, value)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return value
+
+    def resolve(self, episode):
+        self.resolved.append(episode['id'])
+        return {'video': {'url': self.URL, 'headers': dict(self.HEADERS)}, 'subs': list(self.SUBS)}
+
+    def pick(self, url, headers=None, screen=None):
+        self.picked.append((url, headers, screen))
+        return url.replace('master', 'best')
+
+    def row(self):
+        return next(r for r in self.store.favourites('seen') if r['key'] == self.film)
+
+    def kept(self):
+        return tuple(self.store.db.one('SELECT provider, page, page_title FROM lib_follow WHERE key = ?', (self.film,)))
+
+    def forgotten(self):
+        """A film that was removed before it was favourited: nothing of its way to the site is kept."""
+        self.store.forget(self.film)
+
+    def finish(self):
+        """The thread's end (it is handed to the main loop, which here is `run_idle`)."""
+        end = time.time() + 5
+        while time.time() < end and not any(function == self.stub._replay_ended for function, _args in self.idle):
+            time.sleep(0.01)
+        self.assertTrue(any(function == self.stub._replay_ended for function, _args in self.idle), 'the thread did not end')
+        self.run_idle()
+
+    def test_it_is_played_from_the_site_from_what_the_provider_gives_now(self):
+        self.assertIsNone(self.stub._replay(self.film))
+        self.play.assert_called_once_with(self.URL.replace('master', 'best'), 'Delta', headers=self.HEADERS, subs=self.SUBS)
+        self.assertEqual(self.resolved, [FILM_PAGE])
+        self.play_file.assert_not_called()
+
+    def test_the_version_that_suits_the_screen_is_asked_for_with_the_headers(self):
+        self.patch('media_target_size', mock.Mock(return_value=(1366, 768)))
+        self.stub._replay(self.film)
+        self.assertEqual(self.picked, [(self.URL, self.HEADERS, (1366, 768))])
+
+    def test_the_play_is_noted_and_nothing_else_is_kept_no_file_no_mark_no_new_episode(self):
+        self.assertEqual((self.row()['plays'], self.row()['last_played']), (0, None))
+        before = time.time()
+        self.stub._replay(self.film)
+        self.assertEqual(self.row()['plays'], 1)
+        self.assertGreaterEqual(self.row()['last_played'], before)
+        self.assertEqual(self.store.mark_of(self.film)['state'], 'seen')
+        self.assertEqual(self.store.files_of(self.film), [])
+        self.assertEqual(os.listdir(self.dir), [])
+        self.assertEqual(len(self.store.episodes(self.film)), 1)
+
+    def test_a_kept_way_is_not_searched_again(self):
+        self.stub._replay(self.film)
+        self.assertEqual(self.registry.asked, [])
+        self.assertEqual(self.registry.refreshed, 0)
+
+    def test_a_film_that_was_favourited_after_it_was_removed_is_found_on_the_providers_and_what_was_found_is_kept(self):
+        self.forgotten()
+        self.assertEqual(self.store.episodes(self.film), [])
+        self.assertIsNone(self.stub._replay(self.film))
+        self.assertEqual([a[:3] for a in self.registry.asked], [('find', 'one', 'Delta'), ('list', 'one', FILM_PAGE)])
+        self.assertEqual(self.registry.refreshed, 1)  # plugins that were added or edited since the last pass are picked up
+        self.assertEqual(self.kept(), ('one', FILM_PAGE, 'Delta (the site)'))
+        episode, = self.store.episodes(self.film)
+        self.assertIsNotNone(episode['played'])  # a film in Seen has been watched: tracked again it is not downloaded again
+        self.assertEqual(self.resolved, [FILM_PAGE])
+        self.assertEqual(self.row()['plays'], 1)
+        self.assertEqual(self.store.mark_of(self.film)['state'], 'seen')
+
+    def test_the_second_play_does_not_search_again(self):
+        self.forgotten()
+        self.stub._replay(self.film)
+        self.registry.asked.clear()
+        self.stub._replay(self.film)
+        self.assertEqual(self.registry.asked, [])
+        self.assertEqual(self.row()['plays'], 2)
+
+    def test_a_film_no_source_has_says_so_and_is_not_played(self):
+        self.forgotten()
+        self.registry.providers['one'].module.find = lambda *a, **k: None
+        with self.assertRaises(rt.NoProvider) as caught:
+            self.stub._replay(self.film)
+        self.assertEqual(str(caught.exception), 'No source has this film.')
+        self.play.assert_not_called()
+        self.assertEqual(self.row()['plays'], 0)
+
+    def test_a_site_that_lists_nothing_for_it_says_so(self):
+        self.forgotten()
+        self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta (the site)', [])}, resolve=self.resolve)
+        with self.assertRaises(rt.NoProvider) as caught:
+            self.stub._replay(self.film)
+        self.assertEqual(str(caught.exception), 'one lists nothing to play for this film.')
+
+    def gone(self, how):
+        if how == 'requests':
+            error = Exception('404 Client Error: Not Found for url: https://site.example/x')
+            error.response = types.SimpleNamespace(status_code=404)
+            return error
+        return urllib.error.HTTPError('https://site.example/x', 410 if how == 'urllib 410' else 404, 'Gone', {}, None)
+
+    def check_the_page_is_found_again(self, how):
+        moved = 'https://site.example/film/delta-2022-new/'
+        answers = [self.gone(how), None]
+
+        def resolve(episode):
+            self.resolved.append(episode['id'])
+            error = answers.pop(0)
+            if error:
+                raise error
+            return {'video': {'url': self.URL, 'headers': dict(self.HEADERS)}, 'subs': []}
+        self.registry.add('one', {'Delta': moved}, {moved: ('Delta (moved)', [dict(film_episode(), id=moved, ref=moved)])}, resolve=resolve)
+        self.assertIsNone(self.stub._replay(self.film))
+        self.assertEqual(self.resolved, [FILM_PAGE, moved])
+        self.assertEqual(self.kept(), ('one', moved, 'Delta (moved)'))
+        self.assertEqual([e['id'] for e in self.store.episodes(self.film)], [moved])
+        self.assertEqual(self.play.call_count, 1)
+
+    def test_a_page_the_site_no_longer_has_is_dropped_and_the_film_found_again_once_requests_404(self):
+        self.check_the_page_is_found_again('requests')
+
+    def test_a_page_the_site_no_longer_has_is_dropped_and_the_film_found_again_once_urllib_404(self):
+        self.check_the_page_is_found_again('urllib 404')
+
+    def test_a_page_the_site_no_longer_has_is_dropped_and_the_film_found_again_once_urllib_410(self):
+        self.check_the_page_is_found_again('urllib 410')
+
+    def test_a_site_that_says_it_is_gone_twice_is_asked_no_more_the_page_stays_dropped(self):
+        self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta (the site)', [film_episode()])},
+                          resolve=lambda e: (_ for _ in ()).throw(self.gone('urllib 404')))
+        with self.assertRaises(urllib.error.HTTPError):
+            self.stub._replay(self.film)
+        self.assertEqual([a[0] for a in self.registry.asked], ['find', 'list'])  # found once, not again
+        self.play.assert_not_called()
+
+    def test_a_film_the_providers_cannot_find_again_leaves_the_page_dropped(self):
+        self.registry.add('one', {}, {}, resolve=lambda e: (_ for _ in ()).throw(self.gone('urllib 404')))
+        with self.assertRaises(rt.NoProvider):
+            self.stub._replay(self.film)
+        self.assertIsNone(self.store.db.one('SELECT page FROM lib_follow WHERE key = ?', (self.film,))['page'])
+
+    def test_a_site_that_is_down_or_refuses_is_not_a_site_that_no_longer_has_the_page(self):
+        for error in (urllib.error.HTTPError('https://site.example/x', 503, 'Down', {}, None),
+                      urllib.error.HTTPError('https://site.example/x', 403, 'No', {}, None), ValueError('bad answer'), OSError('offline')):
+            with self.subTest(error=repr(error)):
+                self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta (the site)', [film_episode()])},
+                                  resolve=lambda e, error=error: (_ for _ in ()).throw(error))
+                self.registry.asked.clear()
+                with self.assertRaises(type(error)):
+                    self.stub._replay(self.film)
+                self.assertEqual(self.registry.asked, [])
+                self.assertEqual(self.kept(), ('one', FILM_PAGE, 'Delta (the site)'))
+        self.play.assert_not_called()
+
+    def test_a_source_that_only_downloads_cannot_play_a_film_from_the_site(self):
+        self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta (the site)', [film_episode()])}, download=lambda *a: None)
+        with self.assertRaises(ValueError) as caught:
+            self.stub._replay(self.film)
+        self.assertIn('cannot play one from the site', str(caught.exception))
+
+    def test_a_source_that_is_gone_says_so(self):
+        del self.registry.providers['one']
+        with self.assertRaises(rt.NoProvider):
+            self.stub._replay(self.film)
+
+    def test_when_mpv_does_not_take_it_the_row_says_so_and_it_is_not_counted_as_played(self):
+        self.play.return_value = False
+        self.assertEqual(self.stub._replay(self.film), 'mpv would not play it (is it installed?)')
+        self.assertEqual(self.row()['plays'], 0)
+
+    def test_an_address_that_is_not_http_is_not_handed_to_mpv(self):
+        self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta (the site)', [film_episode()])},
+                          resolve=lambda e: {'video': {'url': 'file:///etc/passwd'}})
+        self.assertEqual(self.stub._replay(self.film), 'The source gave an address that is not an http or https one.')
+        self.play.assert_not_called()
+
+    def test_a_title_that_is_no_favourite_or_not_known_is_not_played(self):
+        self.store.clear_favourite(self.film)
+        self.assertFalse(self.store.is_favourite(self.film))
+        self.assertEqual(self.stub._replay(self.film), 'This film is not a favourite any more.')
+        self.assertEqual(self.stub._replay('movie:99'), 'This film is not a favourite any more.')
+        self.play.assert_not_called()
+
+    def test_a_film_that_is_still_on_disk_is_played_from_the_file(self):
+        path = os.path.join(self.dir, 'delta.mp4')
+        open(path, 'wb').close()
+        self.store.set_file(self.film, FILM_PAGE, path, [])
+        self.assertIsNone(self.stub._replay(self.film))
+        self.play_file.assert_called_once_with(path, 'Delta', stop_at_end=True)
+        self.play.assert_not_called()
+        self.assertEqual(self.resolved, [])
+        self.assertEqual(self.row()['plays'], 1)
+
+    def test_a_file_that_is_gone_from_the_disk_is_not_played_the_site_is(self):
+        self.store.set_file(self.film, FILM_PAGE, os.path.join(self.dir, 'missing.mp4'), [])
+        self.assertIsNone(self.stub._replay(self.film))
+        self.play_file.assert_not_called()
+        self.assertEqual(self.play.call_count, 1)
+
+    # -- a provider that wants a browser window
+
+    PLAYER = 'https://player.example/embed/abc'
+
+    def browser(self, behave):
+        self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta (the site)', [film_episode()])},
+                          resolve=lambda e: {'browser': {'page': self.PLAYER, 'referer': FILM_PAGE}, 'subs': list(self.SUBS)})
+        self.window = []
+
+        def fake(request, cancelled=None, state=None, timeout=300):
+            self.window.append((request, cancelled))
+            return behave(state)
+        self.patch('catch_stream', fake)
+
+    def test_a_player_that_needs_a_browser_gets_a_window_and_the_stream_it_asked_for_is_played(self):
+        said = []
+
+        def behave(state):
+            for stage in ('starting', 'waiting'):
+                state(stage)
+                said.append(self.stub.library_replays[self.film])
+            return {'url': self.URL, 'headers': {'Referer': self.PLAYER, 'User-Agent': 'UA of the window'}}
+        self.browser(behave)
+        self.assertIsNone(self.stub._replay(self.film))
+        self.assertEqual(said, ['Opening the browser window\u2026', 'Waiting for you: press play in the browser window'])
+        self.assertEqual(self.window[0][0]['page'], self.PLAYER)
+        self.play.assert_called_once_with(self.URL.replace('master', 'best'), 'Delta',
+                                          headers={'Referer': self.PLAYER, 'User-Agent': 'UA of the window'}, subs=self.SUBS)
+        self.assertEqual(self.stub.library_replays[self.film], 'Looking\u2026')
+
+    def test_a_window_that_is_closed_before_the_stream_appears_says_so_and_nothing_plays(self):
+        def behave(_state):
+            raise ValueError('The browser window was closed before the stream appeared.')
+        self.browser(behave)
+        with self.assertRaises(ValueError):
+            self.stub._replay(self.film)
+        self.play.assert_not_called()
+
+    # -- the click: the thread and the row
+
+    def click(self):
+        self.assertTrue(self.stub.replay_favourite(self.film))
+
+    def test_a_click_says_looking_at_once_and_the_row_is_remade(self):
+        gate = threading.Event()
+        self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta (the site)', [film_episode()])},
+                          resolve=lambda e: gate.wait(5) and self.resolve(e))
+        self.click()
+        self.assertEqual(self.stub.library_replays[self.film], 'Looking\u2026')
+        self.assertIn((self.stub._show_replay, (self.film,)), self.idle)
+        gate.set()
+        self.finish()
+
+    def test_a_second_click_while_it_works_is_ignored(self):
+        gate = threading.Event()
+        self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta (the site)', [film_episode()])},
+                          resolve=lambda e: gate.wait(5) and self.resolve(e))
+        self.click()
+        self.assertFalse(self.stub.replay_favourite(self.film))
+        self.assertFalse(self.stub.replay_favourite(self.film))
+        gate.set()
+        self.finish()
+        self.assertEqual(self.play.call_count, 1)
+        self.assertEqual(self.row()['plays'], 1)
+
+    def test_when_it_played_the_row_says_nothing_more_the_popup_goes_and_the_list_is_made_again(self):
+        accordion = mock.Mock(dismissed_listbox=object())
+        self.stub._media_accordion = accordion
+        self.stub.popup.get_visible.return_value = True
+        self.click()
+        self.finish()
+        self.assertNotIn(self.film, self.stub.library_replays)
+        self.stub.popup.hide.assert_called_once_with()
+        accordion.refresh_seen.assert_called_once_with()
+
+    def test_when_it_failed_the_row_says_why_the_popup_stays_and_only_that_row_is_made_again(self):
+        accordion = mock.Mock(dismissed_listbox=object())
+        self.stub._media_accordion = accordion
+        self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta (the site)', [film_episode()])},
+                          resolve=lambda e: (_ for _ in ()).throw(ValueError('the site answered nonsense')))
+        self.click()
+        self.finish()
+        self.assertEqual(self.stub.library_replays[self.film], 'the site answered nonsense')
+        self.stub.popup.hide.assert_not_called()
+        accordion.refresh_seen.assert_not_called()
+        accordion.refresh_seen_row.assert_called_with(self.film)
+        self.assertNotIn(self.film, self.stub._library_replaying)  # a click can try again
+        self.assertEqual(self.row()['plays'], 0)
+
+    def test_a_failure_logs_the_kind_of_error_and_nothing_of_the_address(self):
+        self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta (the site)', [film_episode()])},
+                          resolve=lambda e: (_ for _ in ()).throw(urllib.error.HTTPError('https://secret.example/tok?x=1', 503, 'Down', {}, None)))
+        self.click()
+        self.finish()
+        self.assertTrue(any('HTTPError' in str(line) for line in self.logs), self.logs)
+        self.assertFalse(any('secret.example' in str(line) for line in self.logs), self.logs)
+
+    def test_the_next_click_after_a_failure_tries_again_and_a_success_clears_the_sentence(self):
+        answers = [ValueError('first it fails'), None]
+
+        def resolve(episode):
+            error = answers.pop(0)
+            if error:
+                raise error
+            return self.resolve(episode)
+        self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta (the site)', [film_episode()])}, resolve=resolve)
+        self.click()
+        self.finish()
+        self.assertEqual(self.stub.library_replays[self.film], 'first it fails')
+        self.click()
+        self.assertEqual(self.stub.library_replays[self.film], 'Looking\u2026')
+        self.finish()
+        self.assertNotIn(self.film, self.stub.library_replays)
+        self.assertEqual(self.play.call_count, 1)
+
+    def test_a_bug_in_a_plugin_is_one_sentence_on_the_row_not_a_crash(self):
+        self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta (the site)', [film_episode()])},
+                          resolve=lambda e: 1 / 0)
+        self.click()
+        self.finish()
+        self.assertIn('ZeroDivisionError', self.stub.library_replays[self.film])
+
+
+@unittest.skipUnless(shutil.which('mpv') and shutil.which('ffmpeg'), 'mpv and ffmpeg are not installed')
+class TestReplayingInARealMpv(FollowingCase):
+    """The whole way with nothing of it mocked but the provider: a favourite whose provider gives a master playlist that is
+    served only to the right headers is played in a real mpv, the version the screen needs, with its subtitle."""
+
+    REFERER, AGENT, TOKEN = (test_playback.TestPlayStreamInARealMpv.REFERER, test_playback.TestPlayStreamInARealMpv.AGENT,
+                             test_playback.TestPlayStreamInARealMpv.TOKEN)
+    property = test_playback.TestPlayStreamInARealMpv.property
+    subtitle_addresses = test_playback.TestPlayStreamInARealMpv.subtitle_addresses
+
+    @classmethod
+    def setUpClass(cls):
+        test_playback.TestPlayStreamInARealMpv.setUpClass.__func__(cls)
+
+    def setUp(self):
+        super().setUp()
+        test_playback.TestPlayStreamInARealMpv.setUp(self)  # the mpv, the socket, the requests the server has seen
+        self.film = self.track('movie', 4, 'Delta')
+        headers = {'Referer': self.REFERER, 'User-Agent': self.AGENT, 'X-Token': self.TOKEN}
+        self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta (the site)', [film_episode()])},
+                          resolve=lambda e: {'video': {'url': self.base + '/master.m3u8', 'headers': headers},
+                                             'subs': [{'url': self.base + '/ro.vtt', 'ext': '.vtt', 'lang': 'ro'}]})
+        self.store.merge_episodes(self.film, rt.episode_rows([film_episode()]))
+        self.store.mark_watched(self.film, FILM_PAGE, 10.0)
+        self.store.mark(self.film, 'seen', 20.0)
+        self.store.set_favourite(self.film, 30.0)
+
+    def test_a_favourite_is_played_from_the_site_in_mpv(self):
+        self.assertIsNone(self.stub._replay(self.film))
+        self.assertTrue(wait_until(lambda: self.property('duration'), 8), self.requests)
+        self.assertAlmostEqual(self.property('duration'), 4, delta=1)
+        self.assertEqual(self.property('media-title'), 'Delta')
+        self.assertEqual(self.property('file-local-options/keep-open'), 'always')
+        self.assertTrue(wait_until(lambda: self.subtitle_addresses(), 8))  # (mpv adds the track a moment after the duration is known)
+        self.assertEqual(self.subtitle_addresses(), [self.base + '/ro.vtt'])
+        paths = [path for path, _headers in self.requests]
+        self.assertEqual(paths.count('/master.m3u8'), 1)  # read by us for the version: mpv is given the version's address
+        self.assertIn('/index.m3u8', paths)
+        for path, headers in self.requests:
+            self.assertEqual((headers.get('Referer'), headers.get('User-Agent'), headers.get('X-Token')),
+                             (self.REFERER, self.AGENT, self.TOKEN), path)
+        self.assertEqual(self.store.favourites('seen')[0]['plays'], 1)
+        self.assertEqual(self.store.mark_of(self.film)['state'], 'seen')
+        self.assertEqual(os.listdir(self.dir), [])  # nothing was saved
 
 
 class TestStopAndStart(Episodes):

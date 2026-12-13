@@ -1454,14 +1454,100 @@ class TestFavouriteFilmsInThePopup(LibraryCase):
         self.stub.start_library_follow.assert_not_called()
         self.assertEqual(self.seen_titles(), ['Alpha', 'Foxtrot', 'Mike', 'Zulu'])
 
-    def test_a_click_on_the_row_of_a_favourite_does_nothing_yet_and_one_on_any_other_row_tracks_the_film(self):
+    def test_a_click_on_the_row_of_a_favourite_replays_the_film_and_one_on_any_other_row_tracks_the_film(self):
         self.favourites()
+        self.stub.replay_favourite = mock.Mock(return_value=True)
         self.accordion._on_dismissed_row_activated(None, self.seen_row('Alpha'))
-        self.assertEqual(self.store.mark_of('movie:1')['state'], 'seen')
+        self.stub.replay_favourite.assert_called_once_with('movie:1')
+        self.assertEqual(self.store.mark_of('movie:1')['state'], 'seen')  # it is not tracked again
         self.stub.start_library_follow.assert_not_called()
         with mock.patch.object(self.stub, '_library_load_details'):
             self.accordion._on_dismissed_row_activated(None, self.seen_row('Foxtrot'))
         self.assertEqual(self.store.mark_of('tv:8')['state'], 'track')
+        self.stub.replay_favourite.assert_called_once_with('movie:1')  # (the show's click did not replay anything)
+
+    def test_a_film_that_is_no_favourite_is_tracked_by_a_click_and_not_replayed(self):
+        self.stub.replay_favourite = mock.Mock()
+        with mock.patch.object(self.stub, '_library_load_details'):
+            self.accordion._on_dismissed_row_activated(None, self.seen_row('Mike'))
+        self.stub.replay_favourite.assert_not_called()
+        self.assertEqual(self.store.mark_of('movie:7')['state'], 'track')
+
+    def test_a_click_on_a_row_that_is_a_notice_does_nothing(self):
+        self.stub.replay_favourite = mock.Mock()
+        self.accordion._on_dismissed_row_activated(None, mock.Mock(spec=[]))
+        self.stub.replay_favourite.assert_not_called()
+
+    # -- what a replay says on its row
+
+    def say(self, key, text):
+        self.stub.library_replays[key] = text
+        self.accordion.refresh_seen_row(key)
+
+    def test_a_replay_that_is_going_on_says_looking_in_the_place_of_the_second_line_and_the_rest_is_as_it_was(self):
+        before = label_texts(self.seen_row('Alpha'))
+        others = [r for r in self.seen_rows() if r.discovery_item['title'] != 'Alpha']
+        self.say('movie:1', 'Looking\u2026')
+        after = label_texts(self.seen_row('Alpha'))
+        self.assertEqual(len(after), len(before))
+        self.assertEqual([a for a, b in zip(after, before) if a != b], ['Looking\u2026'])
+        self.assertEqual([a for a in after if a == 'Alpha'], ['Alpha'])  # the name stays
+        self.assertEqual([r for r in self.seen_rows() if r.discovery_item['title'] != 'Alpha'], others)  # no other row was made again
+
+    def test_the_row_stays_where_it_was_in_the_list_and_keeps_its_heart_that_still_works(self):
+        before = self.seen_titles()
+        self.say('movie:1', 'Looking\u2026')
+        self.assertEqual(self.seen_titles(), before)
+        row = self.seen_row('Alpha')
+        self.assertEqual(self.heart_of(row), '\u2661')
+        row.library_heart.clicked()
+        self.assertTrue(self.store.is_favourite('movie:1'))
+        self.assertEqual(self.heart_of(row), '\u2665')
+
+    def test_a_failure_is_one_sentence_on_the_row_until_it_is_cleared_and_then_the_row_is_as_before(self):
+        before = label_texts(self.seen_row('Alpha'))
+        self.say('movie:1', 'No source has this film.')
+        self.assertIn('No source has this film.', label_texts(self.seen_row('Alpha')))
+        self.stub.library_replays.pop('movie:1')
+        self.accordion.refresh_seen_row('movie:1')
+        self.assertEqual(label_texts(self.seen_row('Alpha')), before)
+
+    def test_in_the_favourites_list_the_words_take_the_place_of_when_it_was_played(self):
+        self.favourites()
+        self.choose_hearts()
+        before = label_texts(self.seen_row('Alpha'))
+        self.say('movie:1', 'Looking\u2026')
+        self.assertEqual(self.seen_titles(), ['Zulu', 'Mike', 'Alpha'])
+        after = label_texts(self.seen_row('Alpha'))
+        self.assertIn('Looking\u2026', after)
+        self.assertEqual(len(after), len(before))
+        self.stub.library_replays.pop('movie:1')
+        self.accordion.refresh_seen_row('movie:1')
+        self.assertEqual(label_texts(self.seen_row('Alpha')), before)  # the line that says when it was played is back, not lost
+
+    def test_the_words_stay_when_the_whole_list_is_made_again_or_the_switch_is_turned(self):
+        self.favourites()
+        self.stub.library_replays['movie:7'] = 'mpv would not play it (is it installed?)'
+        self.accordion.refresh_seen()
+        self.assertIn('mpv would not play it (is it installed?)', label_texts(self.seen_row('Mike')))
+        self.choose_hearts()
+        self.assertIn('mpv would not play it (is it installed?)', label_texts(self.seen_row('Mike')))
+        self.assertNotIn('mpv would not play it (is it installed?)', label_texts(self.seen_row('Zulu')))
+
+    def test_a_title_that_is_not_listed_or_a_list_not_made_yet_is_left_alone(self):
+        self.accordion.refresh_seen_row('movie:99')  # not in the list: nothing happens
+        self.accordion.refresh_seen_row('movie:4')  # in Watch, not in Seen
+        self.assertEqual(self.seen_titles(), ['Alpha', 'Foxtrot', 'Mike', 'Zulu'])
+        unbuilt = rt.LibraryAccordion(self.stub)
+        self.assertFalse(unbuilt.refresh_seen())
+        self.assertFalse(unbuilt.refresh_seen_row('movie:1'))
+
+    def test_a_row_made_again_is_still_a_row_of_seen_for_a_click(self):
+        self.favourites()
+        self.stub.replay_favourite = mock.Mock(return_value=True)
+        self.say('movie:1', 'Looking\u2026')
+        self.accordion._on_dismissed_row_activated(None, self.seen_row('Alpha'))
+        self.stub.replay_favourite.assert_called_once_with('movie:1')
 
     # -- the switch
 

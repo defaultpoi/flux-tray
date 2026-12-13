@@ -14,19 +14,31 @@ from ..desktop import move_to_trash, primary_monitor_size
 from ..dlqueue import DownloadJob, DownloadQueue
 from ..fileutil import remove_empty_dirs
 from ..gi_env import Gdk, GLib, Gtk, Pango
-from ..hls import DownloadCancelled, is_hls
+from ..hls import DownloadCancelled, is_hls, variant_to_play
 from ..library import follow_due, is_released, look_due, today
+from ..links import is_web_url
 from ..log import _log
 from ..mediafiles import PLAY_PARTIAL_MIN_BYTES, clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files, resolve_files
 from ..playback import (
-    clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, play_media_file, playing_media_episode,
-    resume_point, set_media_playing,
+    clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, play_media_file, play_stream,
+    playing_media_episode, resume_point, set_media_playing,
 )
 from ..providers import NoProvider, episode_rows, find_page, normalize_files, normalize_resolution, normalize_saved
 from ..screen import media_target_size, remember_screen_size
 from ..tmdb import TmdbError, read_follow
 from ..watching import is_listed_in_watch, watch_row_view
 from .rows import describe_media_error, duration_text
+
+
+REPLAY_LOOKING = 'Looking\u2026'  # what the row of a favourite says while its film is being found
+REPLAY_BROWSER = {'starting': 'Opening the browser window\u2026', 'waiting': 'Waiting for you: press play in the browser window'}
+
+
+def _site_says_gone(error):
+    """True for the error of a request the site answered with 404 or 410 (`requests`' and `urllib`'s, which is what a provider
+    raises): it no longer has the page, which is not the same as being down."""
+    status = getattr(getattr(error, 'response', None), 'status_code', None) or getattr(error, 'code', None)
+    return status in (404, 410)
 
 
 class FollowingMixin:
@@ -41,6 +53,8 @@ class FollowingMixin:
         self._library_follow_again = False  # a pass was asked for while one was running
         self._library_session = None  # what the last click on a row started (see _follow_library_playback)
         self._library_by_hand = set()  # (title key, episode id) whose browser window was not used: only a click tries it again
+        self.library_replays = {}  # title key -> what the row of a favourite in Seen says of its replay (see `replay_favourite`)
+        self._library_replaying = set()  # the favourites whose replay is going on: a click on one of them is ignored
 
     def _measure_screen(self):
         """Remembers the monitor's size for the download threads, which choose how large a video to fetch by it, now and
@@ -239,6 +253,11 @@ class FollowingMixin:
             raise
         finally:
             control.set(browser=None)
+        return self._files_of_caught_stream(caught, request)
+
+    @staticmethod
+    def _files_of_caught_stream(caught, request):
+        """What `normalize_files` makes of the stream a window caught: its headers, the provider's `ext` and its subtitles."""
         video = {'url': caught['url'], 'headers': caught['headers']}
         if 'ext' in request:  # what the provider says its streams are saved as, as for a stream it gives itself
             video['ext'] = request['ext']
@@ -382,6 +401,124 @@ class FollowingMixin:
         if gone:
             self.library.clear_files(key, gone)
             GLib.idle_add(self._refresh_library_rows)
+
+    # ---- a favourite film is played again, from its site ----------------------------
+
+    def replay_favourite(self, key):
+        """A click on a favourite film's row in Seen (docs/FAVOURITES-PLAN.md, F2): the film is played from where it comes
+        from, as a stream, not from a file. The work is in a thread (`_replay`); the row says `Looking…` while it goes on
+        and one sentence if it fails. False, and nothing done, when the film is being looked for already."""
+        if key in self._library_replaying:
+            return False
+        self._library_replaying.add(key)
+        self._replay_say(key, REPLAY_LOOKING)
+        threading.Thread(target=self._replay_thread, args=(key,), daemon=True).start()
+        return True
+
+    def _replay_say(self, key, text):
+        """What the row of a favourite says now (from any thread)."""
+        self.library_replays[key] = text
+        GLib.idle_add(self._show_replay, key)
+
+    def _show_replay(self, key, whole=False):
+        """The row of the film in Seen says what its replay says; after a replay that played, the whole list is made again (the
+        film went to the end of the favourites and its words changed)."""
+        accordion = getattr(self, '_media_accordion', None)
+        if self.popup and accordion is not None and getattr(accordion, 'dismissed_listbox', None) is not None:
+            accordion.refresh_seen() if whole else accordion.refresh_seen_row(key)
+        return False
+
+    def _replay_thread(self, key):
+        try:
+            said = self._replay(key)
+        except Exception as error:  # the network, a plugin's bug: one sentence on the row, and no address in the log
+            _log(f'library: a favourite could not be played again: {type(error).__name__}')
+            said = describe_media_error(error)
+        GLib.idle_add(self._replay_ended, key, said)
+
+    def _replay_ended(self, key, said):
+        self._library_replaying.discard(key)
+        if said:
+            self.library_replays[key] = said
+        else:
+            self.library_replays.pop(key, None)
+            if self.popup:
+                self.popup.hide()  # as a click on a row of Watch does: the film is in mpv's window
+        self._show_replay(key, whole=not said)
+        return False
+
+    def _replay(self, key):
+        """Plays a favourite film again: None when it was handed to mpv (and the play is noted: when and how often), else
+        the sentence that says why not. A film that is still on disk (it was stopped while it was downloaded) is played from
+        the file; any other from the site, see `_replay_files`: the version that suits the screen of a master playlist, the
+        headers the provider asked for, its subtitles, from the start, under the film's name, and mpv stays on its last frame."""
+        store = self.library
+        if not store.is_favourite(key):  # (only a film can be one, see `set_favourite`)
+            return 'This film is not a favourite any more.'
+        title = store.title(key)
+        name, episode = title['title'], next(iter(store.episodes(key)), None)
+        if episode is not None and self._library_file_ready(episode):
+            played = play_media_file(episode['video'], name, stop_at_end=True)
+        else:
+            files = self._replay_files(key, title)
+            headers = files['video'].get('headers')
+            if not is_web_url(files['video']['url']):
+                return 'The source gave an address that is not an http or https one.'
+            played = play_stream(variant_to_play(files['video']['url'], headers, media_target_size()), name,
+                                 headers=headers, subs=files['subs'])
+        if not played:
+            return 'mpv would not play it (is it installed?)'
+        store.note_play(key, time.time())
+        return None
+
+    def _replay_files(self, key, title):
+        """{'video': {'url', 'ext', 'headers'?}, 'subs': [...]} of the film as its site gives it now. The episode kept for
+        the film is asked of its provider (`resolve`); a film with none kept (it was favourited after it was removed) is found
+        on the providers first, as tracking does, and what was found is kept. When the site says it does not have the page
+        any more (404 or 410) the page is dropped and the film found again, once. A provider that answers with a browser
+        window gets one (the owner presses play), and the stream the window asked for is what is played."""
+        store = self.library
+        episode = next(iter(store.episodes(key)), None) or self._replay_find(key, title)
+        try:
+            kind, found = self._replay_resolve(episode)
+        except Exception as error:
+            if not _site_says_gone(error):
+                raise
+            store.clear_page(key)
+            kind, found = self._replay_resolve(self._replay_find(key, title))
+        if kind != 'browser':
+            return found
+        caught = catch_stream(found, state=lambda stage: self._replay_say(key, REPLAY_BROWSER.get(stage, REPLAY_LOOKING)))
+        self._replay_say(key, REPLAY_LOOKING)
+        return self._files_of_caught_stream(caught, found)
+
+    def _replay_resolve(self, episode):
+        driver = self.media_registry.provider_of(episode)
+        if driver.resolve:
+            return normalize_resolution(driver.resolve(episode))
+        if driver.download:
+            raise ValueError('this source saves its films itself: it cannot play one from the site')
+        return normalize_resolution(resolve_files(episode))
+
+    def _replay_find(self, key, title):
+        """Looks the film up on the providers (its page, then its episodes) as tracking does, keeps what was found and returns
+        the episode. It is kept as watched: a film in Seen has been, and tracked again it must not be downloaded again.
+        Raises NoProvider when no provider has the film."""
+        store = self.library
+        self.media_registry.refresh()  # picks up plugins that were added or edited
+        found = find_page(self.media_registry.finders(), title)
+        if not found:
+            raise NoProvider('No source has this film.')
+        provider, page = found
+        site_title, episodes = self.media_registry.by_name(provider).list_episodes(page)
+        now = time.time()
+        store.set_page(key, provider, page, site_title, now)
+        store.merge_episodes(key, episode_rows(episodes))
+        episode = next(iter(store.episodes(key)), None)
+        if episode is None:
+            raise NoProvider(f'{provider} lists nothing to play for this film.')
+        store.mark_watched(key, episode['id'], now)
+        return store.episode(key, episode['id'])
 
     # ---- a film that was watched is removed ----------------------------------------
 

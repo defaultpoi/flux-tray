@@ -82,6 +82,17 @@ def pick_variant(variants, screen=None):
     return best(fitting) if fitting else min(sized, key=lambda v: (oversize(v), -v['bandwidth']))
 
 
+def variant_to_play(url, headers=None, screen=None):
+    """The address a player is given for a stream. A master playlist is read (with `headers`, the way the site wants to be
+    asked) and the version that suits `screen` is taken, see `pick_variant`: a player's own choice would be the highest.
+    Any other address, and a media playlist, comes back as it is. Raises what the request raises (ValueError for an address
+    that is not http or https)."""
+    if not is_hls(url):
+        return url
+    variants = parse_master(_fetch_text(url, dict(headers or {})), url)
+    return pick_variant(variants, screen)['url'] if variants else url
+
+
 def playlist_seconds(text):
     """The length in seconds of a media playlist, from its segments; 0 when it has none."""
     return sum(float(m) for m in _EXTINF_RE.findall(text))

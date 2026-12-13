@@ -739,6 +739,10 @@ class LibraryStore:
         self.db.run('INSERT INTO lib_follow (key) VALUES (?) ON CONFLICT (key) DO NOTHING', (key,))
         self.db.run('UPDATE lib_follow SET looked = ? WHERE key = ?', (when, key))
 
+    def clear_page(self, key):
+        """The site does not have the page any more: it is not kept (the episodes stay, until the title is found again)."""
+        self.db.run("UPDATE lib_follow SET provider = NULL, page = NULL, page_title = '', looked = NULL WHERE key = ?", (key,))
+
     def page_title(self, key):
         """What the site calls the title ('' before one has it)."""
         return self.db.value('SELECT page_title FROM lib_follow WHERE key = ?', (key,), default='') or ''

@@ -418,6 +418,47 @@ class RealStream:
         shutil.rmtree(self.dir, ignore_errors=True)
 
 
+class TestTheVersionToPlay(unittest.TestCase):
+    """docs/FAVOURITES-PLAN.md, F2: a stream played in mpv is given the version that suits the screen, as the downloads take it."""
+
+    REFERER = 'https://embed.example/'
+    MASTER = ('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360\nlow/index.m3u8?token=a\n'
+              '#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080\nhigh/index.m3u8?token=a\n')
+
+    def setUp(self):
+        self.site = Playlists({'/master.m3u8': self.MASTER, '/media.m3u8': '#EXTM3U\n#EXTINF:4.0,\nseg.ts\n#EXT-X-ENDLIST\n'},
+                              referer=self.REFERER)
+        self.addCleanup(self.site.close)
+
+    def test_the_version_that_fits_the_screen_is_taken_and_the_playlist_is_asked_for_the_way_the_site_wants(self):
+        url = rt.variant_to_play(self.site.base + '/master.m3u8', {'Referer': self.REFERER}, (1366, 768))
+        self.assertEqual(url, self.site.base + '/low/index.m3u8?token=a')
+        self.assertEqual(self.site.header_log[0]['Referer'], self.REFERER)
+
+    def test_a_screen_that_is_big_enough_gets_the_best_version_and_no_screen_known_the_best_too(self):
+        for screen in ((3840, 2160), None):
+            self.assertEqual(rt.variant_to_play(self.site.base + '/master.m3u8', {'Referer': self.REFERER}, screen),
+                             self.site.base + '/high/index.m3u8?token=a', screen)
+
+    def test_a_media_playlist_comes_back_as_it_is(self):
+        url = self.site.base + '/media.m3u8'
+        self.assertEqual(rt.variant_to_play(url, {'Referer': self.REFERER}, (1366, 768)), url)
+
+    def test_an_address_that_is_not_a_playlist_is_not_asked_for_at_all(self):
+        url = self.site.base + '/film.mp4'
+        self.assertEqual(rt.variant_to_play(url, None, (1366, 768)), url)
+        self.assertEqual(self.site.paths, [])
+
+    def test_a_site_that_turns_the_request_away_raises(self):
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            rt.variant_to_play(self.site.base + '/master.m3u8', {}, (1366, 768))
+        self.assertEqual(caught.exception.code, 403)
+
+    def test_an_address_that_is_not_http_is_refused(self):
+        with self.assertRaises(ValueError):
+            rt.variant_to_play('file:///etc/master.m3u8', None, None)
+
+
 @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'ffmpeg is not installed')
 class TestWithTheRealFfmpeg(unittest.TestCase):
     @classmethod

@@ -1323,3 +1323,235 @@ class TestCyclingLiveChannels(TmpConfigCase):
         self.live()
         self.assertFalse(rt._cycle_live_channel(1))
         self.assertEqual(self.opened, [])
+
+
+class TestTheOptionsOfAStream(unittest.TestCase):
+    """docs/FAVOURITES-PLAN.md, F2: how a provider's headers and subtitle addresses are told to mpv."""
+
+    REFERER = 'https://embed.example/player?id=1,2:3'
+    AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36'
+
+    def test_the_referer_and_the_user_agent_are_mpvs_own_options_and_any_other_header_is_appended(self):
+        options = rt.mpv_stream_options({'Referer': self.REFERER, 'User-Agent': self.AGENT, 'Origin': 'https://embed.example'})
+        self.assertEqual(options, ['ytdl=no', f'referrer={rt._mpv_option_value(self.REFERER)}',
+                                   f'user-agent={rt._mpv_option_value(self.AGENT)}',
+                                   f'http-header-fields-append={rt._mpv_option_value("Origin: https://embed.example")}'])
+
+    def test_the_names_of_headers_are_not_told_apart_by_their_capitals(self):
+        options = rt.mpv_stream_options({'referer': 'https://a.example/', 'USER-AGENT': 'x', 'REFERRER': 'https://b.example/'})
+        self.assertEqual([o.split('=')[0] for o in options], ['ytdl', 'referrer', 'user-agent', 'referrer'])
+        self.assertFalse(any(o.startswith('http-header-fields') for o in options))
+
+    def test_a_value_is_escaped_by_its_length_so_that_its_commas_and_colons_are_not_cut(self):
+        options = rt.mpv_stream_options({'X-Token': 'a,b:c'})
+        self.assertEqual(options[1], 'http-header-fields-append=%14%X-Token: a,b:c')
+
+    def test_a_subtitle_is_added_by_its_address_and_the_first_is_the_first_added(self):
+        subs = [{'url': 'https://s.example/ro.vtt?l=ro,x:y', 'lang': 'ro', 'ext': '.vtt'}, {'url': 'https://s.example/en.vtt'}]
+        options = rt.mpv_stream_options({}, subs)
+        self.assertEqual(options, ['ytdl=no', f'sub-files-append={rt._mpv_option_value(subs[0]["url"])}',
+                                   f'sub-files-append={rt._mpv_option_value(subs[1]["url"])}'])
+
+    def test_a_subtitle_that_is_not_a_web_address_is_left_out_mpv_would_read_it_as_a_file(self):
+        subs = [{'url': '/etc/passwd'}, {'url': 'file:///etc/passwd'}, {'url': 'ftp://h/x.srt'}, {'lang': 'ro'}]
+        self.assertEqual(rt.mpv_stream_options(None, subs), ['ytdl=no'])
+
+    def test_mpvs_yt_dlp_hook_is_turned_off_it_would_ask_the_address_again_without_the_headers(self):
+        self.assertEqual(rt.mpv_stream_options(), ['ytdl=no'])
+
+
+class TestLoadingAStreamInMpv(unittest.TestCase):
+    def load(self, ipc, has_index=True, **kw):
+        with mock.patch.object(rt, '_ensure_mpv', return_value=True), mock.patch.object(rt, '_mpv_ipc', side_effect=ipc) as asked, \
+                mock.patch.object(rt, '_mpv_loadfile_has_index', return_value=has_index), mock.patch.object(rt.time_module, 'sleep'):
+            return rt._load_in_mpv('https://h.example/v.m3u8', 'Delta', **kw), asked
+
+    def test_the_options_follow_the_index_and_the_film_stays_on_its_last_frame(self):
+        done, asked = self.load([True], stop_at_end=True, extra_options=['ytdl=no', 'referrer=%3%a:b'])
+        self.assertTrue(done)
+        asked.assert_called_once_with([['set_property', 'force-media-title', 'Delta'],
+                                       ['loadfile', 'https://h.example/v.m3u8', 'replace', -1, 'keep-open=always,ytdl=no,referrer=%3%a:b']])
+
+    def test_with_an_older_mpv_the_options_come_straight_after_the_flags(self):
+        done, asked = self.load([True], has_index=False, extra_options=['ytdl=no'])
+        self.assertEqual(asked.call_args.args[0][1], ['loadfile', 'https://h.example/v.m3u8', 'replace', 'ytdl=no'])
+
+    def test_when_mpv_does_not_take_them_nothing_is_played_and_nothing_of_them_is_logged(self):
+        logs = []
+        with mock.patch.object(rt, '_log', side_effect=logs.append):
+            done, asked = self.load([False] * 4, extra_options=['referrer=%22%https://secret.example/x'])
+        self.assertFalse(done)
+        loads = [call.args[0][1] for call in asked.call_args_list]
+        self.assertTrue(all(len(load) == 5 for load in loads), loads)  # never the plain form, which would play without the headers
+        self.assertFalse(any('secret.example' in str(line) for line in logs), logs)
+
+    def test_a_file_without_such_options_still_falls_back_to_the_plain_form(self):
+        done, asked = self.load([False, True], stop_at_end=True)
+        self.assertTrue(done)
+        self.assertEqual(asked.call_args.args[0][1], ['loadfile', 'https://h.example/v.m3u8', 'replace'])
+
+
+class TestPlayStream(unittest.TestCase):
+    def play(self, url='https://h.example/v.m3u8', which='/usr/bin/mpv', loaded=True, **kw):
+        with mock.patch.object(rt.shutil, 'which', return_value=which), mock.patch.object(rt, '_load_in_mpv', return_value=loaded) as load, \
+                mock.patch.object(rt, '_retire_stream') as retire:
+            return rt.play_stream(url, 'Delta', **kw), load, retire
+
+    def test_the_address_goes_to_mpv_with_the_headers_the_subtitles_and_a_stop_at_the_end(self):
+        played, load, retire = self.play(headers={'Referer': 'https://e.example/'}, subs=[{'url': 'https://s.example/ro.vtt'}])
+        self.assertTrue(played)
+        load.assert_called_once_with('https://h.example/v.m3u8', 'Delta', stop_at_end=True,
+                                     extra_options=rt.mpv_stream_options({'Referer': 'https://e.example/'}, [{'url': 'https://s.example/ro.vtt'}]))
+        retire.assert_called_once_with()
+
+    def test_without_mpv_it_is_not_played_and_no_other_player_is_tried(self):
+        played, load, _retire = self.play(which=None)
+        self.assertFalse(played)
+        load.assert_not_called()
+
+    def test_an_address_that_is_not_http_is_not_played(self):
+        for url in ('file:///etc/passwd', 'edl://x', '/tmp/a.mp4', ''):
+            played, load, _retire = self.play(url)
+            self.assertFalse(played, url)
+            load.assert_not_called()
+
+    def test_when_mpv_does_not_take_it_a_stream_that_is_in_the_window_is_left_alone(self):
+        played, _load, retire = self.play(loaded=False)
+        self.assertFalse(played)
+        retire.assert_not_called()
+
+
+@unittest.skipUnless(__import__('shutil').which('mpv') and __import__('shutil').which('ffmpeg'), 'mpv and ffmpeg are not installed')
+class TestPlayStreamInARealMpv(unittest.TestCase):
+    """What matters is what mpv does, in the version that is installed: a stream that is served only to a client that sends the
+    Referer, a User-Agent with commas in it and another header is played, with its subtitle, and its segments are asked for the
+    same way. The sandbox has mpv 0.37 and, from conda-forge, 0.42; the owner has 0.41."""
+
+    REFERER = 'https://embed.example/player?id=1,2:3'
+    AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36'
+    TOKEN = 'a,b:c'
+
+    @classmethod
+    def setUpClass(cls):
+        import http.server
+        import json
+        import os
+        import subprocess
+        import tempfile
+        import threading
+        cls.dir = tempfile.mkdtemp()
+        cls.addClassCleanup(__import__('shutil').rmtree, cls.dir, ignore_errors=True)
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=duration=4:size=160x90:rate=10', '-f', 'lavfi',
+                        '-i', 'sine=frequency=440:duration=4', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '10',
+                        '-c:a', 'aac', '-shortest', '-f', 'hls', '-hls_time', '2', '-hls_list_size', '0', '-hls_playlist_type', 'vod',
+                        os.path.join(cls.dir, 'index.m3u8')], check=True)
+        cls.files = {}
+        for name in os.listdir(cls.dir):
+            with open(os.path.join(cls.dir, name), 'rb') as served:
+                cls.files['/' + name] = served.read()
+        cls.files['/ro.vtt'] = b'WEBVTT\n\n00:00:00.000 --> 00:00:03.000\nSalut\n'
+        cls.files['/master.m3u8'] = b'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=160x90\nindex.m3u8?t=9\n'
+        cls.requests = []
+        case = cls
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                headers = dict(self.headers)
+                case.requests.append((self.path.split('?')[0], headers))
+                right = (headers.get('Referer') == case.REFERER and headers.get('User-Agent') == case.AGENT
+                         and headers.get('X-Token') == case.TOKEN)
+                body = case.files.get(self.path.split('?')[0])
+                if not right or body is None:
+                    self.send_error(403 if not right else 404)
+                    return
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        cls.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=lambda: cls.server.serve_forever(poll_interval=0.01), daemon=True).start()
+        cls.addClassCleanup(cls.server.server_close)
+        cls.addClassCleanup(cls.server.shutdown)
+        cls.base = f'http://127.0.0.1:{cls.server.server_port}'
+        cls.json = json
+
+    def setUp(self):
+        import socket
+        import subprocess
+        import tempfile
+        import time
+        self.requests.clear()
+        self.sockdir = tempfile.mkdtemp()
+        self.addCleanup(__import__('shutil').rmtree, self.sockdir, ignore_errors=True)
+        self.sock = self.sockdir + '/mpv.sock'
+        proc = subprocess.Popen(['mpv', '--no-config', '--idle=yes', '--force-window=no', '--vo=null', '--ao=null',
+                                 f'--input-ipc-server={self.sock}'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.terminate)
+        for _ in range(50):
+            probe = socket.socket(socket.AF_UNIX)
+            try:
+                probe.connect(self.sock)
+                break
+            except OSError:
+                time.sleep(0.1)
+            finally:
+                probe.close()
+        else:
+            self.skipTest('mpv did not start')
+        patcher = mock.patch.object(rt, 'MPV_IPC_SOCKET', self.sock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def property(self, name):
+        import socket
+        conn = socket.socket(socket.AF_UNIX)
+        conn.settimeout(3)
+        conn.connect(self.sock)
+        try:
+            conn.sendall(self.json.dumps({'command': ['get_property', name], 'request_id': 7}).encode() + b'\n')
+            buffer = b''
+            while True:
+                buffer += conn.recv(65536)
+                for line in buffer.split(b'\n'):
+                    if line.startswith(b'{') and line.endswith(b'}'):
+                        reply = self.json.loads(line)
+                        if reply.get('request_id') == 7:
+                            return reply.get('data')
+        finally:
+            conn.close()
+
+    def subtitle_addresses(self):
+        return [t.get('external-filename') for t in self.property('track-list') if t['type'] == 'sub']
+
+    def play(self, headers=None, subs=()):
+        headers = {'Referer': self.REFERER, 'User-Agent': self.AGENT, 'X-Token': self.TOKEN} if headers is None else headers
+        return rt.play_stream(self.base + '/index.m3u8?t=1,2:3', 'Delta', headers=headers, subs=subs)
+
+    def test_a_stream_that_is_served_to_the_right_headers_only_plays_with_its_subtitle(self):
+        self.assertTrue(self.play(subs=[{'url': self.base + '/ro.vtt?l=ro,x:y', 'lang': 'ro', 'ext': '.vtt'}]))
+        self.assertTrue(wait_until(lambda: self.property('duration'), 8), self.requests)
+        self.assertAlmostEqual(self.property('duration'), 4, delta=1)
+        self.assertEqual(self.property('media-title'), 'Delta')
+        self.assertTrue(wait_until(lambda: self.subtitle_addresses(), 8))  # (mpv adds the track a moment after the duration is known)
+        self.assertEqual(self.subtitle_addresses(), [self.base + '/ro.vtt?l=ro,x:y'])
+        paths = {path for path, _headers in self.requests}
+        self.assertTrue({'/index.m3u8', '/ro.vtt'} <= paths and any(p.endswith('.ts') for p in paths), paths)
+        for path, headers in self.requests:  # the playlist, every segment and the subtitle: all asked the way the site wants
+            self.assertEqual((headers.get('Referer'), headers.get('User-Agent'), headers.get('X-Token')),
+                             (self.REFERER, self.AGENT, self.TOKEN), path)
+
+    def test_mpv_stays_on_the_last_frame_when_the_film_ends(self):
+        self.assertTrue(self.play())
+        self.assertTrue(wait_until(lambda: self.property('duration'), 8))
+        self.assertEqual(self.property('file-local-options/keep-open'), 'always')
+
+    def test_without_the_headers_the_site_turns_it_away_and_nothing_plays(self):
+        self.assertTrue(self.play(headers={}))  # (mpv took the command; the stream is what fails)
+        wait_until(lambda: self.requests, 5)
+        self.assertFalse(wait_until(lambda: self.property('duration'), 2))
+        self.assertTrue(all(path == '/index.m3u8' for path, _headers in self.requests), self.requests)

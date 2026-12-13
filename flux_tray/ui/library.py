@@ -677,8 +677,14 @@ class LibraryAccordion:
         self._update_tab_counts()
 
     def _on_dismissed_row_activated(self, _listbox, row):
-        if hasattr(row, 'discovery_item') and not self.parent.library.is_favourite(row.discovery_item['_cache_key']):
-            self._brought_back(row.discovery_item)  # (a favourite's row will replay the film: F2 of FAVOURITES-PLAN.md)
+        """A click on a row of Seen: a favourite film is played again from its site (F2 of FAVOURITES-PLAN.md), any other title
+        is tracked again."""
+        if not hasattr(row, 'discovery_item'):
+            return
+        if self.parent.library.is_favourite(row.discovery_item['_cache_key']):
+            self.parent.replay_favourite(row.discovery_item['_cache_key'])
+        else:
+            self._brought_back(row.discovery_item)
 
     def _on_track_row_activated(self, _listbox, row):
         # Left-click on track row - could trigger a manual search
@@ -817,9 +823,32 @@ class LibraryAccordion:
         self._update_seen_bar(shown, total)
         self._update_tab_counts()
 
+    def refresh_seen(self):
+        """Seen made again (its rows are there only once the accordion has been opened)."""
+        if self._built:
+            self._refresh_dismissed_tab()
+        return False
+
+    def refresh_seen_row(self, key):
+        """The row of one title of Seen made again where it stands: what its replay says changed (`library_replays`)."""
+        if not self._built:
+            return False
+        row = next((r for r in self.dismissed_listbox.get_children() if getattr(r, 'discovery_item', {}).get('_cache_key') == key), None)
+        data = self.parent.library.title(key)
+        if row is not None and data is not None:
+            fresh = self._seen_row(data, row.seen_item)
+            self.dismissed_listbox.insert(fresh, row.get_index())
+            self.dismissed_listbox.remove(row)
+            fresh.show_all()
+        return False
+
     def _seen_row(self, data, item=None):
-        """A row of Seen: the title's row, and for a film a heart at its end."""
-        row = self._library_row(data, item)
+        """A row of Seen: the title's row, and for a film a heart at its end. While a favourite's replay is going on, or
+        after it failed, the second line is what that says (`library_replays`)."""
+        item = item or discover_item(data, self.parent.library.genres(), today())
+        said = self.parent.library_replays.get(data['key'])
+        row = self._library_row(data, {**item, 'line': said} if said else item)
+        row.seen_item = item  # as it was without the replay's words, to make the row again
         if data['type'] == 'movie':
             row.library_heart = self._heart_button(data['key'], self.parent.library.is_favourite(data['key']))
             row.get_child().pack_start(row.library_heart, False, False, 0)

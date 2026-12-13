@@ -65,7 +65,7 @@ Tests: `test_library` (the table, the order, the migration on a file of the old 
 (`TestFilms`: the removal keeps the page and the episode and trashes the file), `test_ui_library` (heart, switch, order, the counts
 unchanged), `test_golden_popup` (regenerated as CONTRIBUTING.md says). A row in FEATURES.md, README, BACKLOG.
 
-**F2. Replay from the site.** A click on a favourite's row (in Seen, either list): in a thread, `resolve` the kept episode (or find
+**F2. Replay from the site.** *Built; FEATURES.md row F75. What the mpv try showed is in GOTCHAS.md: the Referer and the User-Agent go as mpv's own options, the rest with `http-header-fields-append`, a subtitle with `sub-files-append`, all escaped by length, and `ytdl=no`.* A click on a favourite's row (in Seen, either list): in a thread, `resolve` the kept episode (or find
 it again, 3.4, or, when `resolve` says the site no longer has it, drop the kept page and find again), take the `browser` way when
 that is what it answers, pick the variant, and hand mpv the address with the provider's headers and the one subtitle language the
 provider gave. The row says `looking` while it works and one sentence when it fails; a second click while it works is ignored. The

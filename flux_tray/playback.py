@@ -14,6 +14,7 @@ import webbrowser
 from .constants import YOUTUBE_CHECK_TIMEOUT_SECONDS
 from .state import STATE_FILE
 from .desktop import x_idle_seconds
+from .links import is_web_url
 from .log import _log
 from .config import (load_twitch_qualities, load_youtube_qualities, load_twitch_names, load_youtube_names,
                      load_twitch_default_quality, load_youtube_default_quality)
@@ -255,11 +256,13 @@ def _mpv_loadfile_has_index():
 VIDEO_START_HOOKS = []  # called, with no arguments, before anything is played in the shared video mpv (the music pauses)
 
 
-def _load_in_mpv(stream_url, title, start=None, stop_at_end=False):
+def _load_in_mpv(stream_url, title, start=None, stop_at_end=False, extra_options=()):
     """Plays stream_url in the shared mpv window (replacing what's there), from
     `start` seconds in if given. With `stop_at_end`, mpv does not go on to the next file of its playlist when this one
     ends but stays on its last frame (`keep-open=always`, for this file alone). If mpv does not take the options (a form
-    of the command it does not know), the file is played from the beginning, and goes on at its end, rather than not at all."""
+    of the command it does not know), the file is played from the beginning, and goes on at its end, rather than not at all.
+    `extra_options` ('name=value', each value escaped, see `mpv_stream_options`) are options mpv must take for the file to
+    play at all (the headers of a stream): when it does not, nothing is played and nothing of them is logged."""
     for hook in VIDEO_START_HOOKS:
         try:
             hook()
@@ -267,7 +270,7 @@ def _load_in_mpv(stream_url, title, start=None, stop_at_end=False):
             _log(f'a hook before playing failed: {error!r}')
     plain = ['loadfile', stream_url, 'replace']
     load = plain
-    options = ([f'start={start:.1f}'] if start else []) + (['keep-open=always'] if stop_at_end else [])
+    options = ([f'start={start:.1f}'] if start else []) + (['keep-open=always'] if stop_at_end else []) + list(extra_options)
     if options:
         load = plain + ([-1] if _mpv_loadfile_has_index() else []) + [','.join(options)]
     for _attempt in range(2):  # 2nd try covers mpv quitting right after the probe
@@ -275,7 +278,7 @@ def _load_in_mpv(stream_url, title, start=None, stop_at_end=False):
             return False
         if _mpv_ipc([['set_property', 'force-media-title', title], load]):
             return True
-        if load is not plain and _mpv_ipc([['set_property', 'force-media-title', title], plain]):
+        if load is not plain and not extra_options and _mpv_ipc([['set_property', 'force-media-title', title], plain]):
             _log(f'mpv did not take {",".join(options)}; playing {"from the beginning" if start else "without it"}')
             return True
         time_module.sleep(0.5)
@@ -286,6 +289,42 @@ def _mpv_option_value(text):
     """A value for loadfile's options, which are a comma separated list: mpv reads a value that starts with `%n%` as the next
     n bytes, whatever they hold (commas, colons, percent signs)."""
     return f'%{len(text.encode())}%{text}'
+
+
+def mpv_stream_options(headers=None, subs=()):
+    """The options that make mpv ask for a stream the way its provider says, as `loadfile` takes them (see `_load_in_mpv`):
+    the Referer and the User-Agent as mpv's own options (a `Referer` among `http-header-fields` was dropped by mpv 0.37), any
+    other header with `http-header-fields-append`, one each, and each subtitle address with `sub-files-append`. Every value
+    is escaped (`_mpv_option_value`), because an address and a User-Agent hold the commas and colons these lists are cut at.
+    mpv's yt-dlp hook is turned off for the file: it would ask the address again without the headers. A subtitle that is not
+    an http(s) address is left out (mpv would read it as a file)."""
+    options = ['ytdl=no']
+    for name, value in (headers or {}).items():
+        lowered = name.lower()
+        if lowered in ('referer', 'referrer'):
+            options.append(f'referrer={_mpv_option_value(value)}')
+        elif lowered == 'user-agent':
+            options.append(f'user-agent={_mpv_option_value(value)}')
+        else:
+            options.append(f'http-header-fields-append={_mpv_option_value(f"{name}: {value}")}')
+    for sub in subs:
+        if is_web_url(sub.get('url')):
+            options.append(f'sub-files-append={_mpv_option_value(sub["url"])}')
+    return options
+
+
+def play_stream(url, title, headers=None, subs=(), stop_at_end=True):
+    """Plays a stream from its address in the shared mpv window, from the start, under `title`, asking the way `headers` says
+    and with the subtitles in `subs` ([{'url', ...}], the first is shown). Nothing is saved: the stream is read as it plays.
+    With `stop_at_end` mpv stays on the last frame when it ends instead of going on to the next file. True when mpv took
+    it; False when mpv is not installed or would not start, or the address is not http(s): the headers would have no
+    meaning for another player, so there is no fallback to the desktop's default one."""
+    if not shutil.which('mpv') or not is_web_url(url):
+        return False
+    if not _load_in_mpv(url, title, stop_at_end=stop_at_end, extra_options=mpv_stream_options(headers, subs)):
+        return False
+    _retire_stream()  # a live stream that was in the window has nothing left to serve
+    return True
 
 
 def mpv_append_playlist(path, title, stop_at_end=False):
