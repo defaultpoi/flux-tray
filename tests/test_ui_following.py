@@ -1214,6 +1214,14 @@ class TestReplayingAFavourite(FollowingCase):
         self.assertEqual(self.resolved, [])
         self.assertEqual(self.row()['plays'], 1)
 
+    def test_when_mpv_does_not_take_the_file_the_row_says_so_and_the_play_is_not_counted(self):
+        path = os.path.join(self.dir, 'delta.mp4')
+        open(path, 'wb').close()
+        self.store.set_file(self.film, FILM_PAGE, path, [])
+        self.play_file.return_value = False
+        self.assertEqual(self.stub._replay(self.film), 'mpv would not play it (is it installed?)')
+        self.assertEqual(self.row()['plays'], 0)
+
     def test_a_file_that_is_gone_from_the_disk_is_not_played_the_site_is(self):
         self.store.set_file(self.film, FILM_PAGE, os.path.join(self.dir, 'missing.mp4'), [])
         self.assertIsNone(self.stub._replay(self.film))

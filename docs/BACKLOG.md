@@ -37,7 +37,6 @@ Behaviour:
 - [found] A manual subtitle that YouTube turns away (a 429, say) fails the whole download of the episode: yt-dlp treats it as an error unless `--ignore-errors` (read in 2026.12.06 and seen in the sandbox); the auto-generated captions are fetched in a run of their own for that reason, the manual ones still are not.
 
 Cleanup:
-- [found] The steps after a provider is chosen (`resolve`, the browser window, the check of the address, the version to play, `play_stream`) are written twice: in `_replay` and `_replay_files` (a favourite) and in `_watch_now_play` (Find's watch now, F3). One function that takes the episode and the words to say would end it; not done, as F2 was not asked about.
 - [found] `_launcher_open` (set by the Launch list, the feed menu and the media menus) had one reader, the popup's focus-out handler, which is gone: nothing reads it now, only tests assert it is set.
 - [found] No caller: `_pick_vidmoly` in `fsonline_one.py`, and its `fetch_new_episodes` and `fetch_new_movies` (the sitemap check was never wired in; F48).
 - [found] Internal names still say "dismissed" (`get_dismissed_items`, `dismissed_listbox`, `TestTheDismissedTab`) for what the Seen tab lists.

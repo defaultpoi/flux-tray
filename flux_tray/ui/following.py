@@ -34,6 +34,10 @@ REPLAY_LOOKING = 'Looking\u2026'  # what the row of a favourite says while its f
 REPLAY_BROWSER = {'starting': 'Opening the browser window\u2026', 'waiting': 'Waiting for you: press play in the browser window'}
 
 
+_NOT_HTTP = 'The source gave an address that is not an http or https one.'
+_MPV_REFUSED = 'mpv would not play it (is it installed?)'
+
+
 def _site_says_gone(error):
     """True for the error of a request the site answered with 404 or 410 (`requests`' and `urllib`'s, which is what a provider
     raises): it no longer has the page, which is not the same as being down."""
@@ -460,16 +464,12 @@ class FollowingMixin:
         title = store.title(key)
         name, episode = title['title'], next(iter(store.episodes(key)), None)
         if episode is not None and self._library_file_ready(episode):
-            played = play_media_file(episode['video'], name, stop_at_end=True)
+            if not play_media_file(episode['video'], name, stop_at_end=True):
+                return _MPV_REFUSED
         else:
-            files = self._replay_files(key, title)
-            headers = files['video'].get('headers')
-            if not is_web_url(files['video']['url']):
-                return 'The source gave an address that is not an http or https one.'
-            played = play_stream(variant_to_play(files['video']['url'], headers, media_target_size()), name,
-                                 headers=headers, subs=files['subs'])
-        if not played:
-            return 'mpv would not play it (is it installed?)'
+            said = self._play_files(self._replay_files(key, title), name)
+            if said:
+                return said
         store.note_play(key, time.time())
         return None
 
@@ -488,11 +488,29 @@ class FollowingMixin:
                 raise
             store.clear_page(key)
             kind, found = self._replay_resolve(self._replay_find(key, title))
+        return self._stream_files(kind, found, lambda text: self._replay_say(key, text))
+
+    def _stream_files(self, kind, found, say):
+        """The files to play from what `_replay_resolve` answered: what it gave, or, when the provider asks for a browser window
+        (the owner presses play), the stream that window asked for. `say(text)` is what the row says while the window is up and
+        after it. The steps a favourite's replay and a watch now of Find share, with `_play_files`."""
         if kind != 'browser':
             return found
-        caught = catch_stream(found, state=lambda stage: self._replay_say(key, REPLAY_BROWSER.get(stage, REPLAY_LOOKING)))
-        self._replay_say(key, REPLAY_LOOKING)
+        caught = catch_stream(found, state=lambda stage: say(REPLAY_BROWSER.get(stage, REPLAY_LOOKING)))
+        say(REPLAY_LOOKING)
         return self._files_of_caught_stream(caught, found)
+
+    @staticmethod
+    def _play_files(files, name):
+        """Hands the files of `_stream_files` to mpv, from the start, under `name`: the version that suits the screen of a master
+        playlist, the provider's headers and its subtitles. None when mpv has them, else the sentence that says why not (an
+        address that is not http or https is not handed over at all)."""
+        headers = files['video'].get('headers')
+        if not is_web_url(files['video']['url']):
+            return _NOT_HTTP
+        played = play_stream(variant_to_play(files['video']['url'], headers, media_target_size()), name,
+                             headers=headers, subs=files['subs'])
+        return None if played else _MPV_REFUSED
 
     def _replay_resolve(self, episode):
         driver = self.media_registry.provider_of(episode)
@@ -576,24 +594,17 @@ class FollowingMixin:
     def _watch_now_play(self, key):
         """Plays a title of Find from its site: None when it was handed to mpv, else the sentence that says why not. Nothing
         is stored: no page, no episode row, no mark, no play, so the title stays in Find as it was. The way is the one of a
-        favourite's replay (`_replay_files`): the provider's `resolve` (or the browser window it asks for), the version that
-        suits the screen, the provider's headers and subtitles, from the start, and mpv stays on its last frame."""
+        favourite's replay (`_replay_resolve`, `_stream_files`, `_play_files`): the provider's `resolve` (or the browser window
+        it asks for), the version that suits the screen, the provider's headers and subtitles, from the start, and mpv stays
+        on its last frame."""
         title = self.library.title(key)
         if title is None:
             return 'This title is not on the list any more.'
         series = title['type'] == 'tv'
         episode = self._watch_now_episode(title, series)
         kind, found = self._replay_resolve(episode)
-        if kind == 'browser':
-            caught = catch_stream(found, state=lambda stage: self._watch_now_say(key, REPLAY_BROWSER.get(stage, REPLAY_LOOKING)))
-            self._watch_now_say(key, REPLAY_LOOKING)
-            found = self._files_of_caught_stream(caught, found)
-        headers = found['video'].get('headers')
-        if not is_web_url(found['video']['url']):
-            return 'The source gave an address that is not an http or https one.'
-        played = play_stream(variant_to_play(found['video']['url'], headers, media_target_size()),
-                             self._watch_now_name(title, episode, series), headers=headers, subs=found['subs'])
-        return None if played else 'mpv would not play it (is it installed?)'
+        files = self._stream_files(kind, found, lambda text: self._watch_now_say(key, text))
+        return self._play_files(files, self._watch_now_name(title, episode, series))
 
     def _watch_now_episode(self, title, series):
         """The episode to play, as its provider gave it: the title is found on the providers as tracking does (`find_page`)
