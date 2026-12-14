@@ -482,6 +482,17 @@ def watch_order(episodes):
     return sorted(episodes, key=lambda e: (e['season'] or 0, e['episode'] or 0, e['date'] or ''))
 
 
+def preview_episode(episodes, series):
+    """The episode that *watch now* plays of a title that is not tracked (docs/FAVOURITES-PLAN.md, F3), from the rows of
+    `providers.episode_rows`, or None when there is none. A film plays the first the site lists, as tracking does. A show
+    plays its first episode whatever order the site lists them in: the lowest season, then the lowest episode, those that
+    are numbered before any that is not (these keep the site's order), and a season 0 (specials) left out."""
+    if not series:
+        return watch_order(episodes)[0] if episodes else None
+    regular = [e for e in episodes if e['season'] != 0]
+    return min(regular, key=lambda e: (e['season'] is None, e['season'] or 0, e['episode'] is None, e['episode'] or 0), default=None)
+
+
 # ---- what is kept --------------------------------------------------------------
 
 class LibraryStore:

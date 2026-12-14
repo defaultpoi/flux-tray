@@ -15,7 +15,7 @@ from ..dlqueue import DownloadJob, DownloadQueue
 from ..fileutil import remove_empty_dirs
 from ..gi_env import Gdk, GLib, Gtk, Pango
 from ..hls import DownloadCancelled, is_hls, variant_to_play
-from ..library import follow_due, is_released, look_due, today
+from ..library import follow_due, is_released, look_due, preview_episode, today
 from ..links import is_web_url
 from ..log import _log
 from ..mediafiles import PLAY_PARTIAL_MIN_BYTES, clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files, resolve_files
@@ -55,6 +55,8 @@ class FollowingMixin:
         self._library_by_hand = set()  # (title key, episode id) whose browser window was not used: only a click tries it again
         self.library_replays = {}  # title key -> what the row of a favourite in Seen says of its replay (see `replay_favourite`)
         self._library_replaying = set()  # the favourites whose replay is going on: a click on one of them is ignored
+        self.library_watch_now = {}  # title key -> what the row of a title in Find says of its watch now (see `watch_now`)
+        self._library_watching_now = set()  # the titles of Find being looked for: a middle click on one of them is ignored
 
     def _measure_screen(self):
         """Remembers the monitor's size for the download threads, which choose how large a video to fetch by it, now and
@@ -519,6 +521,106 @@ class FollowingMixin:
             raise NoProvider(f'{provider} lists nothing to play for this film.')
         store.mark_watched(key, episode['id'], now)
         return store.episode(key, episode['id'])
+
+    # ---- watch now: a title of Find is played from its site, and nothing is kept --------------
+
+    def watch_now(self, key):
+        """A middle click on a row of Find (docs/FAVOURITES-PLAN.md, F3): the title is looked for on the providers and played
+        from there as a stream, without being tracked, marked or downloaded; a show plays its first episode, as a preview.
+        The work is in a thread (`_watch_now_play`); the row says `Looking\u2026` while it goes on and one sentence if it
+        fails. False, and nothing done, when the title is being looked for already."""
+        if key in self._library_watching_now:
+            return False
+        self._library_watching_now.add(key)
+        self._watch_now_say(key, REPLAY_LOOKING)
+        threading.Thread(target=self._watch_now_thread, args=(key,), daemon=True).start()
+        return True
+
+    def _watch_now_say(self, key, text):
+        """What the row of the title in Find says now (from any thread)."""
+        self.library_watch_now[key] = text
+        GLib.idle_add(self._show_watch_now, key)
+
+    def _show_watch_now(self, key):
+        """The row of the title in Find says what its watch now says."""
+        accordion = getattr(self, '_media_accordion', None)
+        if self.popup and accordion is not None and getattr(accordion, 'discover_listbox', None) is not None:
+            accordion.refresh_find_row(key)
+        return False
+
+    def forget_watch_now_failures(self):
+        """A sentence that says why a watch now failed is shown until the popup is built again (it is called then, by
+        `LibraryAccordion`); a title that is still being looked for keeps its `Looking\u2026`."""
+        for key in [k for k in self.library_watch_now if k not in self._library_watching_now]:
+            self.library_watch_now.pop(key, None)
+
+    def _watch_now_thread(self, key):
+        try:
+            said = self._watch_now_play(key)
+        except Exception as error:  # the network, a plugin's bug: one sentence on the row, and no address in the log
+            _log(f'library: a title could not be watched now: {type(error).__name__}')
+            said = describe_media_error(error)
+        GLib.idle_add(self._watch_now_ended, key, said)
+
+    def _watch_now_ended(self, key, said):
+        self._library_watching_now.discard(key)
+        if said:
+            self.library_watch_now[key] = said
+        else:
+            self.library_watch_now.pop(key, None)
+            if self.popup:
+                self.popup.hide()  # as a click on a row of Watch does: the film is in mpv's window
+        self._show_watch_now(key)
+        return False
+
+    def _watch_now_play(self, key):
+        """Plays a title of Find from its site: None when it was handed to mpv, else the sentence that says why not. Nothing
+        is stored: no page, no episode row, no mark, no play, so the title stays in Find as it was. The way is the one of a
+        favourite's replay (`_replay_files`): the provider's `resolve` (or the browser window it asks for), the version that
+        suits the screen, the provider's headers and subtitles, from the start, and mpv stays on its last frame."""
+        title = self.library.title(key)
+        if title is None:
+            return 'This title is not on the list any more.'
+        series = title['type'] == 'tv'
+        episode = self._watch_now_episode(title, series)
+        kind, found = self._replay_resolve(episode)
+        if kind == 'browser':
+            caught = catch_stream(found, state=lambda stage: self._watch_now_say(key, REPLAY_BROWSER.get(stage, REPLAY_LOOKING)))
+            self._watch_now_say(key, REPLAY_LOOKING)
+            found = self._files_of_caught_stream(caught, found)
+        headers = found['video'].get('headers')
+        if not is_web_url(found['video']['url']):
+            return 'The source gave an address that is not an http or https one.'
+        played = play_stream(variant_to_play(found['video']['url'], headers, media_target_size()),
+                             self._watch_now_name(title, episode, series), headers=headers, subs=found['subs'])
+        return None if played else 'mpv would not play it (is it installed?)'
+
+    def _watch_now_episode(self, title, series):
+        """The episode to play, as its provider gave it: the title is found on the providers as tracking does (`find_page`)
+        and its episodes listed, but nothing of it is kept. Raises NoProvider when no provider has the title or lists
+        something to play."""
+        kind = 'series' if series else 'film'
+        self.media_registry.refresh()  # picks up plugins that were added or edited
+        found = find_page(self.media_registry.finders(), title)
+        if not found:
+            raise NoProvider(f'No source has this {kind}.')
+        provider, page = found
+        _site_title, episodes = self.media_registry.by_name(provider).list_episodes(page)
+        row = preview_episode(episode_rows(episodes), series)
+        if row is None:
+            raise NoProvider(f'{provider} lists nothing to play for this {kind}.')
+        return {**row['data'], 'id': row['id'], 'title': row['name'], 'season': row['season'], 'episode': row['episode'],
+                'date': row['date']}
+
+    @staticmethod
+    def _watch_now_name(title, episode, series):
+        """What mpv shows: a film is its name, an episode of a show its name, its number and its own title."""
+        name = title['title']
+        if not series:
+            return name
+        shown = clean_title(episode.get('title'), (name,))
+        parts = ' '.join(p for p in (episode_label(episode), '' if shown.lower() == name.lower() else shown) if p)
+        return f'{name} \u00b7 {parts}' if parts else name
 
     # ---- a film that was watched is removed ----------------------------------------
 

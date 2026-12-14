@@ -941,6 +941,34 @@ class TestWhereAShowIsStarted(unittest.TestCase):
         self.assertEqual([e['name'] for e in order], ['y', 'x', 'Episode 1', 'Episode 2', 'Episode 1'])
 
 
+class TestWhatWatchNowPlays(unittest.TestCase):
+    """docs/FAVOURITES-PLAN.md, F3: the episode played of a title that is not tracked."""
+
+    def test_a_show_plays_the_lowest_season_then_the_lowest_episode_whatever_the_order_of_the_site(self):
+        listed = [episode(2, 1), episode(1, 10), episode(1, 3), episode(1, 2), episode(3, 1)]
+        for order in (listed, list(reversed(listed))):
+            self.assertEqual(rt.preview_episode(order, True)['id'], 'https://site/s1-e2')
+
+    def test_a_season_0_is_left_out_even_when_it_is_listed_first(self):
+        listed = [episode(0, 1, 'A special'), episode(0, 2, 'Another'), episode(2, 4), episode(2, 3)]
+        self.assertEqual(rt.preview_episode(listed, True)['id'], 'https://site/s2-e3')
+
+    def test_a_show_that_has_only_specials_or_nothing_has_nothing_to_preview(self):
+        self.assertIsNone(rt.preview_episode([episode(0, 1), episode(0, 2)], True))
+        self.assertIsNone(rt.preview_episode([], True))
+
+    def test_numbered_episodes_come_before_those_that_are_not_and_those_keep_the_order_of_the_site(self):
+        loose = [episode(None, None, 'x', '2020-01-02', ident='x'), episode(None, None, 'y', '2020-01-01', ident='y')]
+        self.assertEqual(rt.preview_episode(loose + [episode(1, 5)], True)['id'], 'https://site/s1-e5')
+        self.assertEqual(rt.preview_episode(loose, True)['id'], 'x')
+        self.assertEqual(rt.preview_episode(list(reversed(loose)), True)['id'], 'y')
+
+    def test_a_film_plays_what_tracking_would_play_first(self):
+        listed = [episode(None, None, 'Part 2', '2021-01-01', ident='two'), episode(None, None, 'Part 1', '2020-01-01', ident='one')]
+        self.assertEqual(rt.preview_episode(listed, False)['id'], 'one')
+        self.assertIsNone(rt.preview_episode([], False))
+
+
 class TestTheEpisodesOfATrackedShow(unittest.TestCase):
     def test_the_first_reading_sets_what_there_is_and_nothing_is_new(self):
         store = tracked_show(self)

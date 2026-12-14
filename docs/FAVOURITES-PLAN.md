@@ -1,6 +1,6 @@
 # Plan: favourite films, replayed from the site and not from a file
 
-Written 2026-12-13 against commit `b5fdcab`. Nothing of it is built. A fresh chat implements it one stage at a time, one commit
+Written 2026-12-13 against commit `b5fdcab`. All three stages are built (F1 `e455916`, F2 `b2ce5e0`, F3 the commit "Favourite films, F3: ..."). A fresh chat implemented it one stage at a time, one commit
 each ([AGENTS.md](../AGENTS.md): over about 200 lines, plan first); the forks of section 3 and the invocation of section 6 are settled.
 
 ## 1. What the owner asked (2026-12-12 and 2026-12-13)
@@ -78,7 +78,7 @@ is a list separated by `,`, `sub-files` a list separated by `:` on Linux, and an
 test of the browser way has one), a real mpv under Xvfb asked through its socket what it loaded, the failing cases (a site that
 answers 404, a provider that raises, no mpv).
 
-**F3. Watch now on Find.** A middle click on a row of Find (`_on_discover_button_press`, button 2 beside the right click's
+**F3. Watch now on Find.** *Built; FEATURES.md row F76. Chosen where the plan was silent: the words on the row (`Looking…`, one sentence) are kept until the popup is built again, not until the app restarts (the owner's answer); the popup closes when mpv has the stream; mpv shows `Name · S01E02 Episode title` for a preview and the name alone for a film; a show that has only specials says it lists nothing to play; numbered episodes come before any that is not. The resolve, window and play steps are those of F2, written once more in `_watch_now_play` (BACKLOG).* A middle click on a row of Find (`_on_discover_button_press`, button 2 beside the right click's
 button 3; a left click still tracks). The path of F2 for a title not yet tracked: `find_page`, `list_episodes`, `resolve`, mpv.
 A film plays. A series is a preview: the first episode the provider lists (the lowest season, then the lowest episode, whatever
 the order of the site; a season 0, if a provider lists one, is skipped), played alone, no playlist, no download. It sets no mark and
@@ -94,7 +94,7 @@ does not also track the title. A row in FEATURES.md.
   address plays in mpv with the headers (the probe of S0 proved ffmpeg, not mpv), is the owner's to try on a real film.
 - A caught browser address played in mpv instead of downloaded (3.8), for the same reason.
 - A real click on the heart, the switch and a favourite's row, and a real middle click on a row of Find (XFCE-VALIDATION gets items
-  with F1, F2 and F3). Whether the owner's pointer gives a middle click is not known; three-finger tap does on many touchpads.
+  with F1, F2 and F3). The owner's pointer gives a middle click (2026-12-14); three-finger tap does on many touchpads.
 
 ## 6. Decided: how a Find row is told "watch now"
 

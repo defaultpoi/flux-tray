@@ -393,6 +393,7 @@ class LibraryAccordion:
 
     def __init__(self, parent):
         self.parent = parent  # The PopupMixin instance
+        getattr(parent, 'forget_watch_now_failures', lambda: None)()  # what a failed watch now said was for the popup it was said in
         if not hasattr(parent, 'find_filter'):
             parent.find_filter = FindFilter()
         if not hasattr(parent, 'track_kind'):
@@ -773,6 +774,26 @@ class LibraryAccordion:
         row.add(label)
         return row
 
+    def _find_row(self, data, item):
+        """A row of Find: the title's row, and while its watch now goes on, or after it failed, the second line is what that
+        says (`library_watch_now`)."""
+        said = self.parent.library_watch_now.get(data['key'])
+        row = self._library_row(data, {**item, 'line': said} if said else item)
+        row.find_item = item  # as it was without the words of the watch now, to make the row again
+        return row
+
+    def refresh_find_row(self, key):
+        """The row of one title of Find made again where it stands: what its watch now says changed. A title the filter
+        hides has no row, and none is made."""
+        row = next((r for r in self.discover_listbox.get_children() if getattr(r, 'discovery_item', {}).get('_cache_key') == key), None)
+        data = self.parent.library.title(key)
+        if row is not None and data is not None:
+            fresh = self._find_row(data, row.find_item)
+            self.discover_listbox.insert(fresh, row.get_index())
+            self.discover_listbox.remove(row)
+            fresh.show_all()
+        return False
+
     def _refresh_discover_tab(self):
         self._clear_listbox(self.discover_listbox)
         leftover = self.parent.library_leftover_notice()
@@ -790,7 +811,7 @@ class LibraryAccordion:
         by_key = {item['_cache_key']: data for data, item in zip(rows, self._find_items)}
         listed = 0
         for item in self.filter.ordered(i for i in self._find_items if self.filter.matches(i)):
-            self.discover_listbox.add(self._library_row(by_key[item['_cache_key']], item))
+            self.discover_listbox.add(self._find_row(by_key[item['_cache_key']], item))
             listed += 1
         if self._find_items and not listed:
             self.discover_listbox.add(self._notice_row('Nothing matches the filter.'))
@@ -1335,6 +1356,12 @@ class LibraryAccordion:
         self._update_header_label()
 
     def _on_discover_button_press(self, _listbox, event):
+        if event.button == 2:  # middle click: watch now, from the site, nothing kept (F3 of FAVOURITES-PLAN.md)
+            row = self.discover_listbox.get_row_at_y(int(event.y))
+            if row and hasattr(row, 'discovery_item'):
+                self.parent.watch_now(row.discovery_item['_cache_key'])
+                return True
+            return False
         if event.button == 3:  # right-click: seen
             row = self.discover_listbox.get_row_at_y(int(event.y))
             if row and hasattr(row, 'discovery_item'):

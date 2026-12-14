@@ -8,7 +8,6 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 ## Asked, open
 
 - [owner] Films that only mfw09.org has (2026-12-08): built, S0 to S5 of [BROWSER-STREAM-PLAN.md](BROWSER-STREAM-PLAN.md); open is the desktop check (XFCE-VALIDATION section 3, the film with the window; Playwright installed as the README says). To decide: the first window of a film opens by itself when its download comes up (the plan's reading); a window not used is not opened again by the check, only by a click. Say if the first one should wait for a click too.
-- [owner] Favourite films (2026-12-12): a ♡/♥ on the film rows of Watch and Seen, a switch `All | ♥` above Seen, a favourite's file goes to the Trash as any watched film's and a click on its row plays it from the site in mpv, so no file is kept; planned in [FAVOURITES-PLAN.md](FAVOURITES-PLAN.md). F1 (the data, the heart, the switch, the removal) and F2 (a click on a favourite's row replays the film from its site) are built; F3 is not. Stage F3 is *watch now* on Find, by a middle click on a row (2026-12-13): a film plays without downloading, a series plays its first episode as a preview.
 
 ## Found, not changed
 
@@ -38,6 +37,7 @@ Behaviour:
 - [found] A manual subtitle that YouTube turns away (a 429, say) fails the whole download of the episode: yt-dlp treats it as an error unless `--ignore-errors` (read in 2026.12.06 and seen in the sandbox); the auto-generated captions are fetched in a run of their own for that reason, the manual ones still are not.
 
 Cleanup:
+- [found] The steps after a provider is chosen (`resolve`, the browser window, the check of the address, the version to play, `play_stream`) are written twice: in `_replay` and `_replay_files` (a favourite) and in `_watch_now_play` (Find's watch now, F3). One function that takes the episode and the words to say would end it; not done, as F2 was not asked about.
 - [found] `_launcher_open` (set by the Launch list, the feed menu and the media menus) had one reader, the popup's focus-out handler, which is gone: nothing reads it now, only tests assert it is set.
 - [found] No caller: `_pick_vidmoly` in `fsonline_one.py`, and its `fetch_new_episodes` and `fetch_new_movies` (the sitemap check was never wired in; F48).
 - [found] Internal names still say "dismissed" (`get_dismissed_items`, `dismissed_listbox`, `TestTheDismissedTab`) for what the Seen tab lists.

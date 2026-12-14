@@ -1,5 +1,8 @@
 import copy
 import json
+import os
+import shutil
+import subprocess
 import threading
 import time
 import unittest
@@ -209,6 +212,86 @@ class TestTheAccordion(LibraryCase):
         self.accordion.expand()
         self.assertFalse(self.accordion._on_discover_button_press(None, mock.Mock(button=1, y=5)))
 
+    def test_a_middle_click_on_a_title_of_discover_watches_it_now_and_neither_tracks_nor_dismisses_it(self):
+        self.accordion.expand()
+        alpha = self.rows(self.accordion.discover_listbox)[1]
+        self.accordion.discover_listbox.get_row_at_y = lambda y: alpha
+        self.stub.watch_now = mock.Mock()
+        with mock.patch.object(self.stub, 'library_choose') as chosen, mock.patch.object(self.stub, 'library_dismiss') as dismissed:
+            self.assertTrue(self.accordion._on_discover_button_press(None, mock.Mock(button=2, y=5)))
+        self.stub.watch_now.assert_called_once_with('movie:1')
+        chosen.assert_not_called()
+        dismissed.assert_not_called()
+        self.assertIsNone(self.store.mark_of('movie:1'))
+        self.assertEqual([r.discovery_item['title'] for r in self.rows(self.accordion.discover_listbox)], ['Gamma', 'Alpha', 'Beta'])
+        self.assertEqual(self.accordion._tab_labels[1].get_text(), 'Find (3)')
+
+    def test_the_other_buttons_do_not_watch_now(self):
+        self.accordion.expand()
+        alpha = self.rows(self.accordion.discover_listbox)[1]
+        self.accordion.discover_listbox.get_row_at_y = lambda y: alpha
+        self.stub.watch_now = mock.Mock()
+        for button in (1, 3):
+            self.accordion._on_discover_button_press(None, mock.Mock(button=button, y=5))
+        self.stub.watch_now.assert_not_called()
+
+    def test_a_middle_press_that_is_not_on_a_title_is_left_alone(self):
+        self.accordion.expand()
+        self.accordion.discover_listbox.get_row_at_y = lambda y: None
+        self.stub.watch_now = mock.Mock()
+        self.assertFalse(self.accordion._on_discover_button_press(None, mock.Mock(button=2, y=5000)))
+        self.stub.watch_now.assert_not_called()
+
+    def test_the_row_of_a_title_being_watched_now_says_what_that_says_and_nothing_else_changes(self):
+        self.accordion.expand()
+        before = [label_texts(r) for r in self.rows(self.accordion.discover_listbox)]
+        self.stub.library_watch_now['movie:1'] = 'Looking\u2026'
+        self.accordion.refresh_find_row('movie:1')
+        gamma, alpha, beta = self.rows(self.accordion.discover_listbox)
+        self.assertEqual(label_texts(alpha), ['\u25bc1', 'Alpha', 'MOVIE', 'Looking\u2026'])
+        self.assertEqual([label_texts(gamma), label_texts(beta)], [before[0], before[2]])
+        self.assertEqual(alpha.discovery_item['_cache_key'], 'movie:1')  # still a row that a click tracks
+        self.assertEqual(alpha.get_child().popover_data, {'type': 'library', 'key': 'movie:1'})
+        self.stub.library_watch_now['movie:1'] = 'No source has this film.'
+        self.accordion.refresh_find_row('movie:1')
+        self.assertEqual(label_texts(self.rows(self.accordion.discover_listbox)[1]), ['\u25bc1', 'Alpha', 'MOVIE', 'No source has this film.'])
+        del self.stub.library_watch_now['movie:1']
+        self.accordion.refresh_find_row('movie:1')
+        self.assertEqual([label_texts(r) for r in self.rows(self.accordion.discover_listbox)], before)
+
+    def test_the_words_of_a_watch_now_stay_when_the_list_is_made_again(self):
+        self.accordion.expand()
+        self.stub.library_watch_now['tv:2'] = 'Looking\u2026'
+        self.accordion.refresh()
+        gamma, alpha, beta = self.rows(self.accordion.discover_listbox)
+        self.assertEqual(label_texts(beta), ['\u25bc1', 'Beta', 'SERIES', 'Looking\u2026'])
+        self.assertEqual(label_texts(alpha), ['\u25bc1', 'Alpha', 'MOVIE', '\u2b50 8.0 \U0001f3ad Drama'])
+
+    def test_a_popup_built_again_drops_the_sentence_of_a_failed_watch_now_and_keeps_looking(self):
+        self.stub.library_watch_now.update({'movie:1': 'No source has this film.', 'tv:2': 'Looking\u2026'})
+        self.stub._library_watching_now.add('tv:2')
+        accordion = rt.LibraryAccordion(self.stub)  # (the popup builds one each time it is built)
+        header, revealer = accordion.build()
+        self.stub._media_accordion = accordion
+        accordion.expand()
+        gamma, alpha, beta = self.rows(accordion.discover_listbox)
+        self.assertEqual(label_texts(alpha), ['\u25bc1', 'Alpha', 'MOVIE', '\u2b50 8.0 \U0001f3ad Drama'])
+        self.assertEqual(label_texts(beta), ['\u25bc1', 'Beta', 'SERIES', 'Looking\u2026'])
+
+    def test_a_title_the_filter_hides_gets_no_row_from_a_watch_now(self):
+        self.accordion.expand()
+        self.accordion.filter.kind = 'movie'
+        self.accordion._refresh_discover_tab()
+        self.assertEqual([r.discovery_item['title'] for r in self.rows(self.accordion.discover_listbox)], ['Gamma', 'Alpha'])
+        self.stub.library_watch_now['tv:2'] = 'Looking\u2026'
+        self.accordion.refresh_find_row('tv:2')
+        self.assertEqual([r.discovery_item['title'] for r in self.rows(self.accordion.discover_listbox)], ['Gamma', 'Alpha'])
+
+    def test_refreshing_a_row_before_the_rows_are_made_does_nothing(self):
+        self.stub.library_watch_now['movie:1'] = 'Looking\u2026'
+        self.assertFalse(self.accordion.refresh_find_row('movie:1'))
+        self.assertEqual(self.rows(self.accordion.discover_listbox), [])
+
     def test_a_click_on_a_seen_title_tracks_it_again(self):
         self.accordion.expand()
         zulu, = self.rows(self.accordion.dismissed_listbox)
@@ -277,6 +360,79 @@ def site_episode(season, number, title=None):
     ident = f'https://site/s{season}-e{number}'
     return {'id': ident, 'name': title or f'Episode {number}', 'season': season, 'episode': number, 'date': '',
             'data': {'id': ident, 'ref': ident, 'title': title or f'Episode {number}', 'driver': 'one'}}
+
+
+@REAL_GTK
+@unittest.skipUnless(shutil.which('xdotool') and os.environ.get('DISPLAY'), 'needs xdotool and a display')
+class TestARealMiddleClick(LibraryCase):
+    """docs/FAVOURITES-PLAN.md, F3, with a real X pointer (xdotool under Xvfb, no window manager): a middle click on a row of Find
+    reaches `_on_discover_button_press` as button 2 and does not also track the title (GTK's list activates a row on the primary
+    button only); a left click, the control, does track it, so the pointer does reach the list."""
+
+    def setUp(self):
+        super().setUp()
+        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
+        self.fill()
+        self.accordion = rt.LibraryAccordion(self.stub)
+        header, self.revealer = self.accordion.build()
+        self.stub._media_accordion = self.accordion
+        self.stub.watch_now = mock.Mock()
+        self.window = rt.Gtk.Window()
+        self.window.set_default_size(420, 600)
+        self.window.add(self.revealer)
+        self.addCleanup(self.window.destroy)
+        self.accordion.expand()
+        self.window.move(0, 0)
+        self.window.show_all()
+        self.accordion.notebook.set_current_page(1)  # Find (a page can be chosen only once it is shown)
+        self.pump(lambda: self.window.get_window() is not None and self.window.get_window().is_viewable() and
+                  self.accordion.discover_listbox.get_children()[0].get_mapped())
+        self.assertEqual(self.accordion.notebook.get_current_page(), 1)
+
+    @staticmethod
+    def pump(until=None, seconds=3.0):
+        """Lets GTK handle what is pending, until `until()` holds or the time is up (the events come from another process)."""
+        end = time.time() + seconds
+        while True:
+            while rt.Gtk.events_pending():
+                rt.Gtk.main_iteration_do(False)
+            if (until is not None and until()) or time.time() > end:
+                return
+            time.sleep(0.02)
+
+    def click(self, row, button):
+        x, y = self.row_centre(row)
+        subprocess.run(['xdotool', 'mousemove', '--sync', str(x), str(y), 'click', str(button)], check=True, timeout=10)
+
+    def row_centre(self, row):
+        """Where the middle of a row is on the screen."""
+        _width, height = row.get_allocated_width(), row.get_allocated_height()
+        _ok, root_x, root_y = self.window.get_window().get_origin()
+        x, y = row.translate_coordinates(self.window, _width // 2, height // 2)
+        return root_x + x, root_y + y
+
+    def test_a_middle_click_watches_the_title_now_and_does_not_track_it_where_a_left_click_does(self):
+        rows = self.accordion.discover_listbox.get_children()
+        self.assertEqual([r.discovery_item['title'] for r in rows], ['Gamma', 'Alpha', 'Beta'])
+        self.click(rows[1], 2)  # Alpha
+        self.pump(lambda: self.stub.watch_now.called)
+        self.stub.watch_now.assert_called_once_with('movie:1')
+        self.pump(seconds=0.4)  # (a row that was activated would be tracked by now)
+        self.assertIsNone(self.store.mark_of('movie:1'))
+        self.assertEqual([r.discovery_item['title'] for r in self.accordion.discover_listbox.get_children()], ['Gamma', 'Alpha', 'Beta'])
+        self.stub.watch_now.assert_called_once()
+        # the control: the same pointer, the left button, tracks the title and does not watch it now
+        self.click(self.accordion.discover_listbox.get_children()[0], 1)  # Gamma
+        self.pump(lambda: self.store.mark_of('movie:3') is not None)
+        self.assertEqual(self.store.mark_of('movie:3')['state'], 'track')
+        self.stub.watch_now.assert_called_once()
+
+    def test_a_right_click_still_makes_it_seen_and_does_not_watch_it_now(self):
+        rows = self.accordion.discover_listbox.get_children()
+        self.click(rows[1], 3)
+        self.pump(lambda: self.store.mark_of('movie:1') is not None)
+        self.assertEqual(self.store.mark_of('movie:1')['state'], 'seen')
+        self.stub.watch_now.assert_not_called()
 
 
 @REAL_GTK
