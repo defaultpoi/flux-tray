@@ -8,7 +8,7 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 ## Asked, open
 
 - [owner] Films that only mfw09.org has (2026-12-08): built, S0 to S5 of [BROWSER-STREAM-PLAN.md](BROWSER-STREAM-PLAN.md); open is the desktop check (XFCE-VALIDATION section 3, the film with the window; Playwright installed as the README says). To decide: the first window of a film opens by itself when its download comes up (the plan's reading); a window not used is not opened again by the check, only by a click. Say if the first one should wait for a click too.
-- [owner] `[media]` becomes `[movies]`, and a `mode` (`stream` or `save`, default `stream`) in it (2026-12-14): planned in [STREAM-PLAN.md](STREAM-PLAN.md), nothing built; waits for the owner's answers to the forks of its section 3 (`go` takes the defaults).
+- [owner] `[media]` becomes `[movies]`, and a `mode` (`stream` or `save`, default `stream`) in it (2026-12-14): planned in [STREAM-PLAN.md](STREAM-PLAN.md), nothing built; the forks are settled (`go`, with the whole season in the playlist and *previous* staying in it); to build: M1, M2, M3, one commit each.
 
 ## Found, not changed
 

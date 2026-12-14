@@ -1,8 +1,9 @@
 # Plan: `[movies]`, and a `mode` that plays from the site or saves
 
 Written 2026-12-14 against commit `0cf92d9`. Nothing is built. The change is over about 200 lines, so it is a plan first
-([AGENTS.md](../AGENTS.md)); a fresh chat builds it one stage at a time, one commit each, once the owner has answered the forks of
-section 3 (`go` takes every default).
+([AGENTS.md](../AGENTS.md)); a fresh chat builds it one stage at a time, one commit each. The owner answered the forks of section 3 on
+2026-12-14: `go` (every default stands) and, to the questions, a changed fork 6 (the whole season, nothing leaves the list), fork 10
+(an episode still stops at its end, unless he says otherwise) and his mpv, which is 0.42.
 
 ## 1. What the owner asked (2026-12-14)
 
@@ -10,6 +11,7 @@ section 3 (`go` takes every default).
 - A new setting in it, `mode`, that takes `stream` and `save`; the default is `stream`.
 - In `stream` mode all movies are played from the site. In `save` mode the app does what it does now.
 - In `stream` mode the mpv playlist knows the episodes, and the app remembers what was played last and where it stopped.
+- Said in the answers: the whole season is fine in the playlist; he may fall asleep, so *previous* must stay in the playlist for going back.
 
 "Movies" is read as the section of the Movies accordion (the name it has had since 2026-12-12): films and series, in Watch, Track, Find
 and Seen. Podcasts and Music are not in it (section 3, fork 2).
@@ -45,7 +47,10 @@ and Seen. Podcasts and Music are not in it (section 3, fork 2).
 7. **A watched film** waits `grace`, then its files go to the Trash, its episodes are forgotten and the title goes to Seen
    (`schedule_film_removal`, `_remove_film`); a favourite keeps its page and episode. Nothing in that needs a file to exist.
 
-## 3. Forks, with their defaults (open until the owner answers)
+## 3. Forks, and the owner's answers (2026-12-14)
+
+`go` took every default; fork 6 is what his answers changed and fork 10 is new. Where an answer left something open, the choice made is said
+in the fork, so that he can overrule it.
 
 1. **The rename on the owner's own file.** Default: at the start the app renames the `[media]` header line to `[movies]` once, when the
    file has the first and not the second; everything else in the file stays as it is, byte for byte (the comments that still say
@@ -66,19 +71,29 @@ and Seen. Podcasts and Music are not in it (section 3, fork 2).
    not what the mode says).
 5. **Downloads at the switch.** In stream mode no download is planned, the queued ones are dropped at the next plan and the one that
    runs finishes (cancelling it would throw away what it has).
-6. **The playlist.** The click plays the next episode to watch as soon as its address is known, from its place. Then, in a thread, the
-   next `ahead` episodes (2 unless set) are resolved and appended, each under its own title, with its headers and subtitles and the
-   version that suits the screen, and the list is topped up when mpv goes on, as the downloads are. `ahead=0` plays the one episode with
-   no playlist; a film is one entry. An episode whose provider asks for a browser window (mfw09.org) is not appended, since a window
-   opening while another episode plays is worse than a gap: *next* stops before it and a click on the row plays it with the window.
-   *Why not the whole season at once:* each entry is a `resolve` (fsonline.one tries every server its page lists, so several requests)
-   and a read of the master playlist, and an address may carry a lifetime (unverified, STATUS.md), so a season resolved at the start
-   asks a site for dozens of requests and may be dead when reached. Entries that resolve only when mpv reaches them would need a local
-   proxy between mpv and the site: not proposed. `ahead=1` is the cheapest list that still has a *next*.
+6. **The playlist: the whole season, and nothing leaves it.** *Changed by the answers: the whole season is fine, and as he may fall asleep
+   he wants* previous *to stay in the playlist so that he can go back.* The click plays the next episode to watch as soon as its
+   address is known, from its place. Then, in a thread, one request at a time, the rest of that season is resolved and put into mpv's
+   playlist in the season's order: the later episodes appended, then the earlier ones inserted before the playing one (the index form
+   of `loadfile`, or `playlist-move` on an mpv without it), each under its own title with its headers, its subtitles and the version that
+   suits the screen. An entry is never removed because it was played. A title whose episodes have no season number lists them all, a
+   film is one entry, and at the end of a season the next click starts the next season's list. An episode whose provider asks for a
+   browser window (mfw09.org) is not put in (a window opening while another episode plays is worse than a gap): *next* and *previous*
+   pass over the gap and a click on the row plays it with the window. `ahead=` has no part in stream mode (it stays what it is for
+   downloads and podcasts), so `ahead=0` does not shorten the list.
+   *The cost he accepted:* a `resolve` (fsonline.one tries every server its page lists, so several requests) and a read of the master
+   playlist for each episode, so a season of 24 is some dozens of requests, made one after the other in the background while the first
+   episode plays; and an address may carry a lifetime (unverified, STATUS.md), which matters to a list that may be left alone for a
+   night. *Chosen where the answers were silent:* when mpv goes on to an episode, the entry before it and the entry after it, if their
+   address is older than 30 minutes, are resolved again and put back in their places (the session keeps when each was resolved), so
+   *next* and *previous* find fresh addresses wherever he stopped: at most two resolves per move, none when the neighbours are fresh.
+   There is no setting for a shorter list; say if one is wanted.
 7. **Last played, and the position.** The position is kept where it already is (`lib_episodes.resume`, rules as in 2.3), now also for a
    stream: the watcher follows it by its address, which the session keeps in memory (episode id by address; nothing new in the db).
    The next click plays the first episode to watch, which is the one left unfinished at its place if there is one, else the next
-   one. An episode left with *next* counts as watched, as for a file. The tooltip's `Last watched:` stays what it is. Nothing new shows
+   one. An episode left with *next* counts as watched, as for a file; *previous* to an episode that was watched plays it from the start and
+   changes nothing (no mark, no place, as for a file today) while the one it was left from keeps its place and stays to watch. The
+   tooltip's `Last watched:` stays what it is. Nothing new shows
    the position on the row (a `resumes at 23:10` line in the tooltip would change save mode's tooltip too, so it is not by default).
 8. **What the Watch row says in stream mode.** `stream` (the colour of `ready`) with the hint `Click to play from the site` instead of
    ready, a percent, queued or not downloaded; `Looking…` while the site is asked and one sentence when it fails, as F2 and F3 do (kept
@@ -86,6 +101,9 @@ and Seen. Podcasts and Music are not in it (section 3, fork 2).
    to watch, in the order of `watch_keys` (nothing is "ready" first, as nothing downloads).
 9. **Quality and headers** are F2's: the version that suits the screen (`pick_variant`), the provider's headers and its one subtitle
    language, `ytdl=no`.
+10. **An episode still stops at its end.** As for files (F27) each entry is loaded to stay on its last frame and mpv is quit there, so a
+    list does not roll on through the night while he sleeps; *next* goes on. With `sleep=` set, mpv also pauses after that long without
+    input. Say if stream mode should roll from one episode into the next by itself.
 
 ## 4. Stages
 
@@ -111,15 +129,20 @@ marks watched, keeps the place when stopped part-way, and a film is removed afte
 resolve that raises, no mpv, a second click while it works), `test_watching` (the row's words), `test_golden_popup` only if a golden
 changes. Save mode runs the same tests it has now.
 
-**M3. The playlist.** `playback.mpv_append_stream(url, title, headers, subs)` (`loadfile … append-play` with the options of
-`mpv_stream_options` and the title as an option of that entry, `keep-open=always`); after the first episode plays, a thread resolves
-the next `ahead` episodes that answer with a stream and appends them, in order, once each; the session keeps `{address: episode id}`
-so that `_follow_library_playback` claims the entry mpv goes on to and `_library_left_for_a_later` knows a later one; the list is topped
-up in `_library_moved_on`; an episode that asks for a window, or whose resolve fails, is left out and logged without its address.
-Tests: `test_playback` (`mpv_append_stream` builds the command; against a real mpv the playlist holds the entries in order with their
-titles and the headers reach the server), `test_ui_following` (the entries, their order, no double append, the top-up after *next*, the
-claim of an appended entry, an episode left with *next* counted as watched, a window episode and a failing one skipped, `ahead=0`),
-FEATURES rows (a row for the stream mode; F27, F35, F69 and F70 get their `Switch:` words), README, BACKLOG.
+**M3. The playlist.** `playback.mpv_append_stream(url, title, headers, subs, index=None)` (`loadfile … append-play`, or at an index, with the
+options of `mpv_stream_options`, the title as an option of that entry and `keep-open=always`); after the first episode plays a thread
+resolves the rest of the season one episode at a time (fork 6): the later ones first, appended, then the earlier ones, inserted
+before the playing one, once each. The session keeps `{address: episode id}` and when each entry was resolved, so that
+`_follow_library_playback` claims an entry mpv goes on to that is still to watch (a watched one is played untracked),
+`_library_left_for_a_later` knows a later one, and an entry next to the one that plays and older than 30 minutes is resolved again and
+replaced (`playlist-remove`, then an insert at its index); an episode that asks for a window, or whose resolve fails, is left out and
+logged without its address. Tests: `test_playback` (`mpv_append_stream` builds the command, with and without an index; against a real
+mpv the entries are in the season's order with their titles, the earlier ones before the playing one, the headers reach the server,
+*previous* goes back, a played entry is still there), `test_ui_following` (the order, no double entry, one resolve at a time, the
+refresh of a stale neighbour and not of a fresh one, the claim of an entry, a watched one untracked while the one it was left from keeps
+its place, an episode left with *next* counted as watched, a window episode and a failing one skipped, a film one entry, a title with no
+season numbers, the end of a season), FEATURES rows (a row for the stream mode; F27, F35, F69 and F70 get their `Switch:` words),
+README, BACKLOG.
 
 Each stage ends with `tools/check.sh` green and a real run (WORKFLOW.md), and with the owner's items in XFCE-VALIDATION.
 
@@ -129,5 +152,7 @@ Each stage ends with `tools/check.sh` green and a real run (WORKFLOW.md), and wi
   asked in a row without the site turning them away.
 - How long an address lives (the `e` of a caught address is unverified, STATUS.md): a playlist entry left waiting for an hour may be dead
   when *next* is pressed.
-- The headers on mpv 0.41, the owner's: F2's run covers 0.37.0 and 0.42.0 (STATUS.md).
+- The headers on the owner's mpv, 0.42 since 2026-12-14: F2's run covers 0.37.0 and 0.42.0 (STATUS.md), against a local server. The
+  index form of `loadfile`, `playlist-remove` and `playlist-move` are to be run on a real mpv in the sandbox, and are not known on 0.42
+  until then.
 - A real desktop: the click, the popup closing, the row's words, *next* in mpv's window, closing mpv part-way and carrying on later.
