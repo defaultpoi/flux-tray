@@ -8,7 +8,7 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 ## Asked, open
 
 - [owner] Films that only mfw09.org has (2026-12-08): built, S0 to S5 of [BROWSER-STREAM-PLAN.md](BROWSER-STREAM-PLAN.md); open is the desktop check (XFCE-VALIDATION section 3, the film with the window; Playwright installed as the README says). To decide: the first window of a film opens by itself when its download comes up (the plan's reading); a window not used is not opened again by the check, only by a click. Say if the first one should wait for a click too.
-- [owner] `[media]` becomes `[movies]`, and a `mode` (`stream` or `save`, default `stream`) in it (2026-12-14): planned in [STREAM-PLAN.md](STREAM-PLAN.md), nothing built; the forks are settled (`go`; the playlist is a window of `ahead` and `behind`, as save mode keeps them, and rolls on by itself, fork 10 awaits his word); to build: M1, M2, M3, one commit each.
+- [owner] `[media]` becomes `[movies]`, and a `mode` (`stream` or `save`, default `stream`) in it (2026-12-14): planned in [STREAM-PLAN.md](STREAM-PLAN.md), nothing built; the forks are settled (`go`; the playlist is a window of `ahead` and `behind`, both leaving out the playing episode, and an episode stops at its end); to build: M1, M2, M3, one commit each.
 
 ## Found, not changed
 
@@ -54,7 +54,7 @@ Cleanup:
 
 ## Proposed
 
-- [proposed] Stream mode: an entry that mpv rolls on to can have a dead address (a stream's lifetime is unverified): it could be resolved again when the playing episode is about 60% through. Add it only if the owner's desktop shows a dead one.
+- [proposed] Stream mode: the entry that *next* goes to can have a dead address (a stream's lifetime is unverified): it could be resolved again when the playing episode is about 60% through. Add it only if the owner's desktop shows a dead one (none seen as of 2026-12-14).
 - [proposed] The podcast sound (`ui/podcasts.py`) and the timer's two sounds still play over a fullscreen mpv; only the single sound of `on_new_items` (news and package updates) is quiet there. Quiet the podcast sound too?
 - [proposed] Ask TMDb first for a title (it has no daily cap; OMDb has 1000): today a title with an IMDb id is asked of OMDb alone while OMDb answers, so TMDb's cast, runtime, tagline, seasons and status reach only the titles OMDb does not know. Find a TMDb id from an IMDb id with `/find/<tt id>?external_source=imdb_id`, then take the details, and keep OMDb for the IMDb rating, Metascore and Rotten Tomatoes that TMDb lacks.
 - [proposed] G1line through `https://r.jina.ai/` when the direct read fails (the way the imdb-charts plugin, now gone, asked the proxy for IMDb): add it only if the owner's log shows g1line.ro turning the app's request away.
