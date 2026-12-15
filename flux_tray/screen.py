@@ -17,6 +17,6 @@ def remember_screen_size(size):
 
 
 def media_target_size():
-    """(width, height) that videos are chosen for: `screen=` in [media] if it says so,
+    """(width, height) that videos are chosen for: `screen=` in [movies] if it says so,
     else the monitor's own, None if neither is known. Safe from any thread."""
     return load_media_settings()['screen'] or _detected_screen

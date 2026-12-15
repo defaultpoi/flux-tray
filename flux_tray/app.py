@@ -8,6 +8,7 @@ from .gi_env import GLib, GLibUnix, Gtk
 from .config import (
     ensure_config,
     load_media_settings,
+    rename_media_section,
     load_twitch_check_interval,
     load_weather_refresh_interval,
     load_youtube_check_interval,
@@ -37,6 +38,7 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin
                UpdatesMixin, WeatherMixin):
     def __init__(self):
         ensure_config()
+        rename_media_section()  # before anything reads the config: [media] is not read, [movies] is
         self.state = load_state()
         self.lock = threading.Lock()
         self.item_summaries = {}  # feed url -> {item id: summary} for the feeds that give one (g1line), in memory only

@@ -21,8 +21,7 @@ import webbrowser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from tmdb_samples import BASE, trim  # noqa: E402
-from flux_tray.config import tmdb_key  # noqa: E402
+from tmdb_samples import BASE, read_token, trim  # noqa: E402
 
 APPROVE = 'https://www.themoviedb.org/auth/access?request_token='
 ITEMS = [{'media_type': 'movie', 'media_id': 550}, {'media_type': 'tv', 'media_id': 1399},
@@ -142,9 +141,9 @@ def main():
     parser.add_argument('--only', choices=['private', 'direct'], help='only the private-list part (what is left to try after a first run)')
     parser.add_argument('--yes', action='store_true', help='do not wait for Enter (for the tests of this tool only)')
     args = parser.parse_args()
-    read = tmdb_key()
+    read = read_token()
     if not read:
-        print('no tmdb_key in [media] of config.conf', file=sys.stderr)
+        print('no tmdb_key in [movies] of config.conf', file=sys.stderr)
         return 1
     if args.only == 'direct':  # no sign-in: nothing to approve, nothing to revoke
         probe = Probe(args.base, read, read, '')

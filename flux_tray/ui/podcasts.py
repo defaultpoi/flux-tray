@@ -26,7 +26,7 @@ from ..desktop import play_notification_sound
 from .rows import MEDIA_MARKER_COLORS, _destroy_rows, describe_media_error
 
 
-NOTICE_NAMES_SHOWN = 4  # the lines left in [media] that the notice names; the rest are counted
+NOTICE_NAMES_SHOWN = 4  # the lines left in [movies] that the notice names; the rest are counted
 
 
 def _count_text(count, one, many):
@@ -164,7 +164,7 @@ class PodcastsMixin:
 
     def _plan_podcast_downloads(self):
         """Queues the next `keep` unwatched episodes of every podcast that are not on disk (`keep=` of its line, else
-        `ahead=` of [media]); one that is already there, under the name it would be given, is taken as it is."""
+        `ahead=` of [movies]); one that is already there, under the name it would be given, is taken as it is."""
         ahead = load_media_settings()['ahead']
         jobs = []
         for url, _name, keep in load_podcast_sources():
@@ -430,7 +430,7 @@ class PodcastsMixin:
         return shown if self._shown_podcast_urls(errors=False) else []
 
     def podcast_notice(self):
-        """A line for the top of the accordion while source lines are still in [media], where they are not read any more
+        """A line for the top of the accordion while source lines are still in [movies], where they are not read any more
         (podcasts moved to [podcasts]; a series or a film is tracked from Discover); '' when there are none."""
         leftover = leftover_media_sources()
         if not leftover:
@@ -438,7 +438,7 @@ class PodcastsMixin:
             return ''
         names = [name or url for url, name in leftover]
         shown = ', '.join(names[:NOTICE_NAMES_SHOWN]) + (f' and {len(names) - NOTICE_NAMES_SHOWN} more' if len(names) > NOTICE_NAMES_SHOWN else '')
-        text = (f'{_count_text(len(names), "line is", "lines are")} still in [media], where '
+        text = (f'{_count_text(len(names), "line is", "lines are")} still in [movies], where '
                 f'{"it is" if len(names) == 1 else "they are"} not read any more: {shown}. '
                 'Move a podcast to [podcasts] in config.conf; a series or a film is tracked from the Find tab.')
         if self._podcast_notice_logged != names:
@@ -518,7 +518,7 @@ class PodcastsMixin:
 
 class PodcastAccordion:
     """A slide-up accordion like LibraryAccordion, with one list: the podcasts that have episodes to watch, under a notice
-    while podcast lines are still in [media]. It is not shown at all while there is nothing to show, so it appears only
+    while podcast lines are still in [movies]. It is not shown at all while there is nothing to show, so it appears only
     when something is new."""
 
     def __init__(self, parent):

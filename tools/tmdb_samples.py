@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Records what TMDb answers, trimmed, so the tests of the media rewrite can be built on real responses.
 The sandbox this app is developed in cannot reach TMDb; this runs on your machine, with the `tmdb_key` of
-[media] in your config.conf (the API Read Access Token). The key is sent as a header and never printed.
+[movies] in your config.conf (the API Read Access Token; [media] in a file the app has not renamed yet). The key is sent as a header and never printed.
 
     python3 tools/tmdb_samples.py > tmdb-samples.txt            # then paste or attach the file
     python3 tools/tmdb_samples.py --list 8700 > tmdb-samples.txt  # also reads that public list (v4), any list you like
@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from flux_tray.config import tmdb_key  # noqa: E402
+import flux_tray.config as config  # noqa: E402
 
 BASE = 'https://api.themoviedb.org'
 SECRET = {'gravatar_hash', 'access_token', 'request_token'}  # never printed: a hash of an email address, the tokens
@@ -52,13 +52,36 @@ def get(path, key):
         return {'error': type(error).__name__}
 
 
+def read_token():
+    """The `tmdb_key` of `[movies]`, else of `[media]`: the tools run on the file as it is, before or after the app has
+    renamed that section on its first start."""
+    key = config.tmdb_key()
+    if key:
+        return key
+    try:
+        with open(config.CONFIG_FILE, encoding='utf-8', errors='replace') as f:
+            text = f.read()
+    except OSError:
+        return None
+    section = None
+    for line in text.split('\n'):
+        line = line.strip()
+        if line.startswith('[') and line.endswith(']'):
+            section = line[1:-1].strip().lower()
+        elif section == 'media' and not line.startswith('#'):
+            name, sep, value = line.partition('=')
+            if sep and name.strip().lower() == 'tmdb_key':
+                return value.split('#', 1)[0].strip() or None
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--list', type=int, help='the number of a public TMDb list (themoviedb.org/list/<number>)')
     args = parser.parse_args()
-    key = tmdb_key()
+    key = read_token()
     if not key:
-        print('no tmdb_key in [media] of config.conf', file=sys.stderr)
+        print('no tmdb_key in [movies] of config.conf', file=sys.stderr)
         return 1
     calls = list(CALLS)
     if args.list:

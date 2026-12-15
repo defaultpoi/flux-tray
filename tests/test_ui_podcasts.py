@@ -326,7 +326,7 @@ class TestNoticeOfTheNewSection(PodcastCase):
     def test_one_line_left_is_named_and_says_where_to_move_it(self):
         self.leftover_media_sources.return_value = [('https://old.example/feed.xml', 'Old Pod')]
         text = self.stub.podcast_notice()
-        self.assertIn('1 line is still in [media]', text)
+        self.assertIn('1 line is still in [movies]', text)
         self.assertIn('Old Pod', text)
         self.assertIn('[podcasts]', text)
         self.assertIn('Find', text)
@@ -334,7 +334,7 @@ class TestNoticeOfTheNewSection(PodcastCase):
     def test_a_line_without_a_name_is_named_by_its_address_and_many_are_counted(self):
         self.leftover_media_sources.return_value = [(f'https://old.example/{n}.xml', None if n == 0 else f'Pod {n}') for n in range(7)]
         text = self.stub.podcast_notice()
-        self.assertIn('7 lines are still in [media]', text)
+        self.assertIn('7 lines are still in [movies]', text)
         self.assertIn('https://old.example/0.xml, Pod 1, Pod 2, Pod 3 and 3 more', text)
 
     def test_it_is_written_to_the_log_once_until_the_lines_change(self):
@@ -851,7 +851,7 @@ class TestRemoving(TmpConfigCase):
             patcher = mock.patch.multiple(target, **kwargs)
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.conf('[media]\nahead=1\n\n[podcasts]\n# mine\nhttps://example.com/pod.xml|Pod\nhttps://example.com/pod2.xml|Two\n')
+        self.conf('[movies]\nahead=1\n\n[podcasts]\n# mine\nhttps://example.com/pod.xml|Pod\nhttps://example.com/pod2.xml|Two\n')
         self.stub = Stub(self.db)
         self.merge(POD, episode('a', '2026-01-01'))
         self.merge(POD2, episode('x', '2026-01-01'))
@@ -868,7 +868,7 @@ class TestRemoving(TmpConfigCase):
         self.stub.podcast_errors[POD] = 'old'
         self.stub._podcast_known = {POD, POD2}
         self.assertEqual(self.stub.remove_consumed_podcasts([POD]), [POD])
-        self.assertEqual(self.lines(), '[media]\nahead=1\n\n[podcasts]\n# mine\nhttps://example.com/pod2.xml|Two\n')
+        self.assertEqual(self.lines(), '[movies]\nahead=1\n\n[podcasts]\n# mine\nhttps://example.com/pod2.xml|Two\n')
         self.assertEqual(self.stub.podcasts.urls(), [POD2])
         self.assertEqual(self.stub.podcast_errors, {})
         self.assertEqual(self.stub._podcast_known, {POD2})  # putting it back later reads it as new
@@ -908,7 +908,7 @@ class TestRemoving(TmpConfigCase):
         for url, name in ((POD, 'a'), (POD2, 'x')):
             self.stub.podcasts.mark_watched(url, name, 1.0)
         self.assertEqual(self.stub.remove_consumed_podcasts([POD, POD2]), [POD, POD2])
-        self.assertEqual(self.lines(), '[media]\nahead=1\n\n[podcasts]\n# mine\n')
+        self.assertEqual(self.lines(), '[movies]\nahead=1\n\n[podcasts]\n# mine\n')
 
     def test_which_podcasts_are_finished_is_asked_of_the_config_and_the_books(self):
         self.assertEqual(self.stub._consumed_podcasts(), [])

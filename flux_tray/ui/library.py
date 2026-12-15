@@ -23,7 +23,7 @@ from ..watching import track_line
 from .following import FollowingMixin
 from .rows import MEDIA_MARKER_COLORS, _destroy_rows, create_metadata_tooltip, kind_tag, media_accordion_height
 
-NO_KEY_NOTICE = 'Find needs tmdb_key in [media] (the API Read Access Token of themoviedb.org).'
+NO_KEY_NOTICE = 'Find needs tmdb_key in [movies] (the API Read Access Token of themoviedb.org).'
 
 
 class LibraryMixin(FollowingMixin):
@@ -57,14 +57,14 @@ class LibraryMixin(FollowingMixin):
         return self.library.track_count()
 
     def library_leftover_notice(self):
-        """A line for the top of Discover while settings of the old media code (`engine=`, `discovery=`) are still in [media],
+        """A line for the top of Discover while settings of the old media code (`engine=`, `discovery=`) are still in [movies],
         where nothing reads them any more; '' when there are none. The log names them once."""
         names = leftover_media_settings()
         if not names:
             self._library_leftovers_logged = None
             return ''
         shown = ', '.join(f'{name}=' for name in names)
-        text = (f'{shown} in [media] {"is" if len(names) == 1 else "are"} not read any more: '
+        text = (f'{shown} in [movies] {"is" if len(names) == 1 else "are"} not read any more: '
                 f'delete {"the line" if len(names) == 1 else "the lines"} from config.conf.')
         if self._library_leftovers_logged != names:
             self._library_leftovers_logged = names

@@ -1,9 +1,14 @@
+import contextlib
 import copy
+import io
+import pathlib
+import sys
 import unittest
 from unittest import mock
 
 from facade import rt
 from fakes_tmdb import FakeApi, load_samples, result
+from helpers import TmpConfigCase
 
 TOKEN = 'eyJ.secret-read-access-token.sig'
 SAMPLES = load_samples()
@@ -284,3 +289,50 @@ class TestWhatFollowingATitleAsksOfTmdb(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestTheToolsReadTheTokenOfEitherSection(TmpConfigCase):
+    """tools/tmdb_samples.py and tools/tmdb_probe.py run on the owner's file as it is: `[movies]`, or `[media]` while the app
+    has not renamed it yet."""
+
+    def setUp(self):
+        super().setUp()
+        tools = str(pathlib.Path(__file__).resolve().parent.parent / 'tools')
+        if tools not in sys.path:
+            sys.path.insert(0, tools)
+        import tmdb_probe
+        import tmdb_samples
+        self.samples, self.probe = tmdb_samples, tmdb_probe
+
+    def test_movies_is_read_first_then_media(self):
+        for text, token in (('[movies]\ntmdb_key=NEW\n', 'NEW'), ('[media]\ntmdb_key=OLD # note\n', 'OLD'),
+                            ('[media]\ntmdb_key=OLD\n[movies]\ntmdb_key=NEW\n', 'NEW'),
+                            ('[Media]\nahead=1\nTMDB_KEY = OLD\n', 'OLD')):
+            with self.subTest(text=text):
+                self.conf(text)
+                self.assertEqual(self.samples.read_token(), token)
+
+    def test_no_key_where_there_is_none_to_read(self):
+        self.assertIsNone(self.samples.read_token())  # no file
+        for text in ('[feeds]\ntmdb_key=X\n', '[media]\n# tmdb_key=X\n', '[media]\ntmdb_key=\n', '[media]\nomdb_key=X\n'):
+            with self.subTest(text=text):
+                self.conf(text)
+                self.assertIsNone(self.samples.read_token())
+
+    def test_both_tools_use_it(self):
+        self.conf('[media]\ntmdb_key=OLD\n')
+        with mock.patch.object(self.samples, 'get', return_value={}) as get, mock.patch.object(sys, 'argv', ['tmdb_samples']), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.samples.main(), 0)
+        self.assertEqual({call.args[1] for call in get.call_args_list}, {'OLD'})
+        with mock.patch.object(self.probe, 'call', return_value=(401, {})) as call, \
+                mock.patch.object(sys, 'argv', ['tmdb_probe', '--only', 'direct']), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.probe.main(), 0)
+        self.assertEqual({c.args[3] for c in call.call_args_list}, {'OLD'})
+
+    def test_without_a_key_they_say_which_section_to_put_it_in(self):
+        for module, argv in ((self.samples, ['tmdb_samples']), (self.probe, ['tmdb_probe'])):
+            err = io.StringIO()
+            with mock.patch.object(sys, 'argv', argv), contextlib.redirect_stderr(err):
+                self.assertEqual(module.main(), 1)
+            self.assertIn('tmdb_key in [movies]', err.getvalue())

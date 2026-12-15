@@ -1,6 +1,6 @@
 # Plan: `[movies]`, and a `mode` that plays from the site or saves
 
-Written 2026-12-14 against commit `0cf92d9`. Nothing is built. The change is over about 200 lines, so it is a plan first
+Written 2026-12-14 against commit `0cf92d9`. M1 is built (`git log` has it); M2 and M3 are not. The change is over about 200 lines, so it is a plan first
 ([AGENTS.md](../AGENTS.md)); a fresh chat builds it one stage at a time, one commit each. The owner answered the forks of section 3 on
 2026-12-14: `go` (every default stands), and then changed his mind about one of them: stream mode keeps the `ahead` and `behind` of
 `[movies]`, as save mode does, both leaving out the playing episode (fork 6, a window of the playlist, not the whole season). No

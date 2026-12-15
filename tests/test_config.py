@@ -1,4 +1,6 @@
+import ast
 import os
+import pathlib
 import shutil
 import tempfile
 import time
@@ -527,7 +529,7 @@ class TestFetchAlertsBg(TmpConfigCase):
 
 class TestMediaConfig(TmpConfigCase):
     def setting(self, name, value):
-        self.conf(f'[media]\n{name}={value}\n')
+        self.conf(f'[movies]\n{name}={value}\n')
         return rt.load_media_settings()[name]
 
     def test_behind_is_how_many_watched_episodes_are_kept_and_unset_means_all(self):
@@ -548,16 +550,16 @@ class TestMediaConfig(TmpConfigCase):
 
     def test_a_tmdb_key_is_in_use_and_an_old_tmdb_line_is_not_read(self):
         self.assertIsNone(rt.load_media_settings()['tmdb_key'])
-        self.conf('[media]\ntmdb_key=SECRET\n')
+        self.conf('[movies]\ntmdb_key=SECRET\n')
         self.assertEqual((rt.load_media_settings()['tmdb_key'], rt.tmdb_key()), ('SECRET', 'SECRET'))
         for old_line in ('tmdb=on', 'tmdb=off', 'tmdb=yes'):  # the switch there used to be: it neither turns the key on nor off
-            self.conf(f'[media]\ntmdb_key=SECRET\n{old_line}\n')
+            self.conf(f'[movies]\ntmdb_key=SECRET\n{old_line}\n')
             self.assertEqual(rt.tmdb_key(), 'SECRET', old_line)
-        self.conf('[media]\ntmdb_key=\ntmdb=on\n')
+        self.conf('[movies]\ntmdb_key=\ntmdb=on\n')
         self.assertIsNone(rt.tmdb_key())  # no key, nothing to use
 
     def test_a_setting_line_is_not_taken_for_a_source(self):
-        self.conf('[media]\nengine=new\ndiscovery=imdb-charts:tvmeter\ntmdb=on\nomdb_daily_limit=500\nhttps://example.com/feed.xml\n')
+        self.conf('[movies]\nengine=new\ndiscovery=imdb-charts:tvmeter\ntmdb=on\nomdb_daily_limit=500\nhttps://example.com/feed.xml\n')
         self.assertEqual([url for url, _n in rt.load_media_sources()], ['https://example.com/feed.xml'])
 
     def test_the_omdb_daily_limit_defaults_to_a_thousand(self):
@@ -576,7 +578,7 @@ class TestMediaConfig(TmpConfigCase):
         self.assertEqual(self.setting('sleep', '1'), rt.MIN_MEDIA_SLEEP_MINUTES * 60)  # not a nag every minute
 
     def test_the_new_settings_are_not_taken_for_sources(self):
-        self.conf('[media]\nbehind=2\ngrace=12\nsleep=30\nhttps://example.com/pod.xml\n')
+        self.conf('[movies]\nbehind=2\ngrace=12\nsleep=30\nhttps://example.com/pod.xml\n')
         self.assertEqual([u for u, _n in rt.load_media_sources()], ['https://example.com/pod.xml'])
 
     def test_defaults_without_a_section(self):
@@ -592,28 +594,28 @@ class TestMediaConfig(TmpConfigCase):
         self.assertEqual(rt.load_media_sources(), [])
 
     def test_settings_are_read_and_the_path_is_expanded(self):
-        self.conf('[media]\npath=~/shows\ninterval=30\nahead=4\n')
+        self.conf('[movies]\npath=~/shows\ninterval=30\nahead=4\n')
         self.assertEqual(rt.load_media_settings(), {'path': os.path.expanduser('~/shows'), 'interval': 1800, 'ahead': 4,
                                                     'behind': None, 'grace': 24 * 3600, 'sleep': 0, 'ytdlp': [], 'screen': None,
                                                     'omdb_key': None, 'tmdb_key': None, 'omdb_daily_limit': 1000})
 
     def test_the_interval_has_a_minimum_and_ahead_a_range(self):
-        self.conf('[media]\ninterval=1\nahead=500\n')
+        self.conf('[movies]\ninterval=1\nahead=500\n')
         self.assertEqual(rt.load_media_settings()['interval'], 600)
         self.assertEqual(rt.load_media_settings()['ahead'], rt.MAX_MEDIA_AHEAD)
-        self.conf('[media]\nahead=-3\n')
+        self.conf('[movies]\nahead=-3\n')
         self.assertEqual(rt.load_media_settings()['ahead'], 0)  # 0 is allowed: download only on a click
 
     def test_unusable_numbers_fall_back_to_the_defaults(self):
-        self.conf('[media]\ninterval=often\nahead=\n')
+        self.conf('[movies]\ninterval=often\nahead=\n')
         self.assertEqual((rt.load_media_settings()['interval'], rt.load_media_settings()['ahead']), (3600, 2))
 
     def test_comments_after_a_setting_are_ignored(self):
-        self.conf('[media]\nahead=3  # three\npath=/data/videos # here\n')
+        self.conf('[movies]\nahead=3  # three\npath=/data/videos # here\n')
         self.assertEqual((rt.load_media_settings()['ahead'], rt.load_media_settings()['path']), (3, '/data/videos'))
 
     def test_sources_are_url_and_name_and_a_third_column_is_not_read(self):
-        self.conf('[media]\nahead=1\nhttps://archive.org/details/show|Some Series\n'
+        self.conf('[movies]\nahead=1\nhttps://archive.org/details/show|Some Series\n'
                   'https://example.com/pod.xml|A Podcast|newest\nhttps://example.com/other.xml\n'
                   'http://example.com/x.xml||oldest\n')
         self.assertEqual(rt.load_media_sources(), [
@@ -623,15 +625,15 @@ class TestMediaConfig(TmpConfigCase):
             ('http://example.com/x.xml', None)])
 
     def test_a_url_with_a_query_string_is_a_source_not_a_setting(self):
-        self.conf('[media]\nhttps://example.com/feed?format=rss&x=1|Name\n')
+        self.conf('[movies]\nhttps://example.com/feed?format=rss&x=1|Name\n')
         self.assertEqual(rt.load_media_sources(), [('https://example.com/feed?format=rss&x=1', 'Name')])
 
     def test_duplicates_and_lines_that_are_not_sources_are_skipped(self):
-        self.conf('[media]\nhttps://a.example/x|First\nhttps://a.example/x|Second\nnot a url\njust text\nname=value\n')
+        self.conf('[movies]\nhttps://a.example/x|First\nhttps://a.example/x|Second\nnot a url\njust text\nname=value\n')
         self.assertEqual(rt.load_media_sources(), [('https://a.example/x', 'First')])
 
     def test_a_line_for_a_driver_or_plugin_is_a_source_too(self):
-        self.conf('[media]\nyt-dlp:https://vimeo.com/channels/x|Staff Picks|oldest\nmysite:show-1|My Show\n'
+        self.conf('[movies]\nyt-dlp:https://vimeo.com/channels/x|Staff Picks|oldest\nmysite:show-1|My Show\n'
                   'mysite:show-1|again\nftp://a.example/x\n')
         self.assertEqual(rt.load_media_sources(), [
             ('yt-dlp:https://vimeo.com/channels/x', 'Staff Picks'),
@@ -639,32 +641,32 @@ class TestMediaConfig(TmpConfigCase):
             ('ftp://a.example/x', None)])  # nothing reads them: the notice names them
 
     def test_settings_with_a_colon_in_their_value_are_not_sources(self):
-        self.conf('[media]\npath=/mnt/disk:1/videos\nytdlp=--proxy socks5://127.0.0.1:9050\n')
+        self.conf('[movies]\npath=/mnt/disk:1/videos\nytdlp=--proxy socks5://127.0.0.1:9050\n')
         self.assertEqual(rt.load_media_sources(), [])
 
     def test_extra_ytdlp_arguments_are_split_like_a_shell_would(self):
-        self.conf('[media]\nytdlp=-S res:720 --cookies-from-browser firefox --sub-langs "en,ro"\n')
+        self.conf('[movies]\nytdlp=-S res:720 --cookies-from-browser firefox --sub-langs "en,ro"\n')
         self.assertEqual(rt.load_media_settings()['ytdlp'],
                          ['-S', 'res:720', '--cookies-from-browser', 'firefox', '--sub-langs', 'en,ro'])
 
     def test_the_screen_is_width_x_height(self):
         for text in ('1366x768', '1366 x 768', '1366X768', ' 1920x1080 '):
-            self.conf(f'[media]\nscreen={text}\n')
+            self.conf(f'[movies]\nscreen={text}\n')
             self.assertIsNotNone(rt.load_media_settings()['screen'], text)
-        self.conf('[media]\nscreen=1366x768\n')
+        self.conf('[movies]\nscreen=1366x768\n')
         self.assertEqual(rt.load_media_settings()['screen'], (1366, 768))
-        self.conf('[media]\nscreen = 1920 x 1080  # the tv\n')
+        self.conf('[movies]\nscreen = 1920 x 1080  # the tv\n')
         self.assertEqual(rt.load_media_settings()['screen'], (1920, 1080))
 
     def test_the_screen_is_the_monitors_own_unless_it_says_a_size(self):
         for text in ('auto', '', 'big', '1366', '13x7', 'x768', '1366x', '1366x768x2', '-1366x768'):
-            self.conf(f'[media]\nscreen={text}\n')
+            self.conf(f'[movies]\nscreen={text}\n')
             self.assertIsNone(rt.load_media_settings()['screen'], text)
-        self.conf('[media]\nahead=1\n')
+        self.conf('[movies]\nahead=1\n')
         self.assertIsNone(rt.load_media_settings()['screen'])
 
     def test_a_screen_line_is_not_a_source(self):
-        self.conf('[media]\nscreen=1366x768\n')
+        self.conf('[movies]\nscreen=1366x768\n')
         self.assertEqual(rt.load_media_sources(), [])
 
     def test_the_template_documents_the_screen(self):
@@ -672,19 +674,20 @@ class TestMediaConfig(TmpConfigCase):
         self.assertIn('screen=<width>x<height>', open(rt.CONFIG_FILE).read())
 
     def test_unusable_ytdlp_arguments_are_none(self):
-        self.conf('[media]\nytdlp=--x "unclosed\n')
+        self.conf('[movies]\nytdlp=--x "unclosed\n')
         self.assertEqual(rt.load_media_settings()['ytdlp'], [])
-        self.conf('[media]\nahead=1\n')
+        self.conf('[movies]\nahead=1\n')
         self.assertEqual(rt.load_media_settings()['ytdlp'], [])
 
     def test_the_template_documents_the_section(self):
         rt.ensure_config()
         text = open(rt.CONFIG_FILE).read()
-        for expected in ('[media]', 'path=<folder>', 'ahead=<n>', 'tmdb_key=<API Read Access Token>', 'queue=<id of your TMDb list>'):
+        for expected in ('[movies]', 'path=<folder>', 'ahead=<n>', 'tmdb_key=<API Read Access Token>', 'queue=<id of your TMDb list>'):
             self.assertIn(expected, text)
         self.assertEqual(rt.load_media_sources(), [])  # its examples are comments
         self.assertNotIn('engine=', text)
         self.assertNotIn('discovery=', text)
+        self.assertNotIn('[media]', text)  # not as a header, not in the comments of [podcasts]
 
 
 class TestTwitchQuality(TmpConfigCase):
@@ -795,7 +798,7 @@ class TestConfigEditsFromSeveralThreads(TmpConfigCase):
 class TestTheConfigIsParsedOncePerChange(TmpConfigCase):
     """`_read_config_sections` keeps a snapshot: config.conf is parsed once per change of the file, not once per reader
     (a rebuild of the popup asked for it 31 times)."""
-    TEXT = '[feeds]\nhttps://a.example/x\n[media]\npath=~/videos\n'
+    TEXT = '[feeds]\nhttps://a.example/x\n[movies]\npath=~/videos\n'
 
     def old_file(self, text):
         """The file, with a modification time an hour ago, so the snapshot of it can be trusted."""
@@ -881,7 +884,7 @@ class TestTheConfigIsParsedOncePerChange(TmpConfigCase):
         os.remove(rt.CONFIG_FILE)
         sections = rt._read_config_sections()
         self.assertEqual(sections['feeds'], [])
-        self.assertEqual(sections['media'], [])
+        self.assertEqual(sections['movies'], [])
 
     def test_only_a_newline_ends_a_line(self):
         """U+2028 and U+0085 are part of a name, as they were when the file was read line by line."""
@@ -892,7 +895,7 @@ class TestTheConfigIsParsedOncePerChange(TmpConfigCase):
         self.old_file('[feeds]\nhttps://a.example/x\n[nonsense]\nx\n')
         sections = rt._read_config_sections()
         self.assertEqual(sorted(sections), sorted(['feeds', 'mute', 'twitch', 'weather', 'timer', 'youtube', 'updates',
-                                                   'launcher', 'actions', 'schedule', 'network', 'highlight', 'media', 'catalogs', 'podcasts', 'music']))
+                                                   'launcher', 'actions', 'schedule', 'network', 'highlight', 'movies', 'catalogs', 'podcasts', 'music']))
         self.assertNotIn('nonsense', sections)
 
 
@@ -929,7 +932,7 @@ class TestPodcastSources(TmpConfigCase):
         self.assertEqual(rt.load_podcast_sources(), [('https://a.example/x', 'First', None)])
 
     def test_the_lines_of_media_are_not_podcasts(self):
-        self.conf('[media]\nhttps://example.com/pod.xml|A Podcast|newest\n')
+        self.conf('[movies]\nhttps://example.com/pod.xml|A Podcast|newest\n')
         self.assertEqual(rt.load_podcast_sources(), [])
 
     def test_the_lines_of_podcasts_are_not_media_sources(self):
@@ -937,7 +940,7 @@ class TestPodcastSources(TmpConfigCase):
         self.assertEqual(rt.load_media_sources(), [])
 
     def test_there_is_no_section_and_there_is_no_file(self):
-        self.conf('[media]\nahead=1\n')
+        self.conf('[movies]\nahead=1\n')
         self.assertEqual(rt.load_podcast_sources(), [])
         os.remove(rt.CONFIG_FILE)
         self.assertEqual(rt.load_podcast_sources(), [])
@@ -952,7 +955,7 @@ class TestPodcastSources(TmpConfigCase):
 
 
 class TestRemovePodcastSources(TmpConfigCase):
-    CONFIG = ('# my config\n[media]\nahead=1\nhttps://archive.org/details/film|The Film|oldest\n\n[podcasts]\n# the podcasts\n'
+    CONFIG = ('# my config\n[movies]\nahead=1\nhttps://archive.org/details/film|The Film|oldest\n\n[podcasts]\n# the podcasts\n'
               'https://example.com/pod.xml|Podcast|keep=2\nhttps://example.com/other.xml\n# https://example.com/old.xml|Old\n\n'
               '[twitch]\nsomechannel\n')
 
@@ -976,15 +979,15 @@ class TestRemovePodcastSources(TmpConfigCase):
         self.assertEqual(self.text(), self.CONFIG)
 
     def test_a_podcast_line_in_media_is_not_touched(self):
-        self.conf('[media]\nhttps://example.com/pod.xml|In media\n[podcasts]\nhttps://example.com/pod.xml|In podcasts\n')
+        self.conf('[movies]\nhttps://example.com/pod.xml|In media\n[podcasts]\nhttps://example.com/pod.xml|In podcasts\n')
         rt.remove_podcast_sources(['https://example.com/pod.xml'])
-        self.assertEqual(self.text(), '[media]\nhttps://example.com/pod.xml|In media\n[podcasts]\n')
+        self.assertEqual(self.text(), '[movies]\nhttps://example.com/pod.xml|In media\n[podcasts]\n')
 
     def test_nothing_to_take_out_leaves_the_file_alone_and_adds_no_section(self):
-        self.conf('[media]\nahead=1\n')
+        self.conf('[movies]\nahead=1\n')
         before = os.stat(rt.CONFIG_FILE).st_mtime_ns
         rt.remove_podcast_sources(['https://example.com/pod.xml'])
-        self.assertEqual(self.text(), '[media]\nahead=1\n')
+        self.assertEqual(self.text(), '[movies]\nahead=1\n')
         self.assertEqual(os.stat(rt.CONFIG_FILE).st_mtime_ns, before)
 
 
@@ -992,19 +995,19 @@ class TestWhatTheOldMediaCodeLeftInMedia(TmpConfigCase):
     def test_nothing_is_left_in_a_new_config(self):
         self.assertEqual(rt.leftover_media_settings(), [])
         self.assertEqual(rt.leftover_media_sources(), [])
-        self.conf('[media]\ntmdb_key=abc\npath=~/videos\n')
+        self.conf('[movies]\ntmdb_key=abc\npath=~/videos\n')
         self.assertEqual((rt.leftover_media_settings(), rt.leftover_media_sources()), ([], []))
 
     def test_the_settings_of_the_old_code_are_named_in_config_order_once_each_in_any_case_and_with_a_comment(self):
-        self.conf('[media]\ndiscovery=imdb\nengine = NEW  # trying it\nDiscovery=again\ndiscovery_types=series\nqueue=123\n')
+        self.conf('[movies]\ndiscovery=imdb\nengine = NEW  # trying it\nDiscovery=again\ndiscovery_types=series\nqueue=123\n')
         self.assertEqual(rt.leftover_media_settings(), ['discovery', 'engine', 'discovery_types'])
 
     def test_a_setting_is_not_a_source(self):
-        self.conf('[media]\nengine=new\nqueue=123\n')
+        self.conf('[movies]\nengine=new\nqueue=123\n')
         self.assertEqual(rt.load_media_sources(), [])
 
     def test_the_source_lines_are_named_with_their_display_names(self):
-        self.conf('[media]\nhttps://archive.org/details/x|Some Series|oldest\nyt-dlp:https://example.com/c\n# https://a/commented\n')
+        self.conf('[movies]\nhttps://archive.org/details/x|Some Series|oldest\nyt-dlp:https://example.com/c\n# https://a/commented\n')
         self.assertEqual(rt.leftover_media_sources(), [('https://archive.org/details/x', 'Some Series'), ('yt-dlp:https://example.com/c', None)])
 
     def test_a_line_in_another_section_does_not_count(self):
@@ -1015,18 +1018,18 @@ class TestWhatTheOldMediaCodeLeftInMedia(TmpConfigCase):
 class TestTheQueueList(TmpConfigCase):
     def test_none_without_a_line_and_the_number_with_one(self):
         self.assertIsNone(rt.queue_list_id())
-        self.conf('[media]\nqueue=8722388\n')
+        self.conf('[movies]\nqueue=8722388\n')
         self.assertEqual(rt.queue_list_id(), 8722388)
 
     def test_the_address_of_the_list_is_accepted_too(self):
         for text in ('https://www.themoviedb.org/list/8722388', 'https://www.themoviedb.org/list/8722388-my-queue',
                      'http://themoviedb.org/list/8722388?language=en'):
-            self.conf(f'[media]\nqueue={text}\n')
+            self.conf(f'[movies]\nqueue={text}\n')
             self.assertEqual(rt.queue_list_id(), 8722388, text)
 
     def test_anything_else_is_none(self):
         for text in ('', 'abc', '12ab', 'https://example.com/list/5', '-5', 'list:5'):
-            self.conf(f'[media]\nqueue={text}\n')
+            self.conf(f'[movies]\nqueue={text}\n')
             self.assertIsNone(rt.queue_list_id(), text)
 
 
@@ -1065,3 +1068,162 @@ class TestCatalogSources(TmpConfigCase):
             self.assertIn(needle, text)
         self.assertEqual(rt.leftover_media_settings(), [])  # all of it a comment
         self.assertEqual(rt.load_catalog_sources(), [('trending', 'Trending', None)])
+
+
+class TestMovingMediaToMovies(TmpConfigCase):
+    """The first start with `[movies]`: the owner's `[media]` header is renamed once and nothing else in the file changes."""
+
+    TEXT = (b'# my config\n[feeds]\nhttps://a.example/x|News\n\n[media]\n# the section [media] holds the series\npath=~/videos\n'
+            b'tmdb_key=SECRET\n\n[podcasts]\n# ahead= of [media]\nhttps://example.com/pod.xml|Pod\n')
+
+    def setUp(self):
+        super().setUp()
+        self.logs = []
+        patcher = mock.patch.object(rt, '_log', side_effect=self.logs.append)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.backup = rt.CONFIG_FILE + '.v1'
+
+    def put(self, data, path=None):
+        with open(path or rt.CONFIG_FILE, 'wb') as f:
+            f.write(data)
+
+    def get(self, path=None):
+        with open(path or rt.CONFIG_FILE, 'rb') as f:
+            return f.read()
+
+    def failing_write_of(self, target):
+        real = rt.write_atomic
+
+        def write(path, writer, binary=False):
+            if path == target:
+                raise OSError('disk full')
+            return real(path, writer, binary=binary)
+        return mock.patch.object(rt, 'write_atomic', side_effect=write)
+
+    def test_the_header_is_renamed_and_every_other_byte_of_the_file_stays(self):
+        self.put(self.TEXT)
+        self.assertEqual(rt.rename_media_section(), 'renamed')
+        self.assertEqual(self.get(), self.TEXT.replace(b'\n[media]\n', b'\n[movies]\n', 1))  # the comments still say [media]
+        self.assertEqual(rt.tmdb_key(), 'SECRET')
+
+    def test_the_header_is_found_whatever_its_case_and_spacing(self):
+        for header, renamed in ((b'[Media]', b'[movies]'), (b'[ media ]', b'[movies]'), (b'  [MEDIA]  ', b'  [movies]  '),
+                                (b'[\tMedia\t]', b'[movies]')):
+            with self.subTest(header=header):
+                self.put(b'[feeds]\nx\n' + header + b'\ntmdb_key=k\n')
+                self.assertEqual(rt.rename_media_section(), 'renamed')
+                self.assertEqual(self.get(), b'[feeds]\nx\n' + renamed + b'\ntmdb_key=k\n')
+                self.assertEqual(rt.tmdb_key(), 'k')
+                os.remove(self.backup)
+
+    def test_the_file_as_it_was_is_kept_as_v1(self):
+        self.put(self.TEXT)
+        rt.rename_media_section()
+        self.assertEqual(self.get(self.backup), self.TEXT)
+        self.assertEqual(len(self.logs), 1)
+        self.assertIn('config.conf.v1', self.logs[0])
+
+    def test_a_v1_that_is_already_there_is_never_written_over_and_the_header_is_renamed_all_the_same(self):
+        self.put(b'the first', self.backup)
+        self.put(self.TEXT)
+        self.assertEqual(rt.rename_media_section(), 'renamed')
+        self.assertEqual(self.get(self.backup), b'the first')
+        self.assertEqual(self.get(), self.TEXT.replace(b'\n[media]\n', b'\n[movies]\n', 1))
+        self.assertIn('already there', self.logs[0])
+
+    def test_a_second_start_has_nothing_left_to_do(self):
+        self.put(self.TEXT)
+        rt.rename_media_section()
+        after = self.get()
+        self.logs.clear()
+        self.assertIsNone(rt.rename_media_section())
+        self.assertEqual((self.get(), self.get(self.backup), self.logs), (after, self.TEXT, []))
+
+    def test_a_file_with_movies_only_neither_or_none_is_left_alone(self):
+        for text in (b'[feeds]\nx\n\n[movies]\ntmdb_key=k\n', b'[feeds]\nx\n# [media]\n'):
+            with self.subTest(text=text):
+                self.put(text)
+                self.assertIsNone(rt.rename_media_section())
+                self.assertEqual((self.get(), os.path.exists(self.backup), self.logs), (text, False, []))
+        os.remove(rt.CONFIG_FILE)
+        self.assertIsNone(rt.rename_media_section())
+        self.assertFalse(os.path.exists(rt.CONFIG_FILE))  # nothing is made
+
+    def test_a_file_with_both_sections_is_left_alone_and_the_log_names_media_once(self):
+        text = b'[media]\npath=/old\ntmdb_key=old\n\n[Movies]\npath=/new\n'
+        self.put(text)
+        self.assertEqual(rt.rename_media_section(), 'both')
+        self.assertEqual((self.get(), os.path.exists(self.backup)), (text, False))
+        self.assertEqual(len(self.logs), 1)
+        self.assertIn('[media]', self.logs[0])
+        self.assertEqual(rt.load_media_settings()['path'], '/new')
+        self.assertIsNone(rt.tmdb_key())  # [media] is not read
+
+    def test_line_ends_a_missing_last_newline_and_bytes_that_are_not_utf8_stay_as_they_were(self):
+        text = b'[feeds]\r\nhttps://a.example/x\r\n# caf\xe9 \xff\r\n[media]\r\npath=/p\r\n[podcasts]\r# lone cr\r\n# no last newline'
+        self.put(text)
+        self.assertEqual(rt.rename_media_section(), 'renamed')
+        self.assertEqual(self.get(), text.replace(b'[media]', b'[movies]', 1))
+        self.assertEqual(self.get(self.backup), text)
+        self.assertEqual(rt.load_media_settings()['path'], '/p')
+
+    def test_a_file_whose_lines_end_in_a_lone_cr_is_read_the_way_the_reader_reads_it(self):
+        self.put(b'[feeds]\rx\r[media]\rpath=/p\r')
+        self.assertEqual(rt.rename_media_section(), 'renamed')
+        self.assertEqual(self.get(), b'[feeds]\rx\r[movies]\rpath=/p\r')
+        self.assertEqual(rt.load_media_settings()['path'], '/p')
+
+    def test_a_section_that_is_in_the_file_twice_is_renamed_twice_and_still_reads_as_one(self):
+        self.put(b'[media]\nahead=1\n[feeds]\nx\n[media]\npath=/p\n')
+        rt.rename_media_section()
+        self.assertEqual(self.get(), b'[movies]\nahead=1\n[feeds]\nx\n[movies]\npath=/p\n')
+        self.assertEqual((rt.load_media_settings()['ahead'], rt.load_media_settings()['path']), (1, '/p'))
+
+    def test_a_file_that_cannot_be_written_stays_as_it_was_and_the_log_says_so(self):
+        self.put(self.TEXT)
+        with self.failing_write_of(rt.CONFIG_FILE):
+            self.assertEqual(rt.rename_media_section(), 'failed')
+        self.assertEqual(self.get(), self.TEXT)
+        self.assertEqual(len(self.logs), 1)
+        self.assertIn('[movies]', self.logs[0])
+        self.assertIsNone(rt.tmdb_key())  # so Find says what it says without a key
+
+    def test_a_file_is_not_touched_when_its_copy_cannot_be_kept(self):
+        self.put(self.TEXT)
+        with self.failing_write_of(self.backup):
+            self.assertEqual(rt.rename_media_section(), 'failed')
+        self.assertEqual((self.get(), os.path.exists(self.backup)), (self.TEXT, False))
+
+    def test_a_file_the_app_makes_has_nothing_to_rename(self):
+        rt.ensure_config()
+        self.assertIsNone(rt.rename_media_section())
+        self.assertFalse(os.path.exists(self.backup))
+
+    def test_every_reader_reads_movies_and_none_reads_media(self):
+        body = ('{}\npath=/new\nahead=3\nomdb_key=ok\ntmdb_key=tk\nomdb_daily_limit=7\nqueue=55\nengine=new\n'
+                'https://example.com/feed.xml|Old\n')
+        self.conf(body.format('[movies]'))
+        settings = rt.load_media_settings()
+        self.assertEqual((settings['path'], settings['ahead'], settings['omdb_key'], settings['tmdb_key'], settings['omdb_daily_limit']),
+                         ('/new', 3, 'ok', 'tk', 7))
+        self.assertEqual((rt.tmdb_key(), rt.omdb_daily_limit(), rt.queue_list_id()), ('tk', 7, 55))
+        self.assertEqual(rt.leftover_media_settings(), ['engine'])
+        self.assertEqual(rt.leftover_media_sources(), [('https://example.com/feed.xml', 'Old')])
+        self.assertEqual(rt.load_media_sources(), [('https://example.com/feed.xml', 'Old')])
+        self.conf(body.format('[media]'))
+        settings = rt.load_media_settings()
+        self.assertEqual((settings['path'], settings['ahead'], settings['omdb_key'], settings['tmdb_key'], settings['omdb_daily_limit']),
+                         (os.path.expanduser(rt.DEFAULT_MEDIA_PATH), rt.DEFAULT_MEDIA_AHEAD, None, None, rt.DEFAULT_OMDB_DAILY_LIMIT))
+        self.assertEqual((rt.tmdb_key(), rt.queue_list_id(), rt.leftover_media_settings(), rt.leftover_media_sources(),
+                          rt.load_media_sources()), (None, None, [], [], []))
+
+    def test_the_app_does_it_at_its_start_before_anything_reads_the_config(self):
+        tree = ast.parse((pathlib.Path(__file__).resolve().parent.parent / 'flux_tray' / 'app.py').read_text())
+        init = next(f for c in tree.body if isinstance(c, ast.ClassDef) and c.name == 'FluxTray' for f in c.body
+                    if isinstance(f, ast.FunctionDef) and f.name == '__init__')
+        line = {n.func.id: n.lineno for n in ast.walk(init) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+        self.assertIn('rename_media_section', line)
+        self.assertLess(line['ensure_config'], line['rename_media_section'])
+        for later in ('load_state', 'Providers', 'set_aside_old_media_files', '_open_media_db'):
+            self.assertLess(line['rename_media_section'], line[later], later)

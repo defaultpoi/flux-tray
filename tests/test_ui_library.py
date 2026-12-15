@@ -137,7 +137,7 @@ class LibraryCase(TmpConfigCase):
 class TestTheAccordion(LibraryCase):
     def setUp(self):
         super().setUp()
-        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
         self.fill()
         self.accordion = rt.LibraryAccordion(self.stub)
         self.header, self.revealer = self.accordion.build()
@@ -329,7 +329,7 @@ class TestTheAccordion(LibraryCase):
 
     def test_what_a_tab_lists_is_read_from_the_catalogs_in_the_config(self):
         self.store.replace_catalog('list:9', 'Mine', [title('movie', 9, 'Nine')], 3.0, trend=False)
-        self.conf('[media]\n[catalogs]\nlist:9|Mine\ntrending\n')
+        self.conf('[movies]\n[catalogs]\nlist:9|Mine\ntrending\n')
         self.accordion.expand()
         self.assertEqual([r.discovery_item['title'] for r in self.rows(self.accordion.discover_listbox)],
                          ['Nine', 'Gamma', 'Alpha', 'Beta'])
@@ -371,7 +371,7 @@ class TestARealMiddleClick(LibraryCase):
 
     def setUp(self):
         super().setUp()
-        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
         self.fill()
         self.accordion = rt.LibraryAccordion(self.stub)
         header, self.revealer = self.accordion.build()
@@ -442,7 +442,7 @@ class TestTheHeader(LibraryCase):
 
     def setUp(self):
         super().setUp()
-        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
         self.accordion = rt.LibraryAccordion(self.stub)
         self.header, self.revealer = self.accordion.build()
         self.stub._media_accordion = self.accordion
@@ -487,7 +487,7 @@ class TestTheWatchAndTrackTabs(LibraryCase):
 
     def setUp(self):
         super().setUp()
-        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
         self.store.upsert_titles([title('tv', 5, 'Echo'), title('movie', 4, 'Delta'), title('tv', 8, 'Foxtrot')], 1.0)
         self.store.mark('tv:5', 'track', 5.0, (1, 2))
         self.store.mark('movie:4', 'track', 6.0)
@@ -592,7 +592,7 @@ class TestTheWatchAndTrackTabs(LibraryCase):
 class TestStartFrom(LibraryCase):
     def setUp(self):
         super().setUp()
-        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
         self.store.upsert_titles([title('tv', 5, 'Echo')], 1.0)
         self.store.mark('tv:5', 'track', 5.0, (2, 3))
         self.store.set_follow('tv:5', {'imdb_id': None, 'status': 'Ended', 'next_air': '', 'seasons': [[1, 10], [2, 8]]}, 1.0)
@@ -661,7 +661,7 @@ class TestStartFrom(LibraryCase):
 class TestTheMenuOfAWatchRow(LibraryCase):
     def setUp(self):
         super().setUp()
-        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
         self.store.upsert_titles([title('tv', 5, 'Echo'), title('movie', 4, 'Delta')], 1.0)
         self.store.mark('tv:5', 'track', 5.0)
         self.store.mark('movie:4', 'track', 6.0)
@@ -720,7 +720,7 @@ class TestTheMenuOfAWatchRow(LibraryCase):
 class TestTheHover(LibraryCase):
     def setUp(self):
         super().setUp()
-        self.conf('[media]\n')  # no key: nothing is asked while these look at what is kept
+        self.conf('[movies]\n')  # no key: nothing is asked while these look at what is kept
         self.row = rt.Gtk.ListBoxRow()
         self.box = rt.Gtk.Box()
         self.row.add(self.box)
@@ -822,7 +822,7 @@ class TestTheHover(LibraryCase):
 class TestTheDetailsOfAHoveredTitle(LibraryCase):
     def setUp(self):
         super().setUp()
-        self.conf(f'[media]\ntmdb_key={TOKEN}\nomdb_key={OMDB_KEY}\n')
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\nomdb_key={OMDB_KEY}\n')
         self.store.upsert_titles([title('movie', 550, 'Fight Club', date='1999-10-15')], 1.0)
         self.raw = without_markers(copy.deepcopy(SAMPLES['/3/movie/550']))
         self.api = self.serving({'/3/movie/550': self.raw, '/': lambda q, h: (200, OMDB_FIGHT_CLUB, {})})
@@ -890,20 +890,20 @@ class TestTheDetailsOfAHoveredTitle(LibraryCase):
         self.assertEqual((self.stub.hidden, self.stub.shown), (0, []))
 
     def test_without_an_omdb_key_only_tmdb_is_asked(self):
-        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
         self.ask()
         self.assertEqual(self.api.asked('/'), [])
         self.assertIsNone(self.store.title('movie:550')['omdb'])
 
     def test_with_omdbs_daily_limit_used_up_omdb_is_not_asked(self):
-        self.conf(f'[media]\ntmdb_key={TOKEN}\nomdb_key={OMDB_KEY}\nomdb_daily_limit=0\n')
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\nomdb_key={OMDB_KEY}\nomdb_daily_limit=0\n')
         self.ask()
         self.assertEqual(self.api.asked('/'), [])
         self.assertIsNotNone(self.store.title('movie:550')['details'])
         self.assertTrue(any('daily limit' in text for text in self.logs))
 
     def test_without_a_tmdb_key_nothing_is_asked(self):
-        self.conf('[media]\n')
+        self.conf('[movies]\n')
         self.ask()
         self.assertEqual(self.api.requests, [])
 
@@ -951,7 +951,7 @@ class TestTheCheck(LibraryCase):
         }
 
     def config(self, extra=''):
-        self.conf(f'[media]\ntmdb_key={TOKEN}\nqueue=7\n{extra}')
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\nqueue=7\n{extra}')
 
     def check(self):
         self.stub._library_running.acquire()  # as start_library_check does
@@ -991,10 +991,10 @@ class TestTheCheck(LibraryCase):
         self.assertEqual({r['key']: r['moved'] for r in self.store.discover(['trending'])}, {'tv:2': 1, 'movie:1': -1})
 
     def test_without_a_key_there_is_a_notice_and_nothing_is_asked(self):
-        self.conf('[media]\n')
+        self.conf('[movies]\n')
         api = self.serving(self.routes)
         self.check()
-        self.assertIn('tmdb_key', self.stub.library_notice)
+        self.assertIn('tmdb_key in [movies]', self.stub.library_notice)  # the section the key is read from
         self.assertEqual(api.requests, [])
         self.run_idle()
         self.assertEqual(self.stub.refreshed, 1)
@@ -1033,7 +1033,7 @@ class TestTheCheck(LibraryCase):
         self.assertIsNone(self.store.catalog_read('list:5'))
 
     def test_without_a_queue_line_no_list_is_read(self):
-        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
         api = self.serving(self.routes)
         self.check()
         self.assertEqual(api.asked('/4/list/7'), [])
@@ -1079,7 +1079,7 @@ class TestTheRatingOfForeignTitles(LibraryCase):
         }
 
     def config(self, extra='', omdb=True):
-        self.conf(f'[media]\ntmdb_key={TOKEN}\n' + (f'omdb_key={OMDB_KEY}\n' if omdb else '') + extra)
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\n' + (f'omdb_key={OMDB_KEY}\n' if omdb else '') + extra)
 
     def check(self):
         self.stub._library_running.acquire()  # as start_library_check does
@@ -1270,16 +1270,16 @@ class TestWhatThePopupAsks(LibraryCase):
         self.assertIs(app._media_accordion, made.return_value)
 
     def test_settings_of_the_old_media_code_left_in_media_are_named_once_in_the_log_and_in_a_notice(self):
-        self.conf('[media]\nengine=new\ndiscovery=imdb-charts\npath=~/videos\n')
+        self.conf('[movies]\nengine=new\ndiscovery=imdb-charts\npath=~/videos\n')
         text = self.stub.library_leftover_notice()
-        self.assertEqual(text, 'engine=, discovery= in [media] are not read any more: delete the lines from config.conf.')
+        self.assertEqual(text, 'engine=, discovery= in [movies] are not read any more: delete the lines from config.conf.')
         self.stub.library_leftover_notice()
         self.assertEqual(self.logs, [text])
-        self.conf('[media]\ndiscovery_types=series\n')
-        self.assertEqual(self.stub.library_leftover_notice(), 'discovery_types= in [media] is not read any more: delete the line from config.conf.')
+        self.conf('[movies]\ndiscovery_types=series\n')
+        self.assertEqual(self.stub.library_leftover_notice(), 'discovery_types= in [movies] is not read any more: delete the line from config.conf.')
 
     def test_without_them_there_is_no_notice(self):
-        self.conf('[media]\npath=~/videos\ntmdb_key=x\n')
+        self.conf('[movies]\npath=~/videos\ntmdb_key=x\n')
         self.assertEqual(self.stub.library_leftover_notice(), '')
         self.assertEqual(self.logs, [])
 
@@ -1299,7 +1299,7 @@ class TestTheFindBar(LibraryCase):
 
     def setUp(self):
         super().setUp()
-        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
         self.store.set_genres({18: 'Drama', 35: 'Comedy', 80: 'Crime'}, 1.0)
         self.store.replace_catalog('trending', 'Trending', [
             title('movie', 1, 'Alpha', vote=8.0, genre_ids=(18,)), title('tv', 2, 'Beta', vote=9.0, genre_ids=(18,)),
@@ -1463,7 +1463,7 @@ class TestTheTrackSwitch(LibraryCase):
 
     def setUp(self):
         super().setUp()
-        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
         self.store.upsert_titles([title('tv', 20, 'Echo'), title('movie', 21, 'Delta'), title('tv', 22, 'Foxtrot')], 1.0)
         for key, start in (('tv:20', (2, 5)), ('movie:21', None), ('tv:22', (1, 1))):
             self.store.mark(key, 'track', 5.0, start)
@@ -1516,7 +1516,7 @@ class TestFavouriteFilmsInThePopup(LibraryCase):
 
     def setUp(self):
         super().setUp()
-        self.conf(f'[media]\ntmdb_key={TOKEN}\n')
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
         self.store.upsert_titles([title('movie', 4, 'Delta'), title('tv', 5, 'Echo'), title('movie', 1, 'Alpha'),
                                   title('movie', 6, 'Zulu'), title('movie', 7, 'Mike'), title('tv', 8, 'Foxtrot')], 1.0)
         self.store.mark('movie:4', 'track', 6.0)

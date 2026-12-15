@@ -29,7 +29,7 @@ def seed(home):
     with open(os.path.join(config, 'state.json'), 'w') as f:
         json.dump({'unread': []}, f)
     with open(os.path.join(config, 'config.conf'), 'w') as f:
-        f.write('[feeds]\nhttps://example.com/news.xml | News\n\n[media]\npath = ~/videos\nahead = 2\n')
+        f.write('[feeds]\nhttps://example.com/news.xml | News\n\n[movies]\npath = ~/videos\nahead = 2\n')
 
 
 def seed_library():

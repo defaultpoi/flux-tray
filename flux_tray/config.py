@@ -88,7 +88,7 @@ def ensure_config():
             "# orphans=false hides the row that offers to remove orphaned packages (those\n"
             "# installed as dependencies that nothing needs any more, `xbps-query -O`).\n"
             "\n"
-            "[media]\n"
+            "[movies]\n"
             "# Series and movies: Find, Track, Seen and Watch read TMDb (they need tmdb_key); the app looks\n"
             "# for the titles you track on the sites of the providers (addons/providers of the checkout),\n"
             "# keeps the next unwatched episodes downloaded (with subtitles) and plays them in mpv.\n"
@@ -121,7 +121,7 @@ def ensure_config():
             "#        site yt-dlp supports. The newest episode that is not watched comes first; the first\n"
             "#        time a podcast is read only its latest episode waits, the older ones count as watched.\n"
             "#   options: keep=<n> unwatched episodes kept downloaded for this podcast (default: ahead= of\n"
-            "#        [media]; 0 downloads only when you click). Files go to path= of [media].\n"
+            "#        [movies]; 0 downloads only when you click). Files go to path= of [movies].\n"
             "# https://example.com/podcast.xml|Some Podcast\n"
             "# https://www.youtube.com/@SomeChannel|Some Channel|keep=1\n"
             "\n"
@@ -191,7 +191,7 @@ def ensure_config():
 
 
 _CONFIG_SECTIONS = ('feeds', 'mute', 'twitch', 'weather', 'timer', 'youtube', 'updates', 'launcher', 'actions',
-                    'schedule', 'network', 'highlight', 'media', 'catalogs', 'podcasts', 'music')
+                    'schedule', 'network', 'highlight', 'movies', 'catalogs', 'podcasts', 'music')
 _CONFIG_RACY_NS = 2 * 10**9  # a file changed less than this long ago may be changed again within the same timestamp
 _config_snapshot_lock = threading.Lock()
 _config_snapshot = {'path': None, 'sig': None, 'text': None, 'sections': None, 'trusted': False}
@@ -617,6 +617,59 @@ def _edit_config_section(name, transform):
             pass
 
 
+_LINE_END_RE = re.compile(rb'(\r\n|\r|\n)')  # what the reader takes for the end of a line (universal newlines)
+
+
+def _header_name(line):
+    """The lower-cased name in a section header line (`[ Media ]` is 'media'), None for any other line: the rule of
+    the parser and of `_edit_config_section`."""
+    stripped = line.strip()
+    if stripped.startswith('[') and stripped.endswith(']'):
+        return stripped[1:-1].strip().lower()
+    return None
+
+
+def rename_media_section():
+    """The first start after `[media]` became `[movies]`: the header line of the owner's own file is renamed, once, and
+    nothing else in it changes (its comments that still say `[media]` too, its line ends, its bytes). Done under the
+    lock of the one writer and through its atomic write; the file as it was is first kept as `config.conf.v1`, unless
+    that is already there (it is never written over; the header is renamed all the same, as the old name is not read).
+    Every `[media]` header is renamed, so a file that had the section twice still reads as one. A file with both
+    sections is left alone: `[movies]` is read, `[media]` is not, and the log says so. Returns 'renamed', 'both',
+    'failed' (nothing was changed and the log says why) or None (no file, or no `[media]` in it)."""
+    with _config_edit_lock:
+        try:
+            with open(CONFIG_FILE, 'rb') as f:
+                original = f.read()
+        except OSError:
+            return None
+        parts = _LINE_END_RE.split(original)  # lines and their ends, alternating
+        names = [_header_name(part.decode('utf-8', errors='replace')) for part in parts[::2]]
+        if 'media' not in names:
+            return None
+        if 'movies' in names:
+            _log('config.conf has both [media] and [movies]: it is left as it is, [movies] is read and [media] is not')
+            return 'both'
+        for i, name in enumerate(names):
+            if name == 'media':
+                line = parts[2 * i].decode('utf-8', errors='replace')  # a header: no byte that replace would change
+                at = line.index(line.strip())
+                parts[2 * i] = (line[:at] + '[movies]' + line[at + len(line.strip()):]).encode('utf-8')
+        backup = CONFIG_FILE + '.v1'
+        kept = os.path.lexists(backup)
+        try:
+            if not kept:
+                write_atomic(backup, lambda f: f.write(original), binary=True)
+            write_atomic(CONFIG_FILE, lambda f: f.write(b''.join(parts)), binary=True)
+        except OSError as e:
+            _log(f'[media] of config.conf could not be renamed to [movies] ({type(e).__name__}); the file is as it was, '
+                 'and as [media] is not read, none of its settings are in use')
+            return 'failed'
+        _log('[media] of config.conf was renamed to [movies]; ' + (
+            'config.conf.v1 was already there and is left as it is' if kept else 'the file as it was is config.conf.v1'))
+        return 'renamed'
+
+
 def _edit_weather_section(transform):
     _edit_config_section('weather', transform)
 
@@ -661,7 +714,7 @@ _MEDIA_SOURCE_RE = re.compile(r'[A-Za-z][A-Za-z0-9+.\-_]*:\S')  # https://..., y
 
 
 def _media_setting(name):
-    for line in _read_config_sections()['media']:
+    for line in _read_config_sections()['movies']:
         key, sep, val = line.partition('=')
         if sep and key.strip().lower() == name:
             return val.split('#', 1)[0].strip()
@@ -674,7 +727,7 @@ def load_media_settings():
     a watched movie waits before it is removed), 'sleep' (seconds without any key or
     mouse input after which playback is paused, 0 for never), 'ytdlp' (extra yt-dlp
     arguments, a list), 'screen' ((width, height) or None for the monitor's own),
-    'omdb_key', 'tmdb_key' (None if there is none), 'omdb_daily_limit'} from [media], defaults for anything
+    'omdb_key', 'tmdb_key' (None if there is none), 'omdb_daily_limit'} from [movies], defaults for anything
     missing or unusable."""
     path = _media_setting('path') or DEFAULT_MEDIA_PATH
     try:
@@ -722,7 +775,7 @@ def omdb_daily_limit():
 
 
 def tmdb_key():
-    """The TMDb token (API Read Access Token) of [media], or None: a key in the file is a key in use.
+    """The TMDb token (API Read Access Token) of [movies], or None: a key in the file is a key in use.
     (An older `tmdb=on` or `tmdb=off` line is not read any more.)"""
     return _media_setting('tmdb_key') or None
 
@@ -731,10 +784,10 @@ LEFTOVER_MEDIA_SETTINGS = ('engine', 'discovery', 'discovery_types')  # settings
 
 
 def leftover_media_settings():
-    """[name] of the settings of the old media code (`engine=`, `discovery=`, `discovery_types=`) that [media] still has,
+    """[name] of the settings of the old media code (`engine=`, `discovery=`, `discovery_types=`) that [movies] still has,
     in config order: nothing reads them any more."""
     found = []
-    for line in _read_config_sections()['media']:
+    for line in _read_config_sections()['movies']:
         key, sep, _val = line.partition('=')
         name = key.strip().lower()
         if sep and name in LEFTOVER_MEDIA_SETTINGS and name not in found:
@@ -743,13 +796,13 @@ def leftover_media_settings():
 
 
 def leftover_media_sources():
-    """[(source, display name or None)] of the source lines [media] still has (podcasts, series and films of the old media
+    """[(source, display name or None)] of the source lines [movies] still has (podcasts, series and films of the old media
     code), in config order: nothing reads them any more."""
     return load_media_sources()
 
 
 def queue_list_id():
-    """The id of the TMDb list in `queue=` of [media] (a plain number, or the address of the list), or None."""
+    """The id of the TMDb list in `queue=` of [movies] (a plain number, or the address of the list), or None."""
     found = re.fullmatch(r'(?:https?://(?:www\.)?themoviedb\.org/list/)?(\d+)(?:[-/?#].*)?', (_media_setting('queue') or '').strip())
     return int(found.group(1)) if found else None
 
@@ -774,7 +827,7 @@ def load_catalog_sources():
 
 
 def _media_source_line(line):
-    """(source, display name or None) when a line of [media] names a source (nothing reads those any more; see
+    """(source, display name or None) when a line of [movies] names a source (nothing reads those any more; see
     leftover_media_sources), None for a setting or anything else. A source is an http(s) URL or a `name:...` line."""
     key, sep, _val = line.partition('=')
     if sep and key.strip().lower() in _MEDIA_SETTINGS:
@@ -788,10 +841,10 @@ def _media_source_line(line):
 
 
 def load_media_sources():
-    """[(source, display name or None)] from [media], de-duplicated (first line wins). The settings and anything that does
+    """[(source, display name or None)] from [movies], de-duplicated (first line wins). The settings and anything that does
     not name a source are not."""
     sources, seen = [], set()
-    for line in _read_config_sections()['media']:
+    for line in _read_config_sections()['movies']:
         parsed = _media_source_line(line)
         if parsed is None or parsed[0] in seen:
             continue
@@ -839,7 +892,7 @@ def load_music_settings():
     return {'path': os.path.expanduser(path)}
 
 
-DEFAULT_PODCAST_KEEP = None  # a podcast without keep= follows ahead= of [media]
+DEFAULT_PODCAST_KEEP = None  # a podcast without keep= follows ahead= of [movies]
 MAX_PODCAST_KEEP = MAX_MEDIA_AHEAD
 
 

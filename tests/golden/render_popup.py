@@ -3,10 +3,10 @@
 Usage: render_popup.py full|quiet|podcast_menu|podcast_notice|music|library|weather_alerts. `full` shows every
 section; `quiet` has only a saved item, so the popup says there is nothing unread;
 `podcast_menu` has a podcast with an episode left and prints the right-click menu of its row; `podcast_notice`
-has a podcast line left in [media], where nothing reads it any more, and shows
+has a podcast line left in [movies], where nothing reads it any more, and shows
 the notice the Podcasts accordion puts at its top; `music` has playlists (a folder, a YouTube playlist, a radio, one that
 cannot be read) and a saved song, and prints the Music accordion closed, with Saved and a playlist open, and offline;
-`library` has an `engine=new` line left in [media] and what the library keeps (a catalog, two
+`library` has an `engine=new` line left in [movies] and what the library keeps (a catalog, two
 tracked titles, a seen one) and prints the Media accordion closed and open, the hover of a film and of a show, and the notice
 row; `weather_alerts` has a forecast
 with alerts for some of its days, and prints the weather bar in both views, with the
@@ -54,7 +54,7 @@ examplechan|Example Channel
 [youtube]
 @examplebeta|Beta Show
 
-[media]
+[movies]
 path=~/videos
 interval=60
 ahead=0
