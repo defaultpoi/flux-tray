@@ -443,3 +443,58 @@ class TestCancelling(QueueCase):
         self.queue.enqueue([job('k', gate)])
         self.assertTrue(gate.started.wait(WAIT))
         self.assertEqual(self.queue.enqueue([job('k')]), [])
+
+
+class TestDroppingWhatWaits(QueueCase):
+    """docs/STREAM-PLAN.md, fork 5: in mode=stream the queued downloads are dropped and the one that runs finishes."""
+
+    def test_the_jobs_that_wait_never_run_and_leave_no_state_and_the_one_that_runs_is_not_told_to_stop(self):
+        gate, ran = self.gate(), []
+        self.queue.enqueue([job('run', gate, 'x'), job('a', lambda control: ran.append('a'), 'x'), job('b', lambda control: ran.append('b'))])
+        self.assertTrue(gate.started.wait(WAIT))
+        self.assertEqual(self.queue.drop_waiting(), 2)
+        self.assertEqual(self.queue.queued(), [])
+        self.assertEqual((self.queue.state('a'), self.queue.state('b')), (None, None))
+        self.assertEqual(self.queue.state('run')['state'], 'downloading')
+        gate.release.set()
+        self.idle()
+        self.assertEqual((ran, gate.saw_cancel, self.queue.states()), ([], [False], {}))
+
+    def test_the_change_is_told_only_when_there_was_something_to_drop(self):
+        gate = self.gate()
+        self.queue.enqueue([job('run', gate), job('a')])
+        self.assertTrue(gate.started.wait(WAIT))
+        before = len(self.changes)
+        self.assertEqual(self.queue.drop_waiting(), 1)
+        self.assertEqual(len(self.changes), before + 1)
+        self.assertEqual(self.queue.drop_waiting(), 0)
+        self.assertEqual(len(self.changes), before + 1)
+
+    def test_a_failed_job_stays_on_the_list_and_an_empty_queue_has_nothing_to_drop(self):
+        self.assertEqual(self.queue.drop_waiting(), 0)
+        self.queue.enqueue([job('bad', lambda control: 1 / 0)])
+        self.idle()
+        self.assertEqual(self.queue.drop_waiting(), 0)
+        self.assertEqual(self.queue.state('bad')['state'], 'failed')
+
+    def test_a_key_that_was_dropped_can_be_queued_again(self):
+        gate, ran = self.gate(), []
+        self.queue.enqueue([job('run', gate), job('a', lambda control: ran.append('a'))])
+        self.assertTrue(gate.started.wait(WAIT))
+        self.queue.drop_waiting()
+        self.assertEqual(self.queue.enqueue([job('a', lambda control: ran.append('again'))]), ['a'])
+        gate.release.set()
+        self.idle()
+        self.assertEqual(ran, ['again'])
+
+    def test_a_job_that_was_told_to_stop_and_wound_down_keeps_its_state_when_the_same_key_waited_again(self):
+        gate = self.gate()
+        self.queue.enqueue([job('run', gate)])
+        self.assertTrue(gate.started.wait(WAIT))
+        self.queue.cancel_keys(['run'])  # (it is told to stop; it takes its time)
+        self.assertEqual(self.queue.enqueue([job('run', lambda control: None)]), ['run'])
+        self.assertEqual(self.queue.drop_waiting(), 1)
+        self.assertEqual(self.queue.state('run')['state'], 'downloading')  # still the one that winds down: nothing of it is lost
+        gate.release.set()
+        self.idle()
+        self.assertEqual(self.queue.states(), {})

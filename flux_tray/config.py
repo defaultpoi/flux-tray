@@ -91,11 +91,13 @@ def ensure_config():
             "[movies]\n"
             "# Series and movies: Find, Track, Seen and Watch read TMDb (they need tmdb_key); the app looks\n"
             "# for the titles you track on the sites of the providers (addons/providers of the checkout),\n"
-            "# keeps the next unwatched episodes downloaded (with subtitles) and plays them in mpv.\n"
+            "# plays them in mpv, from their site (mode=stream) or from files it downloads (mode=save).\n"
             "# Podcasts are in [podcasts], below.\n"
+            "# mode=stream|save stream plays a title from its site and downloads nothing (the default);\n"
+            "# save downloads the next unwatched episodes (with subtitles) and plays the files\n"
             "# path=<folder> downloads go to (default ~/videos)\n"
             "# interval=<minutes> between checks (default 60, minimum 10)\n"
-            "# ahead=<n> unwatched episodes kept downloaded per title and per podcast (default 2;\n"
+            "# ahead=<n> unwatched episodes kept downloaded per title in mode=save and per podcast (default 2;\n"
             "# 0 downloads only when you click)\n"
             "# screen=<width>x<height> the video size to download: the best that fits it, or the\n"
             "# smallest there is when none does (default: the monitor's own size)\n"
@@ -706,10 +708,12 @@ MIN_MEDIA_CHECK_MINUTES = 10
 DEFAULT_MEDIA_AHEAD = 2
 MAX_MEDIA_AHEAD = 20
 DEFAULT_MEDIA_GRACE_HOURS = 24
+DEFAULT_MEDIA_MODE = 'stream'
+MEDIA_MODES = ('stream', 'save')
 MAX_MEDIA_BEHIND = 1000
 MIN_MEDIA_SLEEP_MINUTES = 5
 _MEDIA_SETTINGS = ('path', 'interval', 'ahead', 'behind', 'grace', 'sleep', 'ytdlp', 'screen', 'omdb_key', 'tmdb_key',
-                   'omdb_daily_limit', 'discovery', 'discovery_types', 'engine', 'queue')
+                   'omdb_daily_limit', 'discovery', 'discovery_types', 'engine', 'queue', 'mode')
 _MEDIA_SOURCE_RE = re.compile(r'[A-Za-z][A-Za-z0-9+.\-_]*:\S')  # https://..., yt-dlp:https://..., mysite:show-1
 
 
@@ -721,14 +725,33 @@ def _media_setting(name):
     return None
 
 
+_unusable_media_modes = set()  # the values of `mode=` that the log has named already, so that each is named once
+
+
+def media_mode():
+    """How the films and series of Watch are played (`mode=` of [movies]): 'stream' (from their site, nothing downloaded; the
+    default) or 'save' (downloaded, played from the files). A value that is neither word is 'stream', and the log says so once
+    for each such value. The file is read when this is asked, so an edit of it needs no restart."""
+    value = _media_setting('mode')
+    if value is None:
+        return DEFAULT_MEDIA_MODE
+    word = value.lower()
+    if word in MEDIA_MODES:
+        return word
+    if word not in _unusable_media_modes:
+        _unusable_media_modes.add(word)
+        _log(f'config.conf: mode={word[:40]} in [movies] is neither stream nor save; {DEFAULT_MEDIA_MODE} is used')
+    return DEFAULT_MEDIA_MODE
+
+
 def load_media_settings():
     """{'path', 'interval' (seconds), 'ahead' (episodes downloaded ahead), 'behind'
     (watched episodes whose files are kept, None for all of them), 'grace' (seconds
     a watched movie waits before it is removed), 'sleep' (seconds without any key or
     mouse input after which playback is paused, 0 for never), 'ytdlp' (extra yt-dlp
     arguments, a list), 'screen' ((width, height) or None for the monitor's own),
-    'omdb_key', 'tmdb_key' (None if there is none), 'omdb_daily_limit'} from [movies], defaults for anything
-    missing or unusable."""
+    'omdb_key', 'tmdb_key' (None if there is none), 'omdb_daily_limit', 'mode' ('stream' or 'save', see `media_mode`)}
+    from [movies], defaults for anything missing or unusable."""
     path = _media_setting('path') or DEFAULT_MEDIA_PATH
     try:
         minutes = max(MIN_MEDIA_CHECK_MINUTES, int(_media_setting('interval')))
@@ -760,7 +783,7 @@ def load_media_settings():
     return {'path': os.path.expanduser(path), 'interval': minutes * 60, 'ahead': ahead, 'behind': behind,
             'grace': int(grace_hours * 3600), 'sleep': sleep_minutes * 60, 'ytdlp': ytdlp, 'screen': screen,
             'omdb_key': _media_setting('omdb_key'), 'tmdb_key': tmdb_key(),
-            'omdb_daily_limit': omdb_daily_limit()}
+            'omdb_daily_limit': omdb_daily_limit(), 'mode': media_mode()}
 
 
 DEFAULT_OMDB_DAILY_LIMIT = 1000  # what a free OMDb key may ask a day

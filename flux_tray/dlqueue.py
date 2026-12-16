@@ -120,6 +120,19 @@ class DownloadQueue:
         """The same for every job of `group`, and a failed one of it is forgotten."""
         return self._cancel(lambda job: job.group == group, wait)
 
+    def drop_waiting(self):
+        """Drops every job that waits; the one that runs is left to finish (cancelling it would throw away what it has), and
+        a failed one stays on the list. Returns how many were dropped."""
+        with self._cond:
+            dropped, self._pending = self._pending, []
+            for job in dropped:
+                if not (self._current and self._current[0].key == job.key):  # (the one that runs is settled by `_run`)
+                    self._status.pop(job.key, None)
+                    self._jobs.pop(job.key, None)
+        if dropped:
+            self._changed()
+        return len(dropped)
+
     def forget(self, key):
         """Takes a failed job off the list; a queued or running one is not touched."""
         with self._cond:

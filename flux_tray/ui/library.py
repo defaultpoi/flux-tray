@@ -394,6 +394,7 @@ class LibraryAccordion:
     def __init__(self, parent):
         self.parent = parent  # The PopupMixin instance
         getattr(parent, 'forget_watch_now_failures', lambda: None)()  # what a failed watch now said was for the popup it was said in
+        getattr(parent, 'forget_stream_failures', lambda: None)()  # so was what a failed stream of Watch said
         if not hasattr(parent, 'find_filter'):
             parent.find_filter = FindFilter()
         if not hasattr(parent, 'track_kind'):

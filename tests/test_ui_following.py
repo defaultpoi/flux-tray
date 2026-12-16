@@ -101,7 +101,7 @@ class FollowingCase(unittest.TestCase):
         self.db = rt.Db(':memory:', rt.MIGRATIONS + rt.LIBRARY_MIGRATIONS)
         self.addCleanup(self.db.close)
         self.settings = {'path': self.dir, 'interval': 3600, 'ahead': 0, 'behind': None, 'grace': 3600, 'sleep': 0, 'ytdlp': [],
-                         'screen': None, 'omdb_key': None}
+                         'screen': None, 'omdb_key': None, 'mode': 'save'}  # (the tests here are of save mode unless they set stream)
         self.token, self.idle, self.logs = TOKEN, [], []
         self.read_follow = mock.Mock(return_value=None)
         for name, value in (('load_media_settings', mock.Mock(side_effect=lambda: dict(self.settings))),
@@ -2088,6 +2088,471 @@ class TestWhatWatchLists(Episodes):
         name, text, stats, _tooltip, color = self.stub.library_row_view(film, self.counts()[film])
         self.assertEqual((text, color), ('all watched', 'idle'))
         self.assertIn(stats, ('removed in 2 h', 'removed in 1 h 59 m'))
+
+
+@unittest.skipUnless(shutil.which('mpv') and shutil.which('ffmpeg'), 'mpv and ffmpeg are not installed')
+class TestPlayingFromTheSiteInARealMpv(FollowingCase):
+    """M2 with nothing mocked but the provider and the clock of the watcher: a tracked show whose provider gives a master
+    playlist that is served only to the right headers is played by a click in a real mpv, from where it stopped, and what
+    happened to it is kept when it ends or is closed."""
+
+    REFERER, AGENT, TOKEN = (test_playback.TestPlayStreamInARealMpv.REFERER, test_playback.TestPlayStreamInARealMpv.AGENT,
+                             test_playback.TestPlayStreamInARealMpv.TOKEN)
+    property = test_playback.TestPlayStreamInARealMpv.property
+    subtitle_addresses = test_playback.TestPlayStreamInARealMpv.subtitle_addresses
+
+    @classmethod
+    def setUpClass(cls):
+        test_playback.TestPlayStreamInARealMpv.setUpClass.__func__(cls)
+
+    def setUp(self):
+        super().setUp()
+        test_playback.TestPlayStreamInARealMpv.setUp(self)  # the mpv, the socket, the requests the server has seen
+        self.settings['mode'] = 'stream'
+        self.echo = self.track('tv', 5, 'Echo')
+        headers = {'Referer': self.REFERER, 'User-Agent': self.AGENT, 'X-Token': self.TOKEN}
+        self.asked = []
+
+        def resolve(episode):
+            self.asked.append(episode['id'])
+            return {'video': {'url': self.base + '/master.m3u8', 'headers': headers},
+                    'subs': [{'url': self.base + '/ro.vtt', 'ext': '.vtt', 'lang': 'ro'}]}
+        self.registry.add('one', {'Echo': ECHO_PAGE},
+                          {ECHO_PAGE: ('Echo (the site)', [site_episode(1, n, f'Echo (the site) S01E0{n} Name {n}') for n in (1, 2, 3)])},
+                          resolve=resolve)
+        self.follow()
+        self.first = site_episode(1, 1)['id']
+        self.addCleanup(rt.clear_media_playing, self.echo, self.first)
+        self.watchers = []
+        original = rt._watch_local_playback  # (the watcher looks every 0.2 s here, not every 2)
+
+        def quick(*args, **kwargs):
+            self.watchers.append(threading.current_thread())
+            return original(*args, poll=0.2, **kwargs)
+        patcher = mock.patch.object(rt, '_watch_local_playback', side_effect=quick)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.end_the_watchers)  # (first of the cleanups: a watcher that outlived its test would report to the next one)
+
+    def end_the_watchers(self):
+        try:
+            rt._mpv_ipc([['quit']])
+        except Exception:
+            pass  # mpv is gone already
+        for thread in self.watchers:
+            thread.join(10)
+
+    def click(self):
+        self.stub.on_library_row_clicked(self.echo)
+        end = time.time() + 10
+        while time.time() < end and not any(function == self.stub._stream_ended for function, _args in self.idle):
+            time.sleep(0.01)
+        self.run_idle()
+
+    def played(self, timeout=25):
+        """The watcher's report, handed to the main loop and run here."""
+        end = time.time() + timeout
+        while time.time() < end and not any(function == self.stub._on_library_played for function, _args in self.idle):
+            time.sleep(0.05)
+        self.assertTrue(any(function == self.stub._on_library_played for function, _args in self.idle), 'the watcher did not report')
+        self.run_idle()
+
+    def test_a_click_plays_the_next_episode_in_mpv_from_the_site_and_nothing_is_saved(self):
+        self.click()
+        self.assertTrue(wait_until(lambda: self.property('duration'), 8), self.requests)
+        self.assertAlmostEqual(self.property('duration'), 4, delta=1)
+        self.assertEqual(self.property('media-title'), 'Echo \u00b7 S01E01 Name 1')
+        self.assertTrue(wait_until(lambda: self.subtitle_addresses(), 8))
+        self.assertEqual(self.subtitle_addresses(), [self.base + '/ro.vtt'])
+        self.assertEqual(self.asked, [self.first])
+        for path, headers in self.requests:
+            self.assertEqual((headers.get('Referer'), headers.get('User-Agent'), headers.get('X-Token')), (self.REFERER, self.AGENT, self.TOKEN), path)
+        self.assertEqual(self.property('playlist-count'), 1)
+        self.assertEqual(os.listdir(self.dir), [])
+        self.assertEqual(self.stub.library_queue.states(), {})
+        self.stub.popup.hide.assert_called_once_with()
+        self.assertEqual(self.stub.library_row_view(self.echo, self.store.watch_counts()[self.echo])[2], 'playing')
+
+    def test_it_carries_on_from_where_it_stopped(self):
+        self.store.set_resume(self.echo, self.first, 2.0)
+        self.click()
+        self.assertTrue(wait_until(lambda: self.property('time-pos'), 8), self.requests)
+        self.assertGreaterEqual(self.property('time-pos'), 1.9)
+
+    def test_an_episode_played_to_its_end_is_watched_and_the_next_comes_next(self):
+        self.store.set_resume(self.echo, self.first, 1.0)
+        self.click()
+        self.played()
+        episode = self.store.episode(self.echo, self.first)
+        self.assertIsNotNone(episode['played'])
+        self.assertIsNone(episode['resume'])
+        self.assertFalse(rt.is_media_playing(self.echo))
+        row = self.stub.library_row_view(self.echo, self.store.watch_counts()[self.echo])
+        self.assertEqual((row[1], row[2]), ('S01E02 Name 2', 'stream'))
+
+    def test_an_episode_closed_part_way_keeps_its_place_and_is_not_watched(self):
+        for name, value in (('RESUME_MIN_SECONDS', 1), ('RESUME_REWIND_SECONDS', 0.5)):  # (the clip is 4 s long; a place is kept after 20)
+            patcher = mock.patch.object(rt, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.click()
+        self.assertTrue(wait_until(lambda: (self.property('time-pos') or 0) >= 1.5, 8))
+        rt._mpv_ipc([['quit']])
+        self.played()
+        episode = self.store.episode(self.echo, self.first)
+        self.assertIsNone(episode['played'])
+        self.assertIsNotNone(episode['resume'])
+        self.assertGreater(episode['resume'], 0.9)
+        self.assertLess(episode['resume'], 4.0)
+        self.assertFalse(rt.is_media_playing(self.echo))
+
+
+class TestPlayingFromTheSite(Episodes):
+    """docs/STREAM-PLAN.md, M2: in mode=stream a click on a title of Watch plays its next episode from its site, from where it
+    stopped, and downloads nothing. `play_stream` and the version pick are mocks here (the real run is
+    `TestPlayingFromTheSiteInARealMpv`, and the watcher's own is in test_playback)."""
+
+    def setUp(self):
+        super().setUp()
+        self.settings['mode'] = 'stream'
+        self.resolved, self.gate = [], None
+        self.play = self.patch('play_stream', mock.Mock(return_value=True))
+        self.patch('variant_to_play', mock.Mock(side_effect=lambda url, headers=None, screen=None: url))
+        self.addCleanup(rt.clear_media_playing, self.echo, self.ident(1))
+        self.addCleanup(rt.clear_media_playing, self.echo, self.ident(2))
+        self.use(lambda episode: {'video': {'url': f'https://cdn.example/{episode["episode"]}/master.m3u8', 'headers': {'Referer': 'https://embed.example/'}},
+                                  'subs': [{'url': 'https://cdn.example/ro.vtt', 'ext': '.vtt', 'lang': 'ro'}]})
+
+    def patch(self, name, value):
+        patcher = mock.patch.object(rt, name, value)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return value
+
+    def use(self, resolve):
+        """What the provider gives for an episode; it is asked what `self.resolved` says, and waits for `self.gate` if there is one."""
+        def resolved(episode):
+            self.resolved.append(episode['id'])
+            if self.gate is not None:
+                self.assertTrue(self.gate.wait(10), 'the test did not let the provider answer')
+            return resolve(episode)
+        self.registry.providers['one'].resolve = resolved
+
+    def finish(self):
+        """The thread's end (it is handed to the main loop, which here is `run_idle`)."""
+        end = time.time() + 5
+        while time.time() < end and not any(function == self.stub._stream_ended for function, _args in self.idle):
+            time.sleep(0.01)
+        self.assertTrue(any(function == self.stub._stream_ended for function, _args in self.idle), 'the thread did not end')
+        self.run_idle()
+
+    def click(self):
+        self.stub.on_library_row_clicked(self.echo)
+        self.finish()
+
+    def row(self):
+        return self.stub.library_row_view(self.echo, self.store.watch_counts()[self.echo])
+
+    def watcher(self):
+        kwargs = self.play.call_args.kwargs
+        return kwargs['on_stopped'], kwargs['on_finished']
+
+    def end_of_playing(self, percent, remaining, **info):
+        stopped, finished = self.watcher()
+        stopped({'went_on_to': None, **info})
+        finished(percent, remaining)
+        self.run_idle()
+
+    # -- what is played
+
+    def test_a_click_plays_the_next_episode_from_its_site_named_as_a_file_is_and_nothing_is_downloaded(self):
+        self.click()
+        self.assertEqual(self.resolved, [self.ident(1)])
+        self.assertEqual(self.play.call_args.args, ('https://cdn.example/1/master.m3u8', 'Echo \u00b7 S01E01 Name 1'))
+        kwargs = self.play.call_args.kwargs
+        self.assertEqual((kwargs['headers'], kwargs['subs']), ({'Referer': 'https://embed.example/'}, [{'url': 'https://cdn.example/ro.vtt', 'ext': '.vtt', 'lang': 'ro'}]))
+        self.assertIsNone(kwargs.get('start'))
+        self.assertEqual(kwargs['sleep_seconds'], 0)
+        self.assertTrue(callable(kwargs['on_finished']) and callable(kwargs['on_stopped']))
+        self.assertEqual(self.stub.library_queue.states(), {})
+        self.assertEqual([e['video'] for e in self.store.episodes(self.echo)], [None] * 3)  # (no file was asked for or made)
+        self.assertEqual(os.listdir(self.dir), [])
+
+    def test_the_sleep_time_is_told_to_the_watcher(self):
+        self.settings['sleep'] = 1800
+        self.click()
+        self.assertEqual(self.play.call_args.kwargs['sleep_seconds'], 1800)
+
+    def test_it_carries_on_from_where_it_stopped(self):
+        self.store.set_resume(self.echo, self.ident(1), 125.5)
+        self.click()
+        self.assertEqual(self.play.call_args.kwargs['start'], 125.5)
+
+    def test_the_version_that_suits_the_screen_is_asked_for(self):
+        picked = self.patch('variant_to_play', mock.Mock(return_value='https://cdn.example/1/best.m3u8'))
+        self.patch('media_target_size', mock.Mock(return_value=(1366, 768)))
+        self.click()
+        picked.assert_called_once_with('https://cdn.example/1/master.m3u8', {'Referer': 'https://embed.example/'}, (1366, 768))
+        self.assertEqual(self.play.call_args.args[0], 'https://cdn.example/1/best.m3u8')
+
+    def test_the_popup_closes_when_mpv_has_it_and_the_row_says_playing_until_the_playing_ends(self):
+        self.stub.on_library_row_clicked(self.echo)
+        self.stub.popup.hide.assert_not_called()  # (the site is being asked)
+        self.finish()
+        self.stub.popup.hide.assert_called_once_with()
+        self.assertTrue(rt.is_media_playing(self.echo))
+        self.assertEqual(self.row()[1:3], ('S01E01 Name 1', 'playing'))
+        self.end_of_playing(10.0, 1000.0, position=100.0, duration=1100.0, played=100.0)
+        self.assertEqual(self.row()[1:3], ('S01E01 Name 1', 'stream'))
+        self.assertFalse(rt.is_media_playing(self.echo))
+
+    def test_a_file_on_disk_is_not_played_in_this_mode_the_site_is(self):
+        self.have(1)
+        self.click()
+        self.assertTrue(self.play.call_args.args[0].startswith('https://cdn.example/'))
+        self.stub.popup.hide.assert_called_once_with()
+
+    # -- what the row says
+
+    def test_the_row_says_stream_whether_or_not_a_file_is_there(self):
+        self.assertEqual(self.row()[1:3], ('S01E01 Name 1', 'stream'))
+        self.assertEqual(self.row()[3:5][1], 'ready')
+        self.assertIn('Click to play from the site', self.row()[3])
+        self.have(1)
+        self.assertEqual(self.row()[2], 'stream')
+
+    def test_while_the_site_is_asked_the_row_says_looking_and_a_second_click_is_ignored(self):
+        import threading
+        self.gate = threading.Event()
+        self.stub.on_library_row_clicked(self.echo)
+        self.assertEqual(self.row()[2:5:2], ('Looking\u2026', 'busy'))
+        self.assertIn((self.stub._refresh_library_rows, ()), self.idle)  # the row is redrawn at once, not at the next tick
+        self.stub.on_library_row_clicked(self.echo)
+        self.stub.on_library_row_clicked(self.echo)
+        self.gate.set()
+        self.finish()
+        self.assertEqual(self.resolved, [self.ident(1)])
+        self.assertEqual(self.play.call_count, 1)
+        self.assertEqual(self.row()[2], 'playing')
+        self.stub.on_library_row_clicked(self.echo)  # (not being got any more: a click is taken again)
+        self.finish()
+        self.assertEqual(self.play.call_count, 2)
+
+    def test_another_title_can_be_clicked_while_one_is_asked_for(self):
+        import threading
+        self.gate = threading.Event()
+        zulu = self.track('tv', 6, 'Zulu')
+        self.registry.add('one', {'Echo': ECHO_PAGE, 'Zulu': 'https://site.example/zulu/'},
+                          {ECHO_PAGE: ('Echo', [site_episode(1, 1)]), 'https://site.example/zulu/': ('Zulu', [site_episode(1, 1)])}, resolve=lambda e: None)
+        self.store.set_page(zulu, 'one', 'https://site.example/zulu/', 'Zulu', 1.0)
+        self.store.merge_episodes(zulu, rt.episode_rows([{**site_episode(1, 1), 'id': 'https://site.example/z1', 'ref': 'https://site.example/z1'}]))
+        self.use(lambda episode: {'video': {'url': 'https://cdn.example/x.m3u8'}, 'subs': []})
+        self.addCleanup(rt.clear_media_playing, zulu, 'https://site.example/z1')
+        self.stub.on_library_row_clicked(self.echo)
+        self.stub.on_library_row_clicked(zulu)
+        self.assertEqual(self.stub._library_streaming, {self.echo, zulu})
+        self.gate.set()
+        end = time.time() + 5
+        while time.time() < end and sum(f == self.stub._stream_ended for f, _a in self.idle) < 2:
+            time.sleep(0.01)
+        self.run_idle()
+        self.assertEqual(self.play.call_count, 2)
+
+    def test_a_browser_window_is_told_on_the_row_in_its_short_words_and_the_stream_it_got_is_played(self):
+        said, got = [], {'url': 'https://cdn.example/c.m3u8', 'headers': {'User-Agent': 'UA of the window', 'Referer': 'https://player.example/embed/abc'}}
+
+        def window(request, cancelled=None, state=None, timeout=300):
+            state('starting')
+            said.append(self.row()[2])
+            state('waiting')
+            said.append(self.row()[2])
+            return got
+        self.patch('catch_stream', window)
+        self.use(lambda episode: {'browser': {'page': 'https://player.example/embed/abc', 'referer': 'https://site.example/film/echo/'}, 'subs': []})
+        self.click()
+        self.assertEqual(said, ['opening browser', 'press play'])
+        self.assertEqual(self.play.call_args.args[0], 'https://cdn.example/c.m3u8')
+        self.assertEqual(self.play.call_args.kwargs['headers'], got['headers'])
+        self.assertNotIn(self.echo, self.stub.library_streams)
+
+    # -- what a failure says
+
+    def test_a_provider_that_is_not_loaded_is_one_sentence_on_the_row_and_a_click_tries_again(self):
+        providers = dict(self.registry.providers)
+        self.registry.providers.clear()
+        self.click()
+        self.play.assert_not_called()
+        self.assertEqual(self.stub.library_streams[self.echo], ('failed', 'the one source plugin is not loaded'))
+        _n, _t, stats, tooltip, color = self.row()
+        self.assertEqual((stats, color), ('failed', 'failed'))
+        self.assertIn('Could not play it from the site: the one source plugin is not loaded (click to try again)', tooltip)
+        self.stub.popup.hide.assert_not_called()  # (the popup stays: there is something to read)
+        self.assertFalse(rt.is_media_playing(self.echo))
+        self.registry.providers.update(providers)
+        self.click()
+        self.assertEqual(self.play.call_count, 1)
+        self.assertNotIn(self.echo, self.stub.library_streams)
+
+    def test_a_provider_that_fails_is_a_sentence_and_the_log_has_the_kind_of_error_and_no_address(self):
+        def broken(episode):
+            raise RuntimeError('boom at https://secret.example/x?token=abc')
+        self.use(broken)
+        self.click()
+        self.play.assert_not_called()
+        self.assertTrue(self.stub.library_streams[self.echo][1].startswith('RuntimeError: boom'))
+        self.assertTrue(any('RuntimeError' in line for line in self.logs), self.logs)
+        self.assertFalse(any('secret.example' in line or 'token=abc' in line for line in self.logs), self.logs)
+
+    def test_a_provider_that_says_why_not_in_its_own_words_has_them_shown(self):
+        def refused(episode):
+            raise ValueError('this source saves its films itself: it cannot play one from the site')
+        self.use(refused)
+        self.click()
+        self.assertEqual(self.stub.library_streams[self.echo], ('failed', 'this source saves its films itself: it cannot play one from the site'))
+
+    def test_without_mpv_the_row_says_so_and_nothing_stays_marked_as_playing(self):
+        self.play.return_value = False
+        self.click()
+        self.assertEqual(self.stub.library_streams[self.echo], ('failed', 'mpv would not play it (is it installed?)'))
+        self.assertFalse(rt.is_media_playing(self.echo))
+        self.stub.popup.hide.assert_not_called()
+
+    def test_an_address_that_is_not_http_is_not_handed_over(self):
+        self.use(lambda episode: {'video': {'url': 'file:///etc/passwd'}, 'subs': []})
+        self.click()
+        self.play.assert_not_called()
+        self.assertEqual(self.stub.library_streams[self.echo][1], 'The source gave an address that is not an http or https one.')
+
+    def test_an_episode_that_left_the_list_before_its_turn_is_said_so_and_nothing_is_asked_of_the_site(self):
+        self.assertEqual(self.stub._stream_episode(self.echo, 'gone'), 'This episode is not on the list any more.')
+        self.assertEqual(self.resolved, [])
+
+    def test_a_failure_is_shown_until_the_popup_is_built_again_but_not_a_title_still_being_got(self):
+        self.registry.providers.clear()
+        self.click()
+        self.assertIn(self.echo, self.stub.library_streams)
+        self.stub._library_streaming.add(self.echo)  # a click that is in the middle of it
+        self.stub.forget_stream_failures()
+        self.assertIn(self.echo, self.stub.library_streams)
+        self.stub._library_streaming.discard(self.echo)
+        self.stub.forget_stream_failures()
+        self.assertEqual(self.stub.library_streams, {})
+        self.assertEqual(self.row()[2], 'stream')
+
+    def test_nothing_is_started_for_a_title_with_nothing_to_watch(self):
+        for number in (1, 2, 3):
+            self.store.mark_watched(self.echo, self.ident(number), 1.0)
+        self.stub.on_library_row_clicked(self.echo)
+        self.assertEqual((self.stub._library_streaming, self.resolved), (set(), []))
+        self.play.assert_not_called()
+
+    # -- what playing does to what is kept
+
+    def test_an_episode_watched_through_is_marked_and_the_next_is_played_next(self):
+        self.click()
+        self.end_of_playing(100.0, 0.0, position=1320.0, duration=1320.0, played=1320.0)
+        self.assertIsNotNone(self.store.episode(self.echo, self.ident(1))['played'])
+        self.assertIsNone(self.store.episode(self.echo, self.ident(1))['resume'])
+        self.assertEqual(self.row()[1], 'S01E02 Name 2')
+        self.click()
+        self.assertEqual(self.play.call_args.args[1], 'Echo \u00b7 S01E02 Name 2')
+
+    def test_an_episode_stopped_part_way_keeps_its_place_and_is_not_watched(self):
+        self.click()
+        self.end_of_playing(30.0, 900.0, position=396.0, duration=1320.0, played=396.0)
+        episode = self.store.episode(self.echo, self.ident(1))
+        self.assertIsNone(episode['played'])
+        self.assertAlmostEqual(episode['resume'], 396.0, delta=15)
+        self.click()
+        self.assertAlmostEqual(self.play.call_args.kwargs['start'], episode['resume'])
+        self.assertEqual(self.play.call_args.args[1], 'Echo \u00b7 S01E01 Name 1')
+
+    def test_what_was_played_counts_from_where_it_carried_on_so_a_late_start_that_is_watched_to_the_end_is_watched(self):
+        self.store.set_resume(self.echo, self.ident(1), 700.0)
+        self.click()
+        self.end_of_playing(100.0, 0.0, position=1320.0, duration=1320.0, played=620.0)  # (700 s of it was before the start)
+        self.assertIsNotNone(self.store.episode(self.echo, self.ident(1))['played'])
+
+    def test_a_stream_that_never_played_leaves_the_place_as_it_was(self):
+        self.store.set_resume(self.echo, self.ident(1), 125.5)
+        self.click()
+        stopped, finished = self.watcher()
+        stopped({'position': None, 'duration': None, 'played': None, 'went_on_to': None})
+        finished(None, None)
+        self.run_idle()
+        episode = self.store.episode(self.echo, self.ident(1))
+        self.assertEqual((episode['played'], episode['resume']), (None, 125.5))
+
+    def test_a_film_watched_through_is_to_be_removed_after_its_grace_and_with_no_file_to_trash(self):
+        film = self.track('movie', 4, 'Delta')
+        self.store.set_page(film, 'one', FILM_PAGE, 'Delta', 1.0)
+        self.store.merge_episodes(film, rt.episode_rows([film_episode()]))
+        self.use(lambda episode: {'video': {'url': 'https://cdn.example/delta.m3u8'}, 'subs': []})
+        self.addCleanup(rt.clear_media_playing, film, FILM_PAGE)
+        self.stub.on_library_row_clicked(film)
+        self.finish()
+        self.assertEqual(self.play.call_args.args[:2], ('https://cdn.example/delta.m3u8', 'Delta'))
+        before = time.time()
+        self.end_of_playing(100.0, 0.0, position=7000.0, duration=7000.0, played=7000.0)
+        self.assertGreaterEqual(self.store.remove_at(film), before + 3600)
+        self.assertEqual(self.stub.remove_due_films(), [])
+        self.store.set_remove_at(film, time.time() - 1)
+        self.assertEqual(self.stub.remove_due_films(), [film])
+        self.assertEqual(self.store.mark_of(film)['state'], 'seen')
+        self.stub._trash_episode_files.assert_not_called()  # (nothing was ever on disk)
+
+    def test_a_click_ends_what_an_earlier_one_was_following(self):
+        before = self.stub._library_session
+        self.click()
+        self.assertIsNot(self.stub._library_session, before)
+
+    # -- nothing is downloaded
+
+    def test_nothing_is_planned_and_what_waits_in_the_queue_is_dropped_whatever_ahead_says(self):
+        self.settings['ahead'] = 2
+        with mock.patch.object(self.stub.library_queue, 'enqueue') as enqueue, \
+                mock.patch.object(self.stub.library_queue, 'drop_waiting') as drop:
+            self.stub._plan_library_downloads()
+        enqueue.assert_not_called()
+        drop.assert_called_once_with()
+
+    def test_the_download_that_runs_is_left_to_finish_and_the_queued_ones_never_run(self):
+        import threading
+        self.settings['ahead'] = 2
+        release, started, ran = threading.Event(), threading.Event(), []
+        self.stub.library_queue.enqueue([
+            rt.DownloadJob(('t:1', 'a'), lambda control: (started.set(), release.wait(10), ran.append('a')), 't:1'),
+            rt.DownloadJob(('t:1', 'b'), lambda control: ran.append('b'), 't:1')])
+        self.assertTrue(started.wait(5))
+        self.stub._plan_library_downloads()
+        self.assertEqual(self.stub.library_queue.queued(), [])
+        release.set()
+        self.settle()
+        self.assertEqual(ran, ['a'])
+
+    def test_save_mode_still_plans_and_does_not_drop_what_waits(self):
+        self.settings.update({'mode': 'save', 'ahead': 2})
+        with mock.patch.object(self.stub.library_queue, 'enqueue') as enqueue, \
+                mock.patch.object(self.stub.library_queue, 'drop_waiting') as drop:
+            self.stub._plan_library_downloads()
+        self.assertEqual(len(enqueue.call_args.args[0]), 2)
+        drop.assert_not_called()
+
+    def test_a_download_that_finishes_meanwhile_is_not_appended_to_the_stream_in_mpv(self):
+        self.registry.providers['one'].resolve = lambda e: {'video': {'url': self.site.base + '/' + str(e['episode']) + '.mp4', 'ext': '.mp4'}, 'subs': []}
+        rt.set_media_playing(self.echo, self.ident(1))
+        with mock.patch.object(rt, 'mpv_append_playlist') as append:
+            self.run_job(2)
+        self.assertTrue(os.path.exists(self.path(2)))  # (it did download: the file is there, and mpv was not given it)
+        append.assert_not_called()
+
+    def test_the_watch_tab_lists_by_the_order_of_the_library_not_with_files_first(self):
+        first = self.track('tv', 6, 'Zulu', when=9.0)
+        self.store.merge_episodes(first, rt.episode_rows([site_episode(1, 1)]))
+        self.have(1)
+        self.assertEqual(self.stub.library_watch_keys(self.store.watch_counts()), [first, self.echo])  # (save mode: [echo, first])
+        self.settings['mode'] = 'save'
+        self.assertEqual(self.stub.library_watch_keys(self.store.watch_counts()), [self.echo, first])
 
 
 class TestMeasuringTheScreen(unittest.TestCase):

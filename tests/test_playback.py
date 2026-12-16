@@ -1,3 +1,4 @@
+import threading
 import unittest
 from unittest import mock
 
@@ -1420,6 +1421,75 @@ class TestPlayStream(unittest.TestCase):
         self.assertFalse(played)
         retire.assert_not_called()
 
+    def test_a_start_goes_to_mpv_and_without_one_it_is_not_asked_for(self):
+        _played, load, _retire = self.play(start=125.5)
+        self.assertEqual(load.call_args.kwargs['start'], 125.5)
+        for none in (None, 0, 0.0):  # (a title that has not been watched has no place to carry on from)
+            _played, load, _retire = self.play(start=none)
+            self.assertNotIn('start', load.call_args.kwargs)
+
+    def test_with_a_callback_a_thread_follows_the_stream_by_its_address_and_mpv_stays_on_its_last_frame_to_be_quit(self):
+        done, stopped = mock.Mock(), mock.Mock()
+        with mock.patch.object(rt.threading, 'Thread') as thread:
+            played, _load, _retire = self.play(on_finished=done, on_stopped=stopped, sleep_seconds=1800)
+        self.assertTrue(played)
+        self.assertEqual(thread.call_args.kwargs['target'], rt._watch_local_playback)
+        self.assertEqual(thread.call_args.kwargs['args'], ('https://h.example/v.m3u8', done))
+        self.assertEqual(thread.call_args.kwargs['kwargs'], {'on_stopped': stopped, 'sleep_seconds': 1800, 'stop_at_end': True})
+        thread.return_value.start.assert_called_once_with()
+
+    def test_the_watcher_follows_the_address_that_mpv_was_given_not_the_one_the_provider_gave(self):
+        with mock.patch.object(rt.threading, 'Thread') as thread:
+            self.play('https://h.example/variant-720.m3u8?t=1,2:3', on_finished=mock.Mock())
+        self.assertEqual(thread.call_args.kwargs['args'][0], 'https://h.example/variant-720.m3u8?t=1,2:3')
+
+    def test_without_a_callback_nothing_is_watched(self):
+        with mock.patch.object(rt.threading, 'Thread') as thread:
+            self.play()
+        thread.assert_not_called()
+
+    def test_a_stream_mpv_did_not_take_is_not_watched_and_neither_is_one_that_is_not_played_at_all(self):
+        with mock.patch.object(rt.threading, 'Thread') as thread:
+            self.play(loaded=False, on_finished=mock.Mock())
+            self.play(which=None, on_finished=mock.Mock())
+            self.play('file:///etc/passwd', on_finished=mock.Mock())
+        thread.assert_not_called()
+
+
+class TestWatchingAStreamByItsAddress(WatcherCase):
+    """The watcher of a stream is the one of a file: mpv's `path` of a stream is its address, and where it stopped and how much
+    of it was played come out the same (docs/STREAM-PLAN.md, M2)."""
+
+    URL = 'https://h.example/v.m3u8?t=1,2:3'
+
+    def watch_stream(self, script, **options):
+        results = iter(list(script) + [None] * rt.WATCH_MAX_MISSES)
+        done, self.stopped = [], []
+        with mock.patch.object(rt, '_mpv_get_properties', side_effect=lambda names: next(results)), \
+                mock.patch.object(rt.time_module, 'sleep'):
+            rt._watch_local_playback(self.URL, lambda percent, remaining: done.append((percent, remaining)),
+                                     on_stopped=self.stopped.append, stop_at_end=True, **options)
+        return done
+
+    def test_where_it_stopped_and_how_much_was_played_are_reported_for_an_address(self):
+        done = self.watch_stream([timed(100, 1320.0, path=self.URL), timed(102, 1320.0, path=self.URL), timed(104, 1320.0, path=self.URL), None])
+        self.assertEqual(len(done), 1)
+        self.assertAlmostEqual(done[0][0], 104 * 100 / 1320.0)
+        self.assertEqual((self.stopped[0]['position'], self.stopped[0]['duration'], self.stopped[0]['went_on_to']), (104.0, 1320.0, None))
+        self.assertAlmostEqual(self.stopped[0]['played'], 4.0)
+
+    def test_the_end_of_a_stream_quits_mpv_as_the_end_of_a_file_does(self):
+        with mock.patch.object(rt, '_mpv_ipc') as ipc:
+            done = self.watch_stream([timed(1300, 1320.0, path=self.URL), {**timed(1320, 1320.0, path=self.URL), 'eof-reached': True}])
+        self.assertEqual(done, [(100.0, 0.0)])
+        ipc.assert_called_once_with([['quit']])
+
+    def test_a_stream_that_never_played_ends_the_watch_having_seen_nothing(self):
+        done = self.watch_stream([{'path': None}, None])  # mpv went idle at once: a dead address
+        self.assertEqual((done, self.stopped[0]['position'], self.stopped[0]['played']), ([(None, None)], None, None))
+        self.assertFalse(rt.counts_as_watched(*done[0]))
+
+
 
 @unittest.skipUnless(__import__('shutil').which('mpv') and __import__('shutil').which('ffmpeg'), 'mpv and ffmpeg are not installed')
 class TestPlayStreamInARealMpv(unittest.TestCase):
@@ -1525,6 +1595,12 @@ class TestPlayStreamInARealMpv(unittest.TestCase):
         finally:
             conn.close()
 
+    def property_or_none(self, name):
+        try:
+            return self.property(name)
+        except OSError:
+            return None  # mpv is gone
+
     def subtitle_addresses(self):
         return [t.get('external-filename') for t in self.property('track-list') if t['type'] == 'sub']
 
@@ -1555,3 +1631,82 @@ class TestPlayStreamInARealMpv(unittest.TestCase):
         wait_until(lambda: self.requests, 5)
         self.assertFalse(wait_until(lambda: self.property('duration'), 2))
         self.assertTrue(all(path == '/index.m3u8' for path, _headers in self.requests), self.requests)
+
+    # docs/STREAM-PLAN.md, M2: from a place, and followed to where it stopped
+
+    def watch_quickly(self):
+        """The watcher of `play_stream` looks every 0.2 s here, not every 2; the answers are in `self.done` (on_finished) and
+        `self.stopped` (on_stopped). When the test ends mpv is quit and the watcher waited for, so that it does not outlive it
+        and look at the mpv of the next test."""
+        self.done, self.stopped, watchers = [], {}, []
+        original = rt._watch_local_playback
+
+        def quick(*args, **kwargs):
+            watchers.append(threading.current_thread())
+            return original(*args, poll=0.2, **kwargs)
+        patcher = mock.patch.object(rt, '_watch_local_playback', side_effect=quick)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        def end():
+            try:
+                rt._mpv_ipc([['quit']])
+            except Exception:
+                pass  # mpv is gone already
+            for thread in watchers:
+                thread.join(10)
+        self.addCleanup(end)
+
+    def watched(self, **more):
+        """Plays the stream, from the start the test gives, with the watcher of `play_stream`."""
+        self.watch_quickly()
+        return rt.play_stream(self.base + '/index.m3u8?t=1,2:3', 'Delta', headers={'Referer': self.REFERER, 'User-Agent': self.AGENT, 'X-Token': self.TOKEN},
+                              on_finished=lambda percent, remaining: self.done.append((percent, remaining)), on_stopped=self.stopped.update, **more)
+
+    def test_a_stream_starts_from_the_place_it_was_asked_to_and_mpv_calls_it_by_its_address(self):
+        self.assertTrue(self.watched(start=2.0))
+        self.assertTrue(wait_until(lambda: self.property('time-pos'), 8), self.requests)
+        self.assertGreaterEqual(self.property('time-pos'), 1.9)  # (not from 0)
+        self.assertEqual(self.property('path'), self.base + '/index.m3u8?t=1,2:3')
+
+    def test_without_a_start_it_plays_from_the_beginning(self):
+        self.assertTrue(self.watched())
+        self.assertTrue(wait_until(lambda: self.property('duration'), 8), self.requests)
+        self.assertLess(self.property('time-pos'), 1.5)
+
+    def test_the_watcher_reports_a_stream_that_was_watched_to_its_end_and_mpv_is_quit_there(self):
+        self.assertTrue(self.watched(start=1.0))
+        self.assertTrue(wait_until(lambda: self.done, 20), 'the watcher did not report')
+        percent, remaining = self.done[0]
+        self.assertGreaterEqual(percent, 90.0)
+        self.assertLess(remaining, 1.5)
+        self.assertTrue(rt.counts_as_watched(percent, remaining))
+        self.assertAlmostEqual(self.stopped['duration'], 4, delta=1)
+        self.assertGreater(self.stopped['position'], 3)
+        self.assertGreater(self.stopped['played'], 1)  # (what was played from the start, not what was skipped over)
+        self.assertIsNone(self.stopped['went_on_to'])
+        self.assertFalse(wait_until(lambda: self.property_or_none('duration') is not None, 1.5))  # mpv quit at the end of it
+
+    def test_a_stream_closed_part_way_says_where_and_does_not_count_as_watched(self):
+        import socket
+        self.assertTrue(self.watched(start=1.0))
+        self.assertTrue(wait_until(lambda: (self.property('time-pos') or 0) >= 1.5, 8))
+        conn = socket.socket(socket.AF_UNIX)
+        conn.connect(self.sock)
+        conn.sendall(self.json.dumps({'command': ['quit']}).encode() + b'\n')  # closed by the owner, as a click on mpv's x does
+        conn.close()
+        self.assertTrue(wait_until(lambda: self.done, 20), 'the watcher did not report')
+        self.assertIsNotNone(self.stopped['position'])
+        self.assertGreaterEqual(self.stopped['position'], 1.0)
+        self.assertLess(self.stopped['position'], 4.0)
+
+    def test_an_address_that_is_turned_away_ends_the_watch_having_seen_nothing(self):
+        self.watch_quickly()
+        patcher = mock.patch.object(rt, 'WATCH_LOAD_TIMEOUT_SECONDS', 3)  # (mpv 0.42 is idle again before the first look: its `path` is never seen, and a watcher gives up after this long)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.assertTrue(rt.play_stream(self.base + '/index.m3u8', 'Delta', headers={}, on_finished=lambda p, r: self.done.append((p, r)),
+                                       on_stopped=self.stopped.update))
+        self.assertTrue(wait_until(lambda: self.done, 20), 'the watcher did not report')
+        self.assertEqual(self.done, [(None, None)])
+        self.assertIsNone(self.stopped['position'])

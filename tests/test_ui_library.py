@@ -482,12 +482,66 @@ class TestTheHeader(LibraryCase):
 
 
 @REAL_GTK
+class TestTheWatchTabInStreamMode(LibraryCase):
+    """docs/STREAM-PLAN.md, M2: the default mode. The rows of Watch say what a click does, and nothing is downloaded."""
+
+    def setUp(self):
+        super().setUp()
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\n')  # (no mode=: stream is the default)
+        self.store.upsert_titles([title('tv', 5, 'Echo'), title('movie', 4, 'Delta')], 1.0)
+        self.store.mark('tv:5', 'track', 5.0, (1, 2))
+        self.store.mark('movie:4', 'track', 6.0)
+        self.store.set_follow('tv:5', {'imdb_id': None, 'status': 'Returning Series', 'next_air': '', 'seasons': [[1, 3], [2, 8]]}, 1.0)
+        self.store.set_page('tv:5', 'fsonline_one', 'https://site/echo', 'Echo', 1.0)
+        self.store.merge_episodes('tv:5', [site_episode(1, n) for n in (1, 2, 3)], (1, 2))
+        self.store.merge_episodes('movie:4', [{**site_episode(None, None, 'Delta'), 'season': None, 'episode': None}])
+        self.accordion = rt.LibraryAccordion(self.stub)
+        self.header, self.revealer = self.accordion.build()
+        self.stub._media_accordion = self.accordion
+        self.accordion.refresh()
+
+    def watch_rows(self):
+        return self.accordion.watch_listbox.get_children()
+
+    def test_a_row_says_stream_in_the_place_of_not_downloaded(self):
+        film, show = self.watch_rows()
+        self.assertEqual(label_texts(film), ['\u25cf', 'Delta', '- stream', '\u2661'])
+        self.assertEqual(label_texts(show), ['\u25cf', 'Echo - S01E02 Episode 2', '- stream'])
+
+    def test_a_failure_is_failed_on_the_row_in_place_with_its_sentence_in_the_hover(self):
+        film, show = self.watch_rows()
+        self.stub.library_streams['tv:5'] = ('failed', 'No source has this show.')
+        self.accordion.refresh_watch_rows()
+        self.assertEqual(self.watch_rows(), [film, show])  # the same rows, not made again
+        self.assertEqual(label_texts(show)[2], '- failed')
+        self.assertIn('Could not play it from the site: No source has this show.', show.get_tooltip_markup())
+
+    def test_while_the_site_is_asked_the_row_says_looking(self):
+        self.stub.library_streams['movie:4'] = ('looking', None)
+        self.accordion.refresh_watch_rows()
+        self.assertEqual(label_texts(self.watch_rows()[0])[2], '- Looking\u2026')
+
+    def test_building_the_popup_again_forgets_what_a_failure_said(self):
+        self.stub.library_streams['tv:5'] = ('failed', 'No source has this show.')
+        rt.LibraryAccordion(self.stub)
+        self.assertEqual(self.stub.library_streams, {})
+
+    def test_an_edit_of_the_mode_is_taken_at_the_next_look_without_a_restart(self):
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\nmode=save\n')
+        self.accordion.refresh_watch_rows()
+        self.assertEqual(label_texts(self.watch_rows()[1])[2], '- not downloaded')
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\nmode=stream\n')
+        self.accordion.refresh_watch_rows()
+        self.assertEqual(label_texts(self.watch_rows()[1])[2], '- stream')
+
+
+@REAL_GTK
 class TestTheWatchAndTrackTabs(LibraryCase):
     """Echo (a show, from S01E02, three episodes read) and Delta (a film a site has) are tracked; Foxtrot waits for a site."""
 
     def setUp(self):
         super().setUp()
-        self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\nmode=save\n')  # (the tests of the stream mode are in TestTheWatchTabInStreamMode)
         self.store.upsert_titles([title('tv', 5, 'Echo'), title('movie', 4, 'Delta'), title('tv', 8, 'Foxtrot')], 1.0)
         self.store.mark('tv:5', 'track', 5.0, (1, 2))
         self.store.mark('movie:4', 'track', 6.0)

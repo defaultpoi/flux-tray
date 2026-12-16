@@ -586,7 +586,7 @@ class TestMediaConfig(TmpConfigCase):
         self.assertEqual(rt.load_media_settings(),
                          {'path': os.path.expanduser('~/videos'), 'interval': 3600, 'ahead': 2, 'behind': None,
                           'grace': 24 * 3600, 'sleep': 0, 'ytdlp': [], 'screen': None,
-                          'omdb_key': None, 'tmdb_key': None, 'omdb_daily_limit': 1000})
+                          'omdb_key': None, 'tmdb_key': None, 'omdb_daily_limit': 1000, 'mode': 'stream'})
         self.assertEqual(rt.load_media_sources(), [])
 
     def test_defaults_without_a_config_file(self):
@@ -597,7 +597,7 @@ class TestMediaConfig(TmpConfigCase):
         self.conf('[movies]\npath=~/shows\ninterval=30\nahead=4\n')
         self.assertEqual(rt.load_media_settings(), {'path': os.path.expanduser('~/shows'), 'interval': 1800, 'ahead': 4,
                                                     'behind': None, 'grace': 24 * 3600, 'sleep': 0, 'ytdlp': [], 'screen': None,
-                                                    'omdb_key': None, 'tmdb_key': None, 'omdb_daily_limit': 1000})
+                                                    'omdb_key': None, 'tmdb_key': None, 'omdb_daily_limit': 1000, 'mode': 'stream'})
 
     def test_the_interval_has_a_minimum_and_ahead_a_range(self):
         self.conf('[movies]\ninterval=1\nahead=500\n')
@@ -682,12 +682,68 @@ class TestMediaConfig(TmpConfigCase):
     def test_the_template_documents_the_section(self):
         rt.ensure_config()
         text = open(rt.CONFIG_FILE).read()
-        for expected in ('[movies]', 'path=<folder>', 'ahead=<n>', 'tmdb_key=<API Read Access Token>', 'queue=<id of your TMDb list>'):
+        for expected in ('[movies]', 'mode=stream|save', 'path=<folder>', 'ahead=<n>', 'tmdb_key=<API Read Access Token>', 'queue=<id of your TMDb list>'):
             self.assertIn(expected, text)
         self.assertEqual(rt.load_media_sources(), [])  # its examples are comments
         self.assertNotIn('engine=', text)
         self.assertNotIn('discovery=', text)
         self.assertNotIn('[media]', text)  # not as a header, not in the comments of [podcasts]
+
+
+class TestTheMediaMode(TmpConfigCase):
+    """docs/STREAM-PLAN.md, M2: `mode=` of [movies] says whether a title is played from its site or downloaded."""
+
+    def mode(self, text):
+        self.conf(text)
+        return rt.load_media_settings()['mode']
+
+    def setUp(self):
+        super().setUp()
+        self.logs = []
+        patcher = mock.patch.object(rt, '_log', side_effect=self.logs.append)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        rt._unusable_media_modes.clear()
+        self.addCleanup(rt._unusable_media_modes.clear)
+
+    def test_the_default_is_stream_without_a_file_a_section_or_a_line(self):
+        self.assertEqual(rt.load_media_settings()['mode'], 'stream')  # no file
+        self.assertEqual(self.mode('[feeds]\nhttps://example.com/feed.xml\n'), 'stream')
+        self.assertEqual(self.mode('[movies]\nahead=3\n'), 'stream')
+        self.assertEqual(self.logs, [])
+
+    def test_the_two_words_are_read_whatever_their_capitals_and_what_stands_around_them(self):
+        for line, wanted in (('mode=save', 'save'), ('mode=stream', 'stream'), ('Mode = SAVE', 'save'), ('mode=  Stream  ', 'stream'),
+                             ('mode=save # downloads, as before', 'save')):
+            self.assertEqual(self.mode(f'[movies]\n{line}\n'), wanted, line)
+        self.assertEqual(rt.DEFAULT_MEDIA_MODE, 'stream')
+        self.assertEqual(rt.MEDIA_MODES, ('stream', 'save'))
+
+    def test_a_value_that_is_neither_word_is_stream_and_the_log_says_so_once_for_each_value(self):
+        for _ in range(3):
+            self.assertEqual(self.mode('[movies]\nmode=download\n'), 'stream')
+        self.assertEqual(len(self.logs), 1, self.logs)
+        self.assertIn('mode=download', self.logs[0])
+        self.assertIn('stream', self.logs[0])
+        self.assertEqual(self.mode('[movies]\nmode=\n'), 'stream')  # (an empty value is not a word either)
+        self.assertEqual(len(self.logs), 2, self.logs)
+        self.assertEqual(self.mode('[movies]\nmode=download\n'), 'stream')
+        self.assertEqual(len(self.logs), 2, self.logs)
+
+    def test_an_edit_of_the_file_is_read_at_once_without_a_restart(self):
+        self.assertEqual(self.mode('[movies]\nmode=save\n'), 'save')
+        self.assertEqual(self.mode('[movies]\nmode=stream\n'), 'stream')
+        self.assertEqual(self.mode('[movies]\nmode=save\nahead=1\n'), 'save')
+        self.assertEqual(rt.media_mode(), 'save')
+
+    def test_a_mode_line_of_another_section_is_not_this_setting(self):
+        self.assertEqual(self.mode('[podcasts]\nmode=save\n[movies]\nahead=1\n'), 'stream')
+
+    def test_a_new_file_says_what_the_setting_does_and_leaves_it_at_its_default(self):
+        rt.ensure_config()
+        text = open(rt.CONFIG_FILE).read()
+        self.assertIn('# mode=stream|save', text)
+        self.assertEqual(rt.load_media_settings()['mode'], 'stream')  # the line is a comment
 
 
 class TestTwitchQuality(TmpConfigCase):

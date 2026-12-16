@@ -32,6 +32,7 @@ from .rows import describe_media_error, duration_text
 
 REPLAY_LOOKING = 'Looking\u2026'  # what the row of a favourite says while its film is being found
 REPLAY_BROWSER = {'starting': 'Opening the browser window\u2026', 'waiting': 'Waiting for you: press play in the browser window'}
+STREAM_STAGE_OF = {REPLAY_LOOKING: 'looking', REPLAY_BROWSER['starting']: 'starting', REPLAY_BROWSER['waiting']: 'waiting'}  # the words `_stream_files` says, as the stages of a Watch row
 
 
 _NOT_HTTP = 'The source gave an address that is not an http or https one.'
@@ -59,6 +60,8 @@ class FollowingMixin:
         self._library_by_hand = set()  # (title key, episode id) whose browser window was not used: only a click tries it again
         self.library_replays = {}  # title key -> what the row of a favourite in Seen says of its replay (see `replay_favourite`)
         self._library_replaying = set()  # the favourites whose replay is going on: a click on one of them is ignored
+        self.library_streams = {}  # title key -> (stage, sentence) what the row of a title in Watch says of the click that plays it from its site (mode=stream, see `_stream_title`)
+        self._library_streaming = set()  # the titles of Watch whose episode is being got from the site: a click on one of them is ignored
         self.library_watch_now = {}  # title key -> what the row of a title in Find says of its watch now (see `watch_now`)
         self._library_watching_now = set()  # the titles of Find being looked for: a middle click on one of them is ignored
 
@@ -181,8 +184,13 @@ class FollowingMixin:
 
     def _plan_library_downloads(self):
         """Queues the next `ahead` episodes to watch of every title a site lists that are not on disk, counted from the one
-        that is playing when there is one: the episodes before it that were left unwatched (mpv's next skips one) are behind."""
-        ahead = load_media_settings()['ahead']
+        that is playing when there is one: the episodes before it that were left unwatched (mpv's next skips one) are behind.
+        In mode=stream nothing is planned and what waits in the queue is dropped; the download that runs finishes."""
+        settings = load_media_settings()
+        if settings['mode'] == 'stream':
+            self.library_queue.drop_waiting()
+            return
+        ahead = settings['ahead']
         if ahead <= 0:
             return
         jobs = []
@@ -240,7 +248,7 @@ class FollowingMixin:
             raise
         self._library_by_hand.discard((key, episode_id))
         store.set_file(key, episode_id, saved['video'], saved['subs'])
-        if is_media_playing(key):  # mpv is on this title: the new episode joins its playlist
+        if is_media_playing(key) and load_media_settings()['mode'] != 'stream':  # mpv is on this title: the new episode joins its playlist (not a stream's: the file would be played)
             mpv_append_playlist(saved['video'], self._library_play_title(key, episode), stop_at_end=True)
 
     def _library_files_from_browser(self, key, episode_id, request, control):
@@ -289,7 +297,7 @@ class FollowingMixin:
     def on_library_row_clicked(self, key):
         """Plays a title's next episode to watch (with the downloaded ones behind it as a playlist, for a show), from where
         it stopped; or, when it is not on disk, plays what has been downloaded of it so far if mpv can use that, else starts
-        downloading it at the front of the queue."""
+        downloading it at the front of the queue. In mode=stream it is played from its site instead (`_stream_title`)."""
         store = self.library
         waiting = store.next_unwatched(key, 1)
         if not waiting:
@@ -297,6 +305,9 @@ class FollowingMixin:
                 self.start_library_follow()  # never read, and failing: this is the retry
             return
         episode = waiting[0]
+        if load_media_settings()['mode'] == 'stream':
+            self._stream_title(key, episode)
+            return
         path, length, ready = episode['video'], None, self._library_file_ready(episode)
         if not ready:
             state = self.library_queue.state((key, episode['id']))
@@ -408,6 +419,73 @@ class FollowingMixin:
             self.library.clear_files(key, gone)
             GLib.idle_add(self._refresh_library_rows)
 
+    # ---- mode=stream: a title of Watch is played from its site -------------------------------
+
+    def _stream_title(self, key, episode):
+        """A click on a row of Watch in mode=stream (docs/STREAM-PLAN.md, M2): the episode to watch is looked up on its
+        provider and played from its site, from where it stopped. The work is in a thread (`_stream_thread`); the row says
+        `Looking\u2026` while it goes on (or what the browser window is at) and `failed`, with one sentence in its hover, if it
+        fails. False, and nothing done, when this title's episode is being got already."""
+        if key in self._library_streaming:
+            return False
+        self._library_streaming.add(key)
+        self._library_session = object()  # nothing that an earlier click started goes on to follow what this one plays
+        self._stream_say(key, 'looking')
+        threading.Thread(target=self._stream_thread, args=(key, episode['id']), daemon=True).start()
+        return True
+
+    def _stream_say(self, key, stage, sentence=None):
+        """What the row of the title in Watch says now (from any thread): a stage of `watching.STREAM_STAGES`, or `failed`
+        with the sentence that says why."""
+        self.library_streams[key] = (stage, sentence)
+        GLib.idle_add(self._refresh_library_rows)
+
+    def _stream_thread(self, key, episode_id):
+        try:
+            said = self._stream_episode(key, episode_id)
+        except Exception as error:  # the network, a plugin's bug: one sentence on the row, and no address in the log
+            _log(f'library: an episode could not be played from its site: {type(error).__name__}')
+            said = describe_media_error(error)
+        GLib.idle_add(self._stream_ended, key, said)
+
+    def _stream_ended(self, key, said):
+        self._library_streaming.discard(key)
+        if said:
+            self.library_streams[key] = ('failed', said)
+        else:
+            self.library_streams.pop(key, None)
+            if self.popup:
+                self.popup.hide()  # as a click on a row of Watch does for a file: the episode is in mpv's window
+        self._refresh_library_rows()
+        return False
+
+    def forget_stream_failures(self):
+        """A sentence that says why an episode could not be played from its site is shown until the popup is built again (it
+        is called then, by `LibraryAccordion`); a title that is still being looked for keeps its words."""
+        for key in [k for k in self.library_streams if k not in self._library_streaming]:
+            self.library_streams.pop(key, None)
+
+    def _stream_episode(self, key, episode_id):
+        """Plays an episode of a tracked title from its site: None when it was handed to mpv, else the sentence that says why
+        not. The way is the one of a favourite's replay (`_replay_resolve`, `_stream_files`, `_play_files`), but from where the
+        episode stopped, and followed as a file is: the watcher marks it watched, or keeps the place it stopped at
+        (`_on_library_played`)."""
+        store = self.library
+        episode = store.episode(key, episode_id)
+        if episode is None:
+            return 'This episode is not on the list any more.'
+        kind, found = self._replay_resolve(episode)
+        files = self._stream_files(kind, found, lambda text: self._stream_say(key, STREAM_STAGE_OF.get(text, 'looking')))
+        start, stopped = episode['resume'], {}
+        set_media_playing(key, episode_id)
+        said = self._play_files(files, self._library_play_title(key, episode), start=start, on_stopped=stopped.update,
+                                sleep_seconds=load_media_settings()['sleep'],
+                                on_finished=lambda percent, remaining: GLib.idle_add(
+                                    self._on_library_played, key, episode_id, percent, remaining, dict(stopped), start))
+        if said:
+            clear_media_playing(key, episode_id)
+        return said
+
     # ---- a favourite film is played again, from its site ----------------------------
 
     def replay_favourite(self, key):
@@ -501,15 +579,17 @@ class FollowingMixin:
         return self._files_of_caught_stream(caught, found)
 
     @staticmethod
-    def _play_files(files, name):
-        """Hands the files of `_stream_files` to mpv, from the start, under `name`: the version that suits the screen of a master
+    def _play_files(files, name, **watching):
+        """Hands the files of `_stream_files` to mpv, under `name`: the version that suits the screen of a master
         playlist, the provider's headers and its subtitles. None when mpv has them, else the sentence that says why not (an
-        address that is not http or https is not handed over at all)."""
+        address that is not http or https is not handed over at all). From the start, unless `watching` says where to start
+        from; it is what `play_stream` takes besides: that, and the callbacks and the sleep time of the watcher that follows
+        the stream."""
         headers = files['video'].get('headers')
         if not is_web_url(files['video']['url']):
             return _NOT_HTTP
         played = play_stream(variant_to_play(files['video']['url'], headers, media_target_size()), name,
-                             headers=headers, subs=files['subs'])
+                             headers=headers, subs=files['subs'], **watching)
         return None if played else _MPV_REFUSED
 
     def _replay_resolve(self, episode):
@@ -769,6 +849,8 @@ class FollowingMixin:
         busy = {k[0] for k, status in self.library_queue.states().items() if status.get('state') in ('queued', 'downloading')}
         keys = [key for key in self.library.watch_keys()
                 if is_listed_in_watch(counts.get(key, (0, 0, 0)), self.library.remove_at(key) is not None, key in busy)]
+        if load_media_settings()['mode'] == 'stream':
+            return keys  # nothing is ready first: nothing is downloaded
         ready = {key for key in keys if any(self._library_file_ready(e) for e in self.library.next_unwatched(key, 1))}
         return sorted(keys, key=lambda key: key not in ready)  # stable: the order of `watch_keys` stays within each
 
@@ -786,4 +868,5 @@ class FollowingMixin:
             title['title'], episode, counts, state,
             bool(episode) and self._library_file_ready(episode), is_media_playing(key), self.library_errors.get(key),
             duration_text(max(0.0, pending - now)) if pending is not None else '', store.last_watched(key),
-            store.total_episodes(key) if title['type'] == 'tv' else None, self._library_names(key)[1])
+            store.total_episodes(key) if title['type'] == 'tv' else None, self._library_names(key)[1],
+            mode=load_media_settings()['mode'], stream=self.library_streams.get(key))

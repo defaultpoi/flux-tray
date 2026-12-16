@@ -313,17 +313,24 @@ def mpv_stream_options(headers=None, subs=()):
     return options
 
 
-def play_stream(url, title, headers=None, subs=(), stop_at_end=True):
-    """Plays a stream from its address in the shared mpv window, from the start, under `title`, asking the way `headers` says
-    and with the subtitles in `subs` ([{'url', ...}], the first is shown). Nothing is saved: the stream is read as it plays.
-    With `stop_at_end` mpv stays on the last frame when it ends instead of going on to the next file. True when mpv took
-    it; False when mpv is not installed or would not start, or the address is not http(s): the headers would have no
-    meaning for another player, so there is no fallback to the desktop's default one."""
+def play_stream(url, title, headers=None, subs=(), stop_at_end=True, start=None, on_finished=None, on_stopped=None, sleep_seconds=0):
+    """Plays a stream from its address in the shared mpv window, under `title`, asking the way `headers` says and with the
+    subtitles in `subs` ([{'url', ...}], the first is shown). Nothing is saved: the stream is read as it plays. From the
+    start, or from `start` seconds in. With `stop_at_end` mpv stays on the last frame when it ends instead of going on to the
+    next file. With on_finished, a thread reports how far playback got, as it does for a file (see `_watch_local_playback`,
+    which also says what on_stopped and sleep_seconds do): it follows the stream by its address, the `path` mpv gives it.
+    True when mpv took it; False when mpv is not installed or would not start, or the address is not http(s): the headers
+    would have no meaning for another player, so there is no fallback to the desktop's default one."""
     if not shutil.which('mpv') or not is_web_url(url):
         return False
-    if not _load_in_mpv(url, title, stop_at_end=stop_at_end, extra_options=mpv_stream_options(headers, subs)):
+    if not _load_in_mpv(url, title, stop_at_end=stop_at_end, extra_options=mpv_stream_options(headers, subs),
+                        **({'start': start} if start else {})):
         return False
     _retire_stream()  # a live stream that was in the window has nothing left to serve
+    if on_finished:
+        threading.Thread(target=_watch_local_playback, args=(url, on_finished),
+                         kwargs={'on_stopped': on_stopped, 'sleep_seconds': sleep_seconds, **({'stop_at_end': True} if stop_at_end else {})},
+                         daemon=True).start()
     return True
 
 
