@@ -313,12 +313,15 @@ def mpv_stream_options(headers=None, subs=()):
     return options
 
 
-def play_stream(url, title, headers=None, subs=(), stop_at_end=True, start=None, on_finished=None, on_stopped=None, sleep_seconds=0):
+def play_stream(url, title, headers=None, subs=(), stop_at_end=True, start=None, on_finished=None, on_stopped=None, sleep_seconds=0,
+                follow=None):
     """Plays a stream from its address in the shared mpv window, under `title`, asking the way `headers` says and with the
     subtitles in `subs` ([{'url', ...}], the first is shown). Nothing is saved: the stream is read as it plays. From the
     start, or from `start` seconds in. With `stop_at_end` mpv stays on the last frame when it ends instead of going on to the
     next file. With on_finished, a thread reports how far playback got, as it does for a file (see `_watch_local_playback`,
-    which also says what on_stopped and sleep_seconds do): it follows the stream by its address, the `path` mpv gives it.
+    which also says what on_stopped and sleep_seconds do): it follows the stream by its address, the `path` mpv gives it. With
+    follow, the entry mpv goes on to by itself or by *next* (an entry appended with `mpv_append_stream`) is watched too when
+    follow(address) claims it, as for a file.
     True when mpv took it; False when mpv is not installed or would not start, or the address is not http(s): the headers
     would have no meaning for another player, so there is no fallback to the desktop's default one."""
     if not shutil.which('mpv') or not is_web_url(url):
@@ -329,9 +332,48 @@ def play_stream(url, title, headers=None, subs=(), stop_at_end=True, start=None,
     _retire_stream()  # a live stream that was in the window has nothing left to serve
     if on_finished:
         threading.Thread(target=_watch_local_playback, args=(url, on_finished),
-                         kwargs={'on_stopped': on_stopped, 'sleep_seconds': sleep_seconds, **({'stop_at_end': True} if stop_at_end else {})},
+                         kwargs={'on_stopped': on_stopped, 'sleep_seconds': sleep_seconds, **({'stop_at_end': True} if stop_at_end else {}),
+                                 **({'follow': follow} if follow else {})},
                          daemon=True).start()
     return True
+
+
+def mpv_append_stream(url, title, headers=None, subs=(), stop_at_end=True):
+    """Appends a stream to the shared mpv's playlist via IPC, to be asked for the way `headers` says and with the subtitles in
+    `subs`, as `play_stream` plays one (docs/STREAM-PLAN.md, M3). Everything that is the entry's own is an option of that
+    entry, as for `mpv_append_playlist`: its title, mpv staying on its last frame when it ends (`stop_at_end`, which the
+    watcher then quits mpv from) and the options of `mpv_stream_options`. There is no fallback to a plainer form: without
+    the headers the stream would not play. True when mpv took it; False when mpv is not reachable (one is never started
+    for this: there is nothing to append to) or the address is not http(s)."""
+    if not is_web_url(url):
+        return False
+    options = [f'force-media-title={_mpv_option_value(title)}'] + (['keep-open=always'] if stop_at_end else []) + mpv_stream_options(headers, subs)
+    index = [-1] if _mpv_loadfile_has_index() else []
+    return _mpv_ipc([['loadfile', url, 'append-play'] + index + [','.join(options)]])
+
+
+def mpv_playlist():
+    """The shared mpv's playlist as it is now, in order: [{'filename', 'current'}], `filename` being what each entry was loaded
+    from (the address of a stream) and `current` the entry mpv is on. (mpv's own `title` of an entry is not given: it is empty
+    for an entry that was appended with a title option; that title is what mpv shows once the entry plays.) None when mpv is
+    not reachable."""
+    values = _mpv_get_properties(['playlist'])
+    entries = values.get('playlist') if values else None
+    if not isinstance(entries, list):
+        return None
+    return [{'filename': entry.get('filename'), 'current': bool(entry.get('current'))} for entry in entries if isinstance(entry, dict)]
+
+
+def mpv_remove_entry(address):
+    """Takes the entry that has this address out of the shared mpv's playlist (`playlist-remove` of its index). Not the entry mpv
+    is on, which would end what plays: it stays. True when it was removed, False when there is no such entry, it is the
+    current one, or mpv is not reachable. Indexes do not move when mpv goes to another entry, only when entries are added or
+    removed, so a caller that is the only one to do that need not fear that a *next* pressed meanwhile changes what is removed."""
+    entries = mpv_playlist()
+    for index, entry in enumerate(entries or ()):
+        if entry['filename'] == address:
+            return False if entry['current'] else _mpv_ipc([['playlist-remove', index]])
+    return False
 
 
 def mpv_append_playlist(path, title, stop_at_end=False):

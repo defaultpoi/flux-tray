@@ -1438,6 +1438,12 @@ class TestPlayStream(unittest.TestCase):
         self.assertEqual(thread.call_args.kwargs['kwargs'], {'on_stopped': stopped, 'sleep_seconds': 1800, 'stop_at_end': True})
         thread.return_value.start.assert_called_once_with()
 
+    def test_a_follow_is_handed_to_the_watcher_so_that_it_goes_on_to_the_entries_that_follow(self):
+        follow = mock.Mock()
+        with mock.patch.object(rt.threading, 'Thread') as thread:
+            self.play(on_finished=mock.Mock(), follow=follow)
+        self.assertIs(thread.call_args.kwargs['kwargs']['follow'], follow)
+
     def test_the_watcher_follows_the_address_that_mpv_was_given_not_the_one_the_provider_gave(self):
         with mock.patch.object(rt.threading, 'Thread') as thread:
             self.play('https://h.example/variant-720.m3u8?t=1,2:3', on_finished=mock.Mock())
@@ -1489,6 +1495,126 @@ class TestWatchingAStreamByItsAddress(WatcherCase):
         self.assertEqual((done, self.stopped[0]['position'], self.stopped[0]['played']), ([(None, None)], None, None))
         self.assertFalse(rt.counts_as_watched(*done[0]))
 
+
+
+class TestAppendingAStream(unittest.TestCase):
+    """docs/STREAM-PLAN.md, M3: an entry of the playlist that is asked for the way a provider says, under its own title."""
+
+    REFERER = 'https://embed.example/player?id=1,2:3'
+
+    def setUp(self):
+        rt._mpv_version_cache.clear()
+        self.addCleanup(rt._mpv_version_cache.clear)
+
+    def append(self, version=(0, 42), url='https://h.example/v.m3u8?t=1,2:3', title='Echo \u00b7 S01E02 Name', answers=(True,), **kw):
+        rt._mpv_version_cache[:] = [version]
+        with mock.patch.object(rt, '_mpv_ipc', side_effect=list(answers)) as ipc:
+            result = rt.mpv_append_stream(url, title, **kw)
+        return result, [call.args[0] for call in ipc.call_args_list]
+
+    def test_the_entry_gets_its_title_its_end_and_the_options_of_a_stream_as_options_of_its_own(self):
+        subs = [{'url': 'https://s.example/ro.vtt?l=ro,x:y', 'lang': 'ro', 'ext': '.vtt'}]
+        result, calls = self.append(headers={'Referer': self.REFERER, 'X-Token': 'a,b:c'}, subs=subs)
+        self.assertTrue(result)
+        title = 'Echo \u00b7 S01E02 Name'
+        options = ','.join([f'force-media-title={rt._mpv_option_value(title)}', 'keep-open=always'] + rt.mpv_stream_options({'Referer': self.REFERER, 'X-Token': 'a,b:c'}, subs))
+        self.assertEqual(calls, [[['loadfile', 'https://h.example/v.m3u8?t=1,2:3', 'append-play', -1, options]]])
+        self.assertIn('ytdl=no', options)
+        self.assertIn(f'referrer={rt._mpv_option_value(self.REFERER)}', options)
+        self.assertIn('sub-files-append=' + rt._mpv_option_value('https://s.example/ro.vtt?l=ro,x:y'), options)
+
+    def test_an_mpv_older_than_0_38_gets_the_options_straight_after_the_flags(self):
+        _result, calls = self.append((0, 37))
+        self.assertEqual(calls[0][0][:3], ['loadfile', 'https://h.example/v.m3u8?t=1,2:3', 'append-play'])
+        self.assertTrue(calls[0][0][3].startswith('force-media-title='))
+        self.assertEqual(len(calls[0][0]), 4)
+
+    def test_without_stop_at_end_the_entry_goes_on_to_the_next_by_itself(self):
+        _result, calls = self.append(stop_at_end=False)
+        self.assertNotIn('keep-open', calls[0][0][-1])
+
+    def test_the_global_title_property_is_never_set(self):
+        _result, calls = self.append()
+        self.assertFalse([c for batch in calls for c in batch if c[0] == 'set_property'])
+
+    def test_a_refusal_is_not_met_with_a_plainer_form_that_would_play_without_the_headers(self):
+        result, calls = self.append(answers=(False, True))
+        self.assertFalse(result)
+        self.assertEqual(len(calls), 1)
+
+    def test_an_address_that_is_not_http_is_not_appended_and_mpv_is_not_asked(self):
+        for url in ('file:///etc/passwd', 'edl://x', '/tmp/a.mp4', ''):
+            result, calls = self.append(url=url)
+            self.assertFalse(result, url)
+            self.assertEqual(calls, [], url)
+
+    def test_no_mpv_is_started_for_it(self):
+        with mock.patch.object(rt, '_ensure_mpv') as ensure, mock.patch.object(rt, '_mpv_ipc', return_value=False):
+            self.assertFalse(rt.mpv_append_stream('https://h.example/v.m3u8', 'T'))
+        ensure.assert_not_called()
+
+
+class TestThePlaylistOfMpv(unittest.TestCase):
+    """docs/STREAM-PLAN.md, M3: reading mpv's playlist, and taking an entry out of it by its address."""
+
+    ENTRIES = [{'filename': 'https://h.example/1.m3u8', 'id': 1}, {'filename': 'https://h.example/2.m3u8', 'current': True, 'playing': True, 'title': 'Two', 'id': 2},
+               {'filename': 'https://h.example/3.m3u8', 'id': 3}]
+
+    def setUp(self):
+        import shutil
+        import tempfile
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        self.path = self.dir + '/mpv.sock'
+        patcher = mock.patch.object(rt, 'MPV_IPC_SOCKET', self.path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def serve(self, entries):
+        server = FakeMpvSocket(self.path, {'playlist': entries})
+        self.addCleanup(server.close)
+
+    def test_the_entries_come_back_in_order_with_the_one_mpv_is_on_flagged(self):
+        self.serve(self.ENTRIES)
+        self.assertEqual(rt.mpv_playlist(), [{'filename': 'https://h.example/1.m3u8', 'current': False},
+                                             {'filename': 'https://h.example/2.m3u8', 'current': True},
+                                             {'filename': 'https://h.example/3.m3u8', 'current': False}])
+
+    def test_an_empty_playlist_is_a_list_and_an_mpv_that_is_not_running_is_none(self):
+        self.serve([])
+        self.assertEqual(rt.mpv_playlist(), [])
+        with mock.patch.object(rt, 'MPV_IPC_SOCKET', self.dir + '/nobody.sock'):
+            self.assertIsNone(rt.mpv_playlist())
+
+    def test_an_answer_that_is_not_a_list_is_none(self):
+        self.serve('not a list')
+        self.assertIsNone(rt.mpv_playlist())
+
+    def remove(self, address, entries=None):
+        entries = self.ENTRIES if entries is None else entries
+        playlist = [{'filename': e['filename'], 'current': bool(e.get('current'))} for e in entries]
+        with mock.patch.object(rt, 'mpv_playlist', return_value=playlist), mock.patch.object(rt, '_mpv_ipc', return_value=True) as ipc:
+            return rt.mpv_remove_entry(address), [call.args[0] for call in ipc.call_args_list]
+
+    def test_an_entry_is_removed_by_its_index(self):
+        self.assertEqual(self.remove('https://h.example/1.m3u8'), (True, [[['playlist-remove', 0]]]))
+        self.assertEqual(self.remove('https://h.example/3.m3u8'), (True, [[['playlist-remove', 2]]]))
+
+    def test_the_entry_mpv_is_on_stays_removing_it_would_end_what_plays(self):
+        self.assertEqual(self.remove('https://h.example/2.m3u8'), (False, []))
+
+    def test_an_address_the_playlist_does_not_have_is_not_removed(self):
+        self.assertEqual(self.remove('https://h.example/9.m3u8'), (False, []))
+
+    def test_an_mpv_that_is_not_reachable_removes_nothing(self):
+        with mock.patch.object(rt, 'mpv_playlist', return_value=None), mock.patch.object(rt, '_mpv_ipc') as ipc:
+            self.assertFalse(rt.mpv_remove_entry('https://h.example/1.m3u8'))
+        ipc.assert_not_called()
+
+    def test_mpvs_answer_to_the_command_is_what_is_returned(self):
+        playlist = [{'filename': 'a', 'current': False}, {'filename': 'b', 'current': True}]
+        with mock.patch.object(rt, 'mpv_playlist', return_value=playlist), mock.patch.object(rt, '_mpv_ipc', return_value=False):
+            self.assertFalse(rt.mpv_remove_entry('a'))
 
 
 @unittest.skipUnless(__import__('shutil').which('mpv') and __import__('shutil').which('ffmpeg'), 'mpv and ffmpeg are not installed')
@@ -1710,3 +1836,105 @@ class TestPlayStreamInARealMpv(unittest.TestCase):
         self.assertTrue(wait_until(lambda: self.done, 20), 'the watcher did not report')
         self.assertEqual(self.done, [(None, None)])
         self.assertIsNone(self.stopped['position'])
+
+
+@unittest.skipUnless(__import__('shutil').which('mpv') and __import__('shutil').which('ffmpeg'), 'mpv and ffmpeg are not installed')
+class TestAStreamPlaylistInARealMpv(unittest.TestCase):
+    """docs/STREAM-PLAN.md, M3: the entries that are appended to mpv's playlist are asked for the way the site wants (it turns
+    any other client away), keep their own titles and subtitles, can be read back and removed, and a watcher follows mpv from one
+    to the next. Set up as `TestPlayStreamInARealMpv` is (the same clip and server, the sandbox's mpv)."""
+
+    REFERER = TestPlayStreamInARealMpv.REFERER
+    AGENT = TestPlayStreamInARealMpv.AGENT
+    TOKEN = TestPlayStreamInARealMpv.TOKEN
+
+    @classmethod
+    def setUpClass(cls):
+        TestPlayStreamInARealMpv.setUpClass.__func__(cls)
+
+    setUp = TestPlayStreamInARealMpv.setUp
+    property = TestPlayStreamInARealMpv.property
+    property_or_none = TestPlayStreamInARealMpv.property_or_none
+    subtitle_addresses = TestPlayStreamInARealMpv.subtitle_addresses
+    watch_quickly = TestPlayStreamInARealMpv.watch_quickly
+
+    def headers(self):
+        return {'Referer': self.REFERER, 'User-Agent': self.AGENT, 'X-Token': self.TOKEN}
+
+    def address(self, number):
+        return f'{self.base}/index.m3u8?t={number},{number}:{number}'
+
+    def start(self, **watching):
+        """Plays the first entry and appends two, the second with a subtitle: a list of three, the first playing."""
+        self.assertTrue(rt.play_stream(self.address(1), 'One', headers=self.headers(), **watching))
+        self.assertTrue(rt.mpv_append_stream(self.address(2), 'Two, 2: x', headers=self.headers(),
+                                             subs=[{'url': self.base + '/ro.vtt?l=ro,x:y', 'lang': 'ro', 'ext': '.vtt'}]))
+        self.assertTrue(rt.mpv_append_stream(self.address(3), 'Three', headers=self.headers()))
+
+    def flags(self):
+        return [(entry['filename'], entry['current']) for entry in rt.mpv_playlist()]
+
+    def press_next(self):
+        self.assertTrue(rt._mpv_ipc([['playlist-next']]))
+
+    def test_the_entries_are_in_order_each_plays_under_its_own_title_and_asked_the_way_the_site_wants(self):
+        self.start()
+        self.assertEqual(self.flags(), [(self.address(1), True), (self.address(2), False), (self.address(3), False)])
+        self.assertTrue(wait_until(lambda: self.property('duration'), 8), self.requests)
+        self.assertEqual(self.property('media-title'), 'One')
+        self.press_next()
+        self.assertTrue(wait_until(lambda: self.property('media-title') == 'Two, 2: x' and self.property('duration'), 8), self.requests)
+        self.assertEqual(self.flags(), [(self.address(1), False), (self.address(2), True), (self.address(3), False)])
+        self.assertTrue(wait_until(lambda: self.subtitle_addresses(), 8))
+        self.assertEqual(self.subtitle_addresses(), [self.base + '/ro.vtt?l=ro,x:y'])  # (the subtitle is the second entry's alone)
+        self.press_next()
+        self.assertTrue(wait_until(lambda: self.property('media-title') == 'Three' and self.property('duration'), 8), self.requests)
+        self.assertEqual(self.subtitle_addresses(), [])
+        paths = {path for path, _headers in self.requests}
+        self.assertTrue(any(p.endswith('.ts') for p in paths), paths)
+        for path, headers in self.requests:  # the playlists, the segments and the subtitle of every entry
+            self.assertEqual((headers.get('Referer'), headers.get('User-Agent'), headers.get('X-Token')),
+                             (self.REFERER, self.AGENT, self.TOKEN), path)
+
+    def test_an_entry_before_the_playing_one_is_removed_and_the_playing_one_is_not(self):
+        self.start()
+        self.press_next()
+        self.assertTrue(wait_until(lambda: self.property('media-title') == 'Two, 2: x' and self.property('duration'), 8))
+        self.assertTrue(rt.mpv_remove_entry(self.address(1)))
+        self.assertEqual(self.flags(), [(self.address(2), True), (self.address(3), False)])
+        self.assertFalse(rt.mpv_remove_entry(self.address(2)))  # (the one that plays stays)
+        self.assertEqual(self.flags(), [(self.address(2), True), (self.address(3), False)])
+        self.assertEqual(self.property('media-title'), 'Two, 2: x')  # and went on playing, not restarted
+        self.assertFalse(rt.mpv_remove_entry(self.address(9)))
+
+    def test_playing_a_stream_again_replaces_the_whole_playlist(self):
+        self.start()
+        self.assertTrue(rt.play_stream(self.address(4), 'Four', headers=self.headers()))
+        self.assertEqual(self.flags(), [(self.address(4), True)])
+
+    def test_the_watcher_follows_mpv_to_the_next_entry_and_mpv_is_quit_when_that_one_ends(self):
+        self.watch_quickly()
+        self.reports, self.claims = [], []
+
+        def claim(address):
+            self.claims.append(address)
+            return {'on_stopped': lambda info: self.reports.append(('stopped', address, info)),
+                    'on_finished': lambda percent, remaining: self.reports.append(('finished', address, percent, remaining))}
+        self.start(on_finished=lambda percent, remaining: self.reports.append(('finished', self.address(1), percent, remaining)),
+                   on_stopped=lambda info: self.reports.append(('stopped', self.address(1), info)), follow=claim)
+        self.assertTrue(wait_until(lambda: self.property('duration'), 8))
+        self.press_next()  # (the first entry is 4 s long: this is quick, as the owner's finger is not)
+        self.assertTrue(wait_until(lambda: [r for r in self.reports if r[0] == 'finished' and r[1] == self.address(2)], 25), self.reports)
+        self.assertEqual(self.claims, [self.address(2)])
+        first_stopped = next(r for r in self.reports if r[0] == 'stopped' and r[1] == self.address(1))
+        self.assertEqual(first_stopped[2]['went_on_to'], self.address(2))
+        second = next(r for r in self.reports if r[0] == 'finished' and r[1] == self.address(2))
+        self.assertGreaterEqual(second[2], 90.0)  # (it played to its end, and the third entry did not roll on)
+        self.assertFalse(wait_until(lambda: self.property_or_none('duration') is not None, 1.5))  # mpv quit there
+
+    def test_when_mpv_is_gone_nothing_can_be_read_appended_or_removed(self):
+        self.start()
+        rt._mpv_ipc([['quit']])
+        self.assertTrue(wait_until(lambda: self.property_or_none('duration') is None and rt.mpv_playlist() is None, 8))
+        self.assertFalse(rt.mpv_append_stream(self.address(4), 'Four', headers=self.headers()))
+        self.assertFalse(rt.mpv_remove_entry(self.address(1)))

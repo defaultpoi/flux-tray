@@ -2579,3 +2579,549 @@ class TestMeasuringTheScreen(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FakeMpvPlaylist:
+    """mpv's playlist as far as the window uses it. The four functions of the app that talk to mpv are these methods; what the
+    watcher does when mpv goes on is `StreamWindowCase.go_to`."""
+
+    def __init__(self):
+        self.entries, self.current, self.gone, self.refuses = [], None, False, False
+        self.played, self.appended, self.removed, self.asked = [], [], [], 0
+
+    def play(self, address, title, **kwargs):  # (play_stream: replaces the whole list)
+        self.played.append((address, title, kwargs))
+        self.entries, self.current = [address], 0
+        return True
+
+    def playlist(self):
+        self.asked += 1
+        if self.gone:
+            return None
+        return [{'filename': address, 'current': index == self.current} for index, address in enumerate(self.entries)]
+
+    def append(self, address, title, headers=None, subs=(), stop_at_end=True):
+        if self.gone or self.refuses:
+            return False
+        self.entries.append(address)
+        self.appended.append({'address': address, 'title': title, 'headers': headers, 'subs': subs, 'stop_at_end': stop_at_end})
+        return True
+
+    def remove(self, address):
+        if self.gone or address not in self.entries or self.entries.index(address) == self.current:
+            return False
+        index = self.entries.index(address)
+        self.entries.pop(index)
+        if index < self.current:
+            self.current -= 1
+        self.removed.append(address)
+        return True
+
+
+class StreamWindowCase(FollowingCase):
+    """docs/STREAM-PLAN.md, M3: a tracked show of seven episodes (four of the first season, three of the second) and a film, a
+    provider that resolves each to an address of its own, and a mpv that is a `FakeMpvPlaylist`. Stream mode, ahead 2, behind 1."""
+
+    NUMBERS = [(1, 1), (1, 2), (1, 3), (1, 4), (2, 1), (2, 2), (2, 3)]
+    HEADERS = {'Referer': 'https://embed.example/'}
+    SUBS = [{'url': 'https://cdn.example/ro.vtt', 'ext': '.vtt', 'lang': 'ro'}]
+
+    def setUp(self):
+        super().setUp()
+        self.settings.update(mode='stream', ahead=2, behind=1)
+        self.echo = self.track('tv', 5, 'Echo')
+        self.film = self.track('movie', 4, 'Delta')
+        self.resolved, self.failing, self.browser, self.threads = [], set(), set(), []
+        self.gated, self.gate, self.entered = set(), threading.Event(), threading.Event()
+        self.active = self.most_active = 0
+        self.known_at_append = []
+        self.registry.add('one', {'Echo': ECHO_PAGE, 'Delta': FILM_PAGE},
+                          {ECHO_PAGE: ('Echo (the site)', [site_episode(s, n, f'Echo (the site) S0{s}E0{n} Name {s}{n}') for s, n in self.NUMBERS]),
+                           FILM_PAGE: ('Delta', [film_episode()])}, resolve=self.resolve)
+        self.follow()
+        self.mpv = FakeMpvPlaylist()
+        for name, value in (('play_stream', self.mpv.play), ('mpv_playlist', self.mpv.playlist), ('mpv_remove_entry', self.mpv.remove),
+                            ('mpv_append_stream', self.append), ('variant_to_play', lambda url, headers=None, screen=None: url)):
+            patcher = mock.patch.object(rt, name, side_effect=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        real = threading.Thread  # (every thread the app starts is joined by `settle_threads`)
+
+        def started(*args, **kwargs):
+            thread = real(*args, **kwargs)
+            self.threads.append(thread)
+            return thread
+        patcher = mock.patch.object(rt.threading, 'Thread', side_effect=started)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for s, n in self.NUMBERS:
+            self.addCleanup(rt.clear_media_playing, self.echo, self.ident(s, n))
+        self.addCleanup(self.release)
+
+    def release(self):
+        self.gate.set()  # (a test that left the provider waiting must not leave its thread waiting)
+        self.settle_threads()
+
+    # -- the site
+
+    def ident(self, season, number):
+        return f'https://site.example/e/s{season}-e{number}'
+
+    def address(self, season, number):
+        return f'https://cdn.example/s{season}e{number}/master.m3u8'
+
+    def resolve(self, episode):
+        self.resolved.append(episode['id'])
+        self.active += 1
+        self.most_active = max(self.most_active, self.active)
+        try:
+            if episode['id'] in self.gated:
+                self.entered.set()
+                self.assertTrue(self.gate.wait(10), 'the test did not let the provider answer')
+            if episode['id'] in self.failing:
+                raise RuntimeError('boom at https://secret.example/token')
+            if episode['id'] in self.browser:
+                return {'browser': {'page': 'https://player.example/p', 'referer': ECHO_PAGE}, 'subs': []}
+            if episode['id'] == FILM_PAGE:
+                return {'video': {'url': 'https://cdn.example/film/master.m3u8', 'headers': self.HEADERS}, 'subs': []}
+            return {'video': {'url': self.address(episode['season'], episode['episode']), 'headers': self.HEADERS}, 'subs': list(self.SUBS)}
+        finally:
+            self.active -= 1
+
+    def append(self, address, title, **kwargs):
+        self.known_at_append.append(self.session().episode_of(address) is not None)  # (is the address the session's before mpv has it?)
+        return self.mpv.append(address, title, **kwargs)
+
+    # -- the clicks and the watcher
+
+    def session(self):
+        return self.stub._library_session
+
+    def settle_threads(self):
+        done = 0
+        while done < len(self.threads):
+            self.threads[done].join(10)
+            self.assertFalse(self.threads[done].is_alive(), 'a thread of the app did not end')
+            done += 1
+
+    def click(self, key=None):
+        self.stub.on_library_row_clicked(key or self.echo)
+        end = time.time() + 5
+        while time.time() < end and not any(function == self.stub._stream_ended for function, _args in self.idle):
+            time.sleep(0.01)
+        self.run_idle()
+        self.settle_threads()
+
+    def labels(self):
+        return [address.split('/')[3] for address in self.mpv.entries]
+
+    def go_to(self, index, percent=10.0, remaining=900.0, **info):
+        """mpv goes to another entry (*next*, *previous*, or by itself) and the watcher does as `_watch_local_playback` does: it
+        reports the entry that was left, with where mpv went, and asks to follow the entry it went to. Returns what was claimed."""
+        address = self.mpv.entries[index]
+        stopped, finished = self.watching()
+        if stopped:
+            stopped({'went_on_to': address, 'position': 100.0, 'duration': 1320.0, 'played': 100.0, **info})
+        finished(percent, remaining)
+        self.mpv.current = index
+        claimed = self.mpv.played[-1][2]['follow'](address)
+        self.on = (claimed['on_stopped'], claimed['on_finished']) if claimed else None
+        self.run_idle()
+        self.settle_threads()
+        return claimed
+
+    def watching(self):
+        return self.on if getattr(self, 'on', None) else (self.mpv.played[-1][2]['on_stopped'], self.mpv.played[-1][2]['on_finished'])
+
+    def watched(self, season, number):
+        return self.store.episode(self.echo, self.ident(season, number))['played'] is not None
+
+
+class TestTheStreamWindow(StreamWindowCase):
+    # -- what a click puts in mpv's list
+
+    def test_a_click_puts_the_next_episodes_after_the_one_played_in_order_and_one_at_a_time(self):
+        self.click()
+        self.assertEqual(self.labels(), ['s1e1', 's1e2', 's1e3'])
+        self.assertEqual(self.resolved, [self.ident(1, 1), self.ident(1, 2), self.ident(1, 3)])
+        self.assertEqual(self.most_active, 1)
+        self.assertEqual([a['title'] for a in self.mpv.appended], ['Echo \u00b7 S01E02 Name 12', 'Echo \u00b7 S01E03 Name 13'])
+        for appended in self.mpv.appended:  # (asked for the way the site wants, with its subtitles, and stopped at its end)
+            self.assertEqual((appended['headers'], appended['subs'], appended['stop_at_end']), (self.HEADERS, self.SUBS, True))
+        self.assertEqual(self.mpv.removed, [])
+
+    def test_the_session_knows_an_address_before_mpv_is_given_it_the_watcher_is_quick(self):
+        known = []
+        original = self.mpv.play
+        self.mpv.play = lambda address, title, **kw: (known.append(self.session().episode_of(address)), original(address, title, **kw))[1]
+        patcher = mock.patch.object(rt, 'play_stream', side_effect=lambda *a, **k: self.mpv.play(*a, **k))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.click()
+        self.assertEqual(known, [self.ident(1, 1)])
+        self.assertEqual(self.known_at_append, [True, True])
+
+    def test_the_window_is_not_waited_for_the_click_is_answered_while_the_next_episodes_are_still_being_looked_up(self):
+        self.gated = {self.ident(1, 2)}
+        self.gate.clear()
+        self.stub.on_library_row_clicked(self.echo)
+        end = time.time() + 5
+        while time.time() < end and not any(function == self.stub._stream_ended for function, _args in self.idle):
+            time.sleep(0.01)
+        self.assertTrue(self.entered.wait(5))
+        self.run_idle()
+        self.stub.popup.hide.assert_called_once_with()  # (the popup is closed, mpv plays the first)
+        self.assertEqual(self.labels(), ['s1e1'])
+        self.gate.set()
+        self.settle_threads()
+        self.assertEqual(self.labels(), ['s1e1', 's1e2', 's1e3'])
+
+    def test_with_ahead_zero_and_no_behind_mpv_is_not_even_asked_for_its_list(self):
+        self.settings.update(ahead=0, behind=None)
+        self.click()
+        self.assertEqual((self.labels(), self.resolved, self.mpv.asked), (['s1e1'], [self.ident(1, 1)], 0))
+
+    def test_a_film_is_one_entry_and_nothing_follows_it(self):
+        self.click(self.film)
+        self.assertEqual(self.mpv.entries, ['https://cdn.example/film/master.m3u8'])
+        self.assertEqual((self.mpv.appended, self.resolved), ([], [FILM_PAGE]))
+
+    def test_the_end_of_a_season_is_crossed(self):
+        for number in (1, 2, 3):
+            self.store.mark_watched(self.echo, self.ident(1, number), 1.0)
+        self.click()
+        self.assertEqual(self.labels(), ['s1e4', 's2e1', 's2e2'])
+
+    # -- going on
+
+    def test_the_window_slides_as_the_owner_goes_on_and_the_oldest_before_it_is_taken_out(self):
+        self.click()
+        self.go_to(1)  # next: 3 and 4 after it, 1 before it
+        self.assertEqual(self.labels(), ['s1e1', 's1e2', 's1e3', 's1e4'])
+        self.go_to(2)  # next again: the list of the owner's example, 2 3 4 5 with 3 playing
+        self.assertEqual(self.labels(), ['s1e2', 's1e3', 's1e4', 's2e1'])
+        self.assertEqual(self.mpv.current, 1)
+        self.go_to(2)  # and on, across the end of the season
+        self.assertEqual(self.labels(), ['s1e3', 's1e4', 's2e1', 's2e2'])
+        self.assertEqual(self.mpv.removed, [self.address(1, 1), self.address(1, 2)])
+        self.assertEqual(self.resolved, [self.ident(*n) for n in ((1, 1), (1, 2), (1, 3), (1, 4), (2, 1), (2, 2))])  # (each asked once)
+
+    def test_what_was_left_for_a_later_one_is_watched_whatever_of_it_was_seen_and_the_row_follows_mpv(self):
+        self.click()
+        self.assertEqual(rt.playing_media_episode(self.echo), self.ident(1, 1))
+        self.go_to(1, percent=3.0, remaining=1200.0)
+        self.assertTrue(self.watched(1, 1))
+        self.assertFalse(self.watched(1, 2))
+        self.assertEqual(rt.playing_media_episode(self.echo), self.ident(1, 2))
+
+    def test_without_behind_nothing_is_ever_taken_out(self):
+        self.settings['behind'] = None
+        self.click()
+        self.go_to(1)
+        self.go_to(2)
+        self.assertEqual(self.labels(), ['s1e1', 's1e2', 's1e3', 's1e4', 's2e1'])
+        self.assertEqual(self.mpv.removed, [])
+
+    def test_ahead_and_behind_are_read_again_at_every_move_no_restart_is_needed(self):
+        self.click()
+        self.settings['ahead'] = 3
+        self.go_to(1)
+        self.assertEqual(self.labels(), ['s1e1', 's1e2', 's1e3', 's1e4', 's2e1'])
+        self.settings['behind'] = 0
+        self.go_to(2)
+        self.assertEqual(self.labels(), ['s1e3', 's1e4', 's2e1', 's2e2'])
+
+    def test_no_episode_is_put_in_twice_whatever_the_passes(self):
+        self.click()
+        self.go_to(1)
+        self.go_to(2)
+        session = self.session()
+        for _ in range(3):
+            self.stub._stream_window_pass(session)
+        self.assertEqual(len(set(self.mpv.entries)), len(self.mpv.entries))
+        self.assertEqual(len(set(self.resolved)), len(self.resolved))
+
+    def test_a_previous_appends_nothing_and_takes_nothing_out_and_the_one_it_left_keeps_its_place(self):
+        self.click()
+        self.go_to(1)
+        self.go_to(2)  # 2 3 4 5, the third of them (s1e3) playing
+        before = (list(self.mpv.entries), list(self.mpv.removed), len(self.resolved))
+        claimed = self.go_to(0, position=300.0, duration=1320.0, played=300.0)  # previous: s1e2, which was watched
+        self.assertEqual((list(self.mpv.entries), list(self.mpv.removed), len(self.resolved)), before)
+        self.assertIsNone(claimed['on_stopped'])  # (played untracked: no mark, no place)
+        self.assertFalse(self.watched(1, 3))  # s1e3 stays to watch ...
+        self.assertIsNotNone(self.store.episode(self.echo, self.ident(1, 3))['resume'])  # ... at its place
+        self.assertTrue(self.watched(1, 2))
+        self.assertFalse(rt.is_media_playing(self.echo))
+        claimed = self.go_to(1)  # next again: s1e3 is followed once more, with a watcher that records
+        self.assertIsNotNone(claimed['on_stopped'])
+        self.assertEqual(rt.playing_media_episode(self.echo), self.ident(1, 3))
+        self.assertEqual((list(self.mpv.entries), len(self.resolved)), (before[0], before[2]))
+        self.go_to(2, percent=99.0, remaining=5.0)  # s1e3 is played through (and left for s1e4)
+        self.assertTrue(self.watched(1, 3))
+        self.assertEqual(self.labels(), ['s1e3', 's1e4', 's2e1', 's2e2'])
+
+    # -- what is left out
+
+    def test_an_episode_that_asks_for_a_browser_window_or_fails_is_left_out_and_the_next_takes_its_place(self):
+        self.browser, self.failing = {self.ident(1, 2)}, {self.ident(1, 3)}
+        self.click()
+        self.assertEqual(self.labels(), ['s1e1', 's1e4', 's2e1'])
+        logs = ' '.join(self.logs)
+        self.assertIn('RuntimeError', logs)
+        self.assertNotIn('secret.example', logs)
+        self.assertNotIn('cdn.example', logs)
+        self.go_to(1)  # the left out ones are not asked again by this session, at every move
+        self.assertEqual(self.resolved.count(self.ident(1, 2)), 1)
+        self.assertEqual(self.resolved.count(self.ident(1, 3)), 1)
+        self.assertEqual(self.labels(), ['s1e1', 's1e4', 's2e1', 's2e2'])
+        self.assertFalse(self.watched(1, 2) or self.watched(1, 3))  # (they are still to watch)
+
+    # -- what is not the session's any more
+
+    def test_an_entry_that_is_not_the_sessions_is_not_followed_and_neither_is_one_of_an_older_click(self):
+        self.click()
+        follow = self.mpv.played[-1][2]['follow']
+        self.assertIsNone(follow('https://other.example/something.m3u8'))
+        self.assertTrue(follow(self.address(1, 2)))
+        self.stub._library_session = object()  # (another click took over)
+        self.assertIsNone(follow(self.address(1, 2)))
+
+    def test_a_pass_of_a_click_that_another_has_replaced_appends_nothing(self):
+        self.gated = {self.ident(1, 2)}
+        self.gate.clear()
+        self.stub.on_library_row_clicked(self.echo)
+        self.assertTrue(self.entered.wait(5))
+        self.stub._library_session = object()
+        self.gate.set()
+        self.settle_threads()
+        self.run_idle()
+        self.assertEqual((self.mpv.entries, self.mpv.appended), ([self.address(1, 1)], []))
+
+    def test_when_the_mode_is_save_again_nothing_more_is_put_in_the_list(self):
+        self.click()
+        self.settings['mode'] = 'save'
+        self.go_to(1)
+        self.assertEqual(self.labels(), ['s1e1', 's1e2', 's1e3'])
+
+    # -- mpv
+
+    def test_when_mpv_is_gone_nothing_is_asked_of_the_sites(self):
+        self.click()
+        asked = len(self.resolved)
+        self.mpv.gone = True
+        self.stub._stream_window_pass(self.session())
+        self.assertEqual(len(self.resolved), asked)
+
+    def test_an_append_that_mpv_refuses_ends_the_pass_and_is_not_held_against_the_episode(self):
+        self.mpv.refuses = True
+        self.click()
+        self.assertEqual((self.labels(), self.resolved), (['s1e1'], [self.ident(1, 1), self.ident(1, 2)]))  # (the second was not asked)
+        self.assertEqual(self.session().skipped, set())
+        self.assertIsNone(self.session().episode_of(self.address(1, 2)))
+        self.mpv.refuses = False
+        self.stub._stream_window_pass(self.session())
+        self.assertEqual(self.labels(), ['s1e1', 's1e2', 's1e3'])
+
+    def test_an_entry_is_not_appended_to_an_mpv_that_went_idle_while_the_site_was_asked(self):
+        self.gated = {self.ident(1, 2)}
+        self.gate.clear()
+        self.stub.on_library_row_clicked(self.echo)
+        self.assertTrue(self.entered.wait(5))
+        self.mpv.current = None  # (the first stream failed: mpv is on nothing; appending would start the new entry on its own)
+        self.gate.set()
+        self.settle_threads()
+        self.run_idle()
+        self.assertEqual((self.mpv.entries, self.mpv.appended, self.resolved), ([self.address(1, 1)], [], [self.ident(1, 1), self.ident(1, 2)]))
+        self.assertEqual(self.session().skipped, set())  # (the episode is not held against: a later pass may ask for it)
+
+    def test_an_entry_is_not_appended_to_an_mpv_that_quit_while_the_site_was_asked_and_that_is_no_error(self):
+        self.gated = {self.ident(1, 2)}
+        self.gate.clear()
+        self.stub.on_library_row_clicked(self.echo)
+        self.assertTrue(self.entered.wait(5))
+        self.mpv.gone = True
+        self.gate.set()
+        self.settle_threads()
+        self.run_idle()
+        self.assertEqual((self.mpv.appended, self.known_at_append), ([], []))  # (mpv was not asked to take it)
+        self.assertEqual(self.logs, [])  # (and nothing went wrong in the thread)
+
+    def test_when_mpv_plays_something_else_the_window_is_left_alone(self):
+        self.click()
+        self.mpv.entries.insert(0, 'https://other.example/live.m3u8')
+        self.mpv.current = 0
+        asked = len(self.resolved)
+        self.stub._stream_window_pass(self.session())
+        self.assertEqual((len(self.resolved), self.mpv.removed), (asked, []))
+
+    # -- the thread
+
+    def test_a_request_made_while_the_window_is_being_made_is_not_lost(self):
+        self.gated = {self.ident(1, 2)}
+        self.gate.clear()
+        passes = []
+        original = self.stub._stream_window_pass
+        patcher = mock.patch.object(self.stub, '_stream_window_pass', side_effect=lambda session: (passes.append(session), original(session))[1])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.stub.on_library_row_clicked(self.echo)
+        self.assertTrue(self.entered.wait(5))
+        session = self.session()
+        self.stub._stream_window_start(session)  # (a move, while the first pass waits for the site)
+        self.assertTrue(session.again)
+        self.gate.set()
+        self.settle_threads()
+        self.run_idle()
+        self.assertFalse(session.running)
+        self.assertEqual(len(passes), 2)  # (the first pass, and the one that was asked for meanwhile)
+        self.assertEqual(self.labels(), ['s1e1', 's1e2', 's1e3'])
+
+    def test_a_pass_that_fails_is_logged_without_an_address_and_the_thread_ends(self):
+        self.click()
+        with mock.patch.object(rt, 'plan_window', side_effect=RuntimeError('boom at https://secret.example/x')):
+            self.stub._stream_window_start(self.session())
+            self.settle_threads()
+        self.assertFalse(self.session().running)
+        self.assertTrue(any('the stream playlist could not be kept: RuntimeError' in line for line in self.logs))
+        self.assertFalse(any('secret.example' in line for line in self.logs))
+
+
+@unittest.skipUnless(shutil.which('mpv') and shutil.which('ffmpeg'), 'mpv and ffmpeg are not installed')
+class TestTheStreamWindowInARealMpv(FollowingCase):
+    """M3 with nothing mocked but the provider and the clock of the watcher: a click puts the next episodes in a real mpv, served
+    only to the right headers, and as the owner goes on (`playlist-next`) the window slides: the entry before the one that plays
+    is taken out, the next one is looked up and put at the end, the row and the marks follow, and a *previous* changes nothing."""
+
+    REFERER, AGENT, TOKEN = (test_playback.TestPlayStreamInARealMpv.REFERER, test_playback.TestPlayStreamInARealMpv.AGENT,
+                             test_playback.TestPlayStreamInARealMpv.TOKEN)
+    property = test_playback.TestPlayStreamInARealMpv.property
+    property_or_none = test_playback.TestPlayStreamInARealMpv.property_or_none
+
+    @classmethod
+    def setUpClass(cls):
+        test_playback.TestPlayStreamInARealMpv.setUpClass.__func__(cls)
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=duration=60:size=160x90:rate=10', '-f', 'lavfi',  # (60 s: the
+                        '-i', 'sine=frequency=440:duration=60', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '10',  # owner's
+                        '-c:a', 'aac', '-shortest', '-f', 'hls', '-hls_time', '2', '-hls_list_size', '0', '-hls_playlist_type', 'vod',  # finger is slow)
+                        os.path.join(cls.dir, 'long.m3u8')], check=True)
+        for name in os.listdir(cls.dir):
+            if name.startswith('long'):
+                with open(os.path.join(cls.dir, name), 'rb') as served:
+                    cls.files['/' + name] = served.read()
+
+    def setUp(self):
+        super().setUp()
+        test_playback.TestPlayStreamInARealMpv.setUp(self)  # the mpv, the socket, the requests the server has seen
+        self.settings.update(mode='stream', ahead=2, behind=1)
+        self.echo = self.track('tv', 5, 'Echo')
+        headers = {'Referer': self.REFERER, 'User-Agent': self.AGENT, 'X-Token': self.TOKEN}
+        self.asked = []
+
+        def resolve(episode):
+            self.asked.append(episode['id'])
+            return {'video': {'url': f'{self.base}/long.m3u8?e={episode["episode"]}', 'headers': headers}, 'subs': []}  # (an address of its own)
+        self.registry.add('one', {'Echo': ECHO_PAGE},
+                          {ECHO_PAGE: ('Echo (the site)', [site_episode(1, n, f'Echo (the site) S01E0{n} Name {n}') for n in (1, 2, 3, 4, 5, 6)])},
+                          resolve=resolve)
+        self.follow()
+        for number in range(1, 7):
+            self.addCleanup(rt.clear_media_playing, self.echo, self.ident(number))
+        self.watchers = []
+        original = rt._watch_local_playback  # (the watcher looks every 0.2 s here, not every 2)
+
+        def quick(*args, **kwargs):
+            self.watchers.append(threading.current_thread())
+            return original(*args, poll=0.2, **kwargs)
+        patcher = mock.patch.object(rt, '_watch_local_playback', side_effect=quick)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.end_the_watchers)
+
+    def ident(self, number):
+        return f'https://site.example/e/s1-e{number}'
+
+    def address(self, number):
+        return f'{self.base}/long.m3u8?e={number}'
+
+    def end_the_watchers(self):
+        try:
+            rt._mpv_ipc([['quit']])
+        except Exception:
+            pass  # mpv is gone already
+        for thread in self.watchers:
+            thread.join(10)
+
+    def entries(self):
+        return [entry['filename'] for entry in rt.mpv_playlist() or []]
+
+    def pump(self, condition, timeout=20):
+        """What the watcher and the window hand to the main loop is run here until `condition` holds."""
+        end = time.time() + timeout
+        while time.time() < end:
+            self.run_idle()
+            if condition():
+                return True
+            time.sleep(0.05)
+        self.run_idle()
+        return bool(condition())
+
+    def press(self, command):
+        self.assertTrue(rt._mpv_ipc([[command]]))
+
+    def title_is(self, title):
+        return lambda: self.property_or_none('media-title') == title and self.property_or_none('duration')
+
+    def watched(self, number):
+        return self.store.episode(self.echo, self.ident(number))['played'] is not None
+
+    def test_the_window_is_made_in_mpv_and_slides_as_the_owner_goes_on(self):
+        self.stub.on_library_row_clicked(self.echo)
+        self.assertTrue(self.pump(lambda: self.entries() == [self.address(n) for n in (1, 2, 3)]), (self.entries(), self.logs))
+        self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E01 Name 1'), 8), self.requests)
+        self.press('playlist-next')
+        self.assertTrue(self.pump(lambda: self.entries() == [self.address(n) for n in (1, 2, 3, 4)]), (self.entries(), self.logs))
+        self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E02 Name 2'), 8), self.requests)
+        self.assertTrue(self.watched(1))
+        self.assertEqual(rt.playing_media_episode(self.echo), self.ident(2))
+        self.press('playlist-next')  # the list of the owner's example: 2 3 4 5, the third of them playing
+        self.assertTrue(self.pump(lambda: self.entries() == [self.address(n) for n in (2, 3, 4, 5)]), (self.entries(), self.logs))
+        self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E03 Name 3'), 8), self.requests)
+        self.assertEqual(self.property('playlist-pos'), 1)
+        self.assertTrue(self.watched(2) and not self.watched(3))
+        self.assertEqual(self.asked, [self.ident(n) for n in (1, 2, 3, 4, 5)])  # (each episode was asked of its site once, in order)
+        for path, headers in self.requests:  # every entry's playlist and segments, asked the way the site wants
+            self.assertEqual((headers.get('Referer'), headers.get('User-Agent'), headers.get('X-Token')), (self.REFERER, self.AGENT, self.TOKEN), path)
+
+    def test_a_previous_changes_nothing_in_the_list_and_the_episode_it_left_keeps_its_place(self):
+        for name, value in (('RESUME_MIN_SECONDS', 1), ('RESUME_REWIND_SECONDS', 0.5)):  # (the clip is 60 s long; a place is kept after 20)
+            patcher = mock.patch.object(rt, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.stub.on_library_row_clicked(self.echo)
+        self.assertTrue(self.pump(lambda: self.entries() == [self.address(n) for n in (1, 2, 3)]), (self.entries(), self.logs))
+        self.press('playlist-next')
+        self.assertTrue(self.pump(lambda: self.entries() == [self.address(n) for n in (1, 2, 3, 4)]), (self.entries(), self.logs))
+        self.press('playlist-next')
+        window = [self.address(n) for n in (2, 3, 4, 5)]
+        self.assertTrue(self.pump(lambda: self.entries() == window), (self.entries(), self.logs))
+        self.assertTrue(wait_until(lambda: (self.property_or_none('time-pos') or 0) >= 1.5 and self.property_or_none('media-title') == 'Echo \u00b7 S01E03 Name 3', 8))
+        self.press('playlist-prev')
+        self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E02 Name 2'), 8), self.requests)
+        self.assertTrue(self.pump(lambda: not self.watched(3) and self.store.episode(self.echo, self.ident(3))['resume'] is not None), self.logs)
+        time.sleep(1.0)  # (a window that wrongly made itself again would have done it by now)
+        self.run_idle()
+        self.assertEqual(self.entries(), window)
+        self.assertEqual(self.asked, [self.ident(n) for n in (1, 2, 3, 4, 5)])
+        self.assertTrue(self.watched(2))  # (watched when it was left for the third: playing it again changes nothing)
+        self.press('playlist-next')  # forward again: the third is followed once more
+        self.assertTrue(self.pump(lambda: rt.playing_media_episode(self.echo) == self.ident(3)), self.logs)
+        self.assertEqual(self.entries(), window)
+
+    def test_a_click_while_another_title_plays_replaces_the_whole_list_and_the_old_window_stops(self):
+        self.stub.on_library_row_clicked(self.echo)
+        self.assertTrue(self.pump(lambda: len(self.entries()) == 3))
+        self.pump(lambda: False, 0.5)  # (the click is over: the title can be clicked again)
+        self.stub.on_library_row_clicked(self.echo)
+        self.assertTrue(self.pump(lambda: self.entries() == [self.address(n) for n in (1, 2, 3)] and self.asked.count(self.ident(1)) == 2))
+        self.assertEqual(self.property('playlist-count'), 3)  # (not six: the second click started the list again)

@@ -20,11 +20,12 @@ from ..links import is_web_url
 from ..log import _log
 from ..mediafiles import PLAY_PARTIAL_MIN_BYTES, clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files, resolve_files
 from ..playback import (
-    clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, play_media_file, play_stream,
-    playing_media_episode, resume_point, set_media_playing,
+    clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, mpv_append_stream, mpv_playlist, mpv_remove_entry,
+    play_media_file, play_stream, playing_media_episode, resume_point, set_media_playing,
 )
 from ..providers import NoProvider, episode_rows, find_page, normalize_files, normalize_resolution, normalize_saved
 from ..screen import media_target_size, remember_screen_size
+from ..streamwindow import StreamSession, plan_window
 from ..tmdb import TmdbError, read_follow
 from ..watching import is_listed_in_watch, watch_row_view
 from .rows import describe_media_error, duration_text
@@ -339,14 +340,15 @@ class FollowingMixin:
         for later, title in playlist[1:]:  # the first is playing; next goes on to the others
             mpv_append_playlist(later, title, stop_at_end=True)
 
-    def _on_library_played(self, key, episode_id, percent, remaining, info=None, start=None):
+    def _on_library_played(self, key, episode_id, percent, remaining, info=None, start=None, session=None):
         """Playback of an episode ended. `info` says where it stopped and how much of it was played (seeking over parts is
         not playing); `start` is where it carried on from, all of which counts as seen. Watched through: marked, and a film is
-        set to be removed. Otherwise the place is remembered for the next time."""
+        set to be removed. Otherwise the place is remembered for the next time. `session` is the one of a stream (mode=stream),
+        which knows which episode each address that mpv went on to was."""
         info = info or {}
         played, duration = info.get('played'), info.get('duration')
         fraction = (played + (start or 0.0)) / duration if isinstance(played, (int, float)) and duration else None
-        if counts_as_watched(percent, remaining, fraction) or self._library_left_for_a_later(key, episode_id, info.get('went_on_to')):
+        if counts_as_watched(percent, remaining, fraction) or self._library_left_for_a_later(key, episode_id, info.get('went_on_to'), session):
             self.mark_library_watched(key, episode_id)
             title = self.library.title(key)
             if title and title['type'] == 'movie':
@@ -357,14 +359,15 @@ class FollowingMixin:
         GLib.idle_add(self._refresh_library_rows)
         return False
 
-    def _library_left_for_a_later(self, key, episode_id, went_on_to):
+    def _library_left_for_a_later(self, key, episode_id, went_on_to, session=None):
         """True when mpv was taken from this episode to a later one of the same title (next was pressed, whatever of it was
-        seen): that counts as watching it. Going back to an earlier one, or to a file of another title, does not."""
+        seen): that counts as watching it. Going back to an earlier one, or to a file of another title, does not. The entry
+        mpv went on to is a file of the title, or, for a stream, an address of its `session`."""
         if not went_on_to:
             return False
         episodes = self.library.episodes(key)
         ids = [e['id'] for e in episodes]
-        later = next((e['id'] for e in episodes if e['video'] == went_on_to), None)
+        later = session.episode_of(went_on_to) if session is not None else next((e['id'] for e in episodes if e['video'] == went_on_to), None)
         return later is not None and episode_id in ids and ids.index(later) > ids.index(episode_id)
 
     def _follow_library_playback(self, key, session, new_path):
@@ -373,6 +376,8 @@ class FollowingMixin:
         is watched like the first. Returns what the watcher needs for that, or None for a file that is not ours."""
         if session is not self._library_session:
             return None
+        if isinstance(session, StreamSession):
+            return self._follow_stream_playback(session, new_path)
         found = next((e['id'] for e in self.library.next_unwatched(key, 10000) if e['video'] == new_path), None)
         if found is None:
             return None
@@ -383,10 +388,13 @@ class FollowingMixin:
                 'on_finished': lambda percent, remaining: GLib.idle_add(self._on_library_played, key, found, percent, remaining,
                                                                        dict(stopped), None)}
 
-    def _library_moved_on(self):
-        """mpv went on to another episode of a title by itself: the row says that one, and the downloads are counted from it."""
+    def _library_moved_on(self, session=None):
+        """mpv went on to another episode of a title by itself: the row says that one, and the downloads are counted from it. For
+        a stream (`session`, mode=stream) nothing is downloaded, and the window of its playlist is made again."""
         self._plan_library_downloads()
         self._refresh_library_rows()
+        if session is not None:
+            self._stream_window_start(session)
         return False
 
     def mark_library_watched(self, key, episode_id):
@@ -429,9 +437,9 @@ class FollowingMixin:
         if key in self._library_streaming:
             return False
         self._library_streaming.add(key)
-        self._library_session = object()  # nothing that an earlier click started goes on to follow what this one plays
+        session = self._library_session = StreamSession(key)  # nothing that an earlier click started goes on to follow what this one plays
         self._stream_say(key, 'looking')
-        threading.Thread(target=self._stream_thread, args=(key, episode['id']), daemon=True).start()
+        threading.Thread(target=self._stream_thread, args=(key, episode['id'], session), daemon=True).start()
         return True
 
     def _stream_say(self, key, stage, sentence=None):
@@ -440,13 +448,15 @@ class FollowingMixin:
         self.library_streams[key] = (stage, sentence)
         GLib.idle_add(self._refresh_library_rows)
 
-    def _stream_thread(self, key, episode_id):
+    def _stream_thread(self, key, episode_id, session=None):
         try:
-            said = self._stream_episode(key, episode_id)
+            said = self._stream_episode(key, episode_id, session)
         except Exception as error:  # the network, a plugin's bug: one sentence on the row, and no address in the log
             _log(f'library: an episode could not be played from its site: {type(error).__name__}')
             said = describe_media_error(error)
         GLib.idle_add(self._stream_ended, key, said)
+        if not said and session is not None:
+            self._stream_window_start(session)  # the click is answered: the next episodes are got meanwhile
 
     def _stream_ended(self, key, said):
         self._library_streaming.discard(key)
@@ -465,26 +475,126 @@ class FollowingMixin:
         for key in [k for k in self.library_streams if k not in self._library_streaming]:
             self.library_streams.pop(key, None)
 
-    def _stream_episode(self, key, episode_id):
+    def _stream_episode(self, key, episode_id, session=None):
         """Plays an episode of a tracked title from its site: None when it was handed to mpv, else the sentence that says why
         not. The way is the one of a favourite's replay (`_replay_resolve`, `_stream_files`, `_play_files`), but from where the
         episode stopped, and followed as a file is: the watcher marks it watched, or keeps the place it stopped at
-        (`_on_library_played`)."""
+        (`_on_library_played`), and follows mpv on to the entries of the window that is made after it (`_stream_window_pass`):
+        `session` keeps which address is which episode, and is told the address before mpv has it."""
         store = self.library
         episode = store.episode(key, episode_id)
         if episode is None:
             return 'This episode is not on the list any more.'
+        session = session if session is not None else StreamSession(key)
         kind, found = self._replay_resolve(episode)
         files = self._stream_files(kind, found, lambda text: self._stream_say(key, STREAM_STAGE_OF.get(text, 'looking')))
         start, stopped = episode['resume'], {}
         set_media_playing(key, episode_id)
-        said = self._play_files(files, self._library_play_title(key, episode), start=start, on_stopped=stopped.update,
-                                sleep_seconds=load_media_settings()['sleep'],
+        said = self._play_files(files, self._library_play_title(key, episode), known=lambda address: session.add(address, episode_id),
+                                start=start, on_stopped=stopped.update, sleep_seconds=load_media_settings()['sleep'],
                                 on_finished=lambda percent, remaining: GLib.idle_add(
-                                    self._on_library_played, key, episode_id, percent, remaining, dict(stopped), start))
+                                    self._on_library_played, key, episode_id, percent, remaining, dict(stopped), start, session),
+                                follow=lambda new_path: self._follow_library_playback(key, session, new_path))
         if said:
             clear_media_playing(key, episode_id)
         return said
+
+    # ---- mode=stream: the window of the playlist, `ahead` after the playing episode and `behind` before it ----------------
+
+    def _follow_stream_playback(self, session, new_path):
+        """Called by the watcher (a thread) when mpv went on, or back, to the entry at `new_path`. An entry of the session that
+        is still to watch is watched like the first (the place it stopped at is kept, it counts as watched when it is played
+        through); one that was watched is followed without marking or remembering anything, so that what comes after it is still
+        followed. The window is made again (`_library_moved_on`). None for an address that is not the session's: mpv plays
+        something else, and the watch ends."""
+        found = session.episode_of(new_path)
+        if found is None:
+            return None
+        GLib.idle_add(self._library_moved_on, session)
+        episode = self.library.episode(session.key, found)
+        if episode is None or episode['played'] is not None:
+            return {'on_stopped': None, 'on_finished': lambda percent, remaining: None}
+        set_media_playing(session.key, found)
+        stopped = {}
+        return {'on_stopped': stopped.update,
+                'on_finished': lambda percent, remaining: GLib.idle_add(self._on_library_played, session.key, found, percent, remaining,
+                                                                       dict(stopped), None, session)}
+
+    def _stream_window_start(self, session):
+        """Makes the window of the session's playlist in a thread, one at a time: a request made while it is being made is
+        not lost, the pass is run once more (as `start_library_follow` does for the passes over the titles)."""
+        with session.lock:
+            if session.running:
+                session.again = True
+                return
+            session.running = True
+        threading.Thread(target=self._stream_window_loop, args=(session,), daemon=True).start()
+
+    def _stream_window_loop(self, session):
+        while True:
+            with session.lock:
+                session.again = False
+            try:
+                self._stream_window_pass(session)
+            except Exception as error:  # a pass that fails must not end the thread silently; no address in the log
+                _log(f'library: the stream playlist could not be kept: {type(error).__name__}')
+            with session.lock:
+                if not session.again:
+                    session.running = False  # decided under the lock, so no request slips in unseen
+                    return
+
+    def _stream_window_pass(self, session):
+        """One look at mpv's playlist (docs/STREAM-PLAN.md, fork 6): the entries before the playing one beyond the `behind`
+        nearest to it are removed (none when `behind` is not set), then the next episodes to watch are looked up on their
+        provider and appended, one at a time, until `ahead` entries follow the playing one. Nothing is appended after a
+        *previous* (there are enough ahead) and nothing ahead is removed. Does nothing when the click that made `session` is
+        not the latest, when mpv plays something that is not the session's, or when the mode is not stream any more."""
+        settings = load_media_settings()
+        ahead, behind = settings['ahead'], settings['behind']
+        if session is not self._library_session or settings['mode'] != 'stream' or (ahead <= 0 and behind is None):
+            return
+        entries = mpv_playlist()
+        plan = plan_window(entries, session.addresses, ahead, behind) if entries is not None else None
+        if plan is None:
+            return
+        for address in plan['remove']:
+            mpv_remove_entry(address)
+        missing = plan['missing']
+        while missing > 0 and session is self._library_session:
+            taken = session.asked_for()  # (an episode that was left out is taken too, so the next one is asked for in its place)
+            episode = next((e for e in self.library.next_unwatched(session.key, len(taken) + 1, plan['last']) if e['id'] not in taken), None)
+            if episode is None:
+                return  # the title has no more episodes to watch
+            appended = self._stream_append(session, episode)
+            if appended is None:
+                return  # mpv would not take it (it is gone), or another click took over: nothing more is asked of the site
+            missing -= bool(appended)
+
+    def _stream_append(self, session, episode):
+        """Looks one episode up on its provider and appends it to mpv's playlist, with its title, headers and subtitles. True
+        when it was appended; False when it was left out (the provider failed or asks for a browser window, which must not open
+        while another episode plays; the next one takes its place in the count; the log has the kind of error and no address),
+        None when mpv would not take it, is not on an entry of the session any more, or another click has taken over meanwhile."""
+        try:
+            kind, found = self._replay_resolve(episode)
+            if kind == 'browser' or not is_web_url(found['video']['url']):
+                session.skipped.add(episode['id'])
+                _log('library: an episode that needs a browser window or has no web address is left out of the stream playlist')
+                return False
+            headers = found['video'].get('headers')
+            address = variant_to_play(found['video']['url'], headers, media_target_size())
+        except Exception as error:
+            session.skipped.add(episode['id'])
+            _log(f'library: an episode could not be put in the stream playlist: {type(error).__name__}')
+            return False
+        entries = mpv_playlist()  # looked up and asked for again: the site took seconds, and mpv may have changed in them
+        if session is not self._library_session or entries is None or plan_window(entries, session.addresses, 0, None) is None:
+            return None  # an mpv that is gone, or on something else, or on nothing (its stream failed): appending to one that is idle would start the entry
+        session.add(address, episode['id'])  # before mpv has it, as for the first one: the watcher is quick
+        if not mpv_append_stream(address, self._library_play_title(session.key, episode), headers=headers, subs=found['subs']):
+            session.forget(address)
+            return None
+        return True
 
     # ---- a favourite film is played again, from its site ----------------------------
 
@@ -579,17 +689,19 @@ class FollowingMixin:
         return self._files_of_caught_stream(caught, found)
 
     @staticmethod
-    def _play_files(files, name, **watching):
+    def _play_files(files, name, known=None, **watching):
         """Hands the files of `_stream_files` to mpv, under `name`: the version that suits the screen of a master
         playlist, the provider's headers and its subtitles. None when mpv has them, else the sentence that says why not (an
         address that is not http or https is not handed over at all). From the start, unless `watching` says where to start
         from; it is what `play_stream` takes besides: that, and the callbacks and the sleep time of the watcher that follows
-        the stream."""
+        the stream. `known(address)` is told the address that mpv is given, just before it is given it (the watcher is quick)."""
         headers = files['video'].get('headers')
         if not is_web_url(files['video']['url']):
             return _NOT_HTTP
-        played = play_stream(variant_to_play(files['video']['url'], headers, media_target_size()), name,
-                             headers=headers, subs=files['subs'], **watching)
+        address = variant_to_play(files['video']['url'], headers, media_target_size())
+        if known:
+            known(address)
+        played = play_stream(address, name, headers=headers, subs=files['subs'], **watching)
         return None if played else _MPV_REFUSED
 
     def _replay_resolve(self, episode):

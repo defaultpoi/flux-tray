@@ -1,6 +1,6 @@
 # Plan: `[movies]`, and a `mode` that plays from the site or saves
 
-Written 2026-12-14 against commit `0cf92d9`. M1 and M2 are built (`git log` has them); M3 is not. The change is over about 200 lines, so it is a plan first
+Written 2026-12-14 against commit `0cf92d9`. M1, M2 and M3 are built (`git log` has them). The change is over about 200 lines, so it is a plan first
 ([AGENTS.md](../AGENTS.md)); a fresh chat builds it one stage at a time, one commit each. The owner answered the forks of section 3 on
 2026-12-14: `go` (every default stands), and then changed his mind about one of them: stream mode keeps the `ahead` and `behind` of
 `[movies]`, as save mode does, both leaving out the playing episode (fork 6, a window of the playlist, not the whole season). No
@@ -149,6 +149,8 @@ nothing; `ahead=0`; a *previous* appends and removes nothing ahead; no double en
 failing one skipped and the next taking its place; the claim of an entry; a watched one played untracked while the one it was left from
 keeps its place; a film is one entry; the end of a season is crossed), FEATURES rows (a row for the stream mode; F27, F35, F69 and F70
 get their `Switch:` words), README, BACKLOG.
+
+**M3 as built (2026-12-17).** As planned, with these differences: the session and the window's arithmetic are a module of their own, `streamwindow.py` (`StreamSession`, `plan_window`: no GTK, no mpv), not part of `ui/following.py`; an entry that the watcher is handed and that was watched is *followed* without marking or remembering anything, rather than not followed, so that going back with *previous* and on again keeps what comes after it tracked and the window sliding (the plan's reading would have ended the watch at the first watched entry); the pass takes its candidates one at a time (`next_unwatched` after the last entry, those already asked for or left out excluded), because a batch fetched up front ran dry when two of its episodes were left out; and before each append mpv's list is read again, because the site takes seconds and an `append-play` to an mpv that has gone idle starts the entry by itself. `mpv_playlist()` gives each entry's `filename` and `current` only: mpv's own `title` of an entry appended with a title option is empty (the title shows as `media-title` once it plays). `playlist` and `playlist-remove` were run on a real mpv 0.37.0 and 0.42.0 (STATUS.md). What is left: a first stream that fails after later entries are in the list (BACKLOG).
 
 Each stage ends with `tools/check.sh` green and a real run (WORKFLOW.md), and with the owner's items in XFCE-VALIDATION.
 
