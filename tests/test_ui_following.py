@@ -3027,11 +3027,10 @@ class TestTheStreamWindowInARealMpv(FollowingCase):
         self.follow()
         for number in range(1, 7):
             self.addCleanup(rt.clear_media_playing, self.echo, self.ident(number))
-        self.watchers = []
+        self.threads_before = set(threading.enumerate())
         original = rt._watch_local_playback  # (the watcher looks every 0.2 s here, not every 2)
 
         def quick(*args, **kwargs):
-            self.watchers.append(threading.current_thread())
             return original(*args, poll=0.2, **kwargs)
         patcher = mock.patch.object(rt, '_watch_local_playback', side_effect=quick)
         patcher.start()
@@ -3049,8 +3048,14 @@ class TestTheStreamWindowInARealMpv(FollowingCase):
             rt._mpv_ipc([['quit']])
         except Exception:
             pass  # mpv is gone already
-        for thread in self.watchers:
-            thread.join(10)
+        joined = set()
+        while True:  # every thread the test started, and the ones those start: a click's `_stream_thread` starts its watcher as it ends,
+            late = [t for t in threading.enumerate() if t not in self.threads_before and t not in joined and t is not threading.current_thread()]
+            if not late:  # and one that outlived the test would hand its work to the next test's mpv and idle list
+                return
+            for thread in late:
+                thread.join(10)
+                joined.add(thread)
 
     def entries(self):
         return [entry['filename'] for entry in rt.mpv_playlist() or []]

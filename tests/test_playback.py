@@ -1231,7 +1231,8 @@ class TestLiveChannelKeysInARealMpv(unittest.TestCase):
         self.fail(f'mpv did not answer {args}')
 
     def right_bindings(self):
-        return sorted(b['cmd'] for b in self.command('get_property', 'input-bindings')['data'] if b['key'] == 'RIGHT')
+        # not `discnav`, the DVD menu's own RIGHT, which mpv 0.42 lists as well (weak, priority -1): what a section of the app would change is the default one's seek
+        return sorted(b['cmd'] for b in self.command('get_property', 'input-bindings')['data'] if b['key'] == 'RIGHT' and b['section'] != 'discnav')
 
     def test_the_stream_keys_come_while_the_listener_runs_and_seeking_comes_back_after(self):
         default = self.right_bindings()

@@ -132,7 +132,7 @@ class TestWithTheRealMpv(unittest.TestCase):
 
     def test_a_playlist_starts_at_the_track_that_was_asked_for_and_names_what_it_plays(self):
         self.assertTrue(rt.play(self.songs, start=1))
-        status = self.until(lambda: (s := rt.player_status()) and s['count'] == 3 and s)  # (first it is the playlist file itself)
+        status = self.until(lambda: (s := rt.player_status()) and s['count'] == 3 and s['duration'] and s)  # (first it is the playlist file itself, then the track without its length)
         self.assertEqual((status['title'], status['path'], status['index'], status['count'], status['idle'], status['paused']),
                          ('Band - Song 1', self.songs[1][0], 1, 3, False, False))
         self.assertGreater(status['duration'], 29)
