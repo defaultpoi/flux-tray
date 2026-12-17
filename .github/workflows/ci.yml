@@ -6,7 +6,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.12', '3.14']  # the oldest Python the app accepts, and the one it is written on
+        python: ['3.14']  # the one Python the app accepts
     steps:
       - uses: actions/checkout@v4
       - name: System libraries
