@@ -1,6 +1,8 @@
 """Fixtures shared by several test files."""
+import contextlib
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -29,6 +31,27 @@ class TmpConfigCase(unittest.TestCase):
     def state_text(self, text):
         with open(rt.STATE_FILE, 'w') as f:
             f.write(text)
+
+
+@contextlib.contextmanager
+def watched_children():
+    """Every subprocess.Popen started inside the block, kept alive so that a test can look at what is left of
+    each one when the code under test is done with it (a pipe it never closed is still open here)."""
+    made = []
+    real = subprocess.Popen
+
+    class Watched(real):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            made.append(self)
+    with mock.patch.object(subprocess, 'Popen', Watched):
+        yield made
+
+
+def open_pipes(children):
+    """Names of the pipes of these children that are still open."""
+    return [f'{name} of {child.args[0]}' for child in children for name in ('stdin', 'stdout', 'stderr')
+            if getattr(child, name) is not None and not getattr(child, name).closed]
 
 
 def isolate_media_caches(case):

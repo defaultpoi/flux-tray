@@ -188,6 +188,8 @@ def _run_download(command, env, progress, cancelled):
         proc.kill()
         proc.wait()
         raise
+    finally:
+        proc.stdout.close()  # reading to the end does not close the pipe
     if proc.returncode != 0:
         raise ValueError(_error_text('\n'.join(tail)))
     if not video or not os.path.exists(video):

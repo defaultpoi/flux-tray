@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 from facade import rt
+from helpers import open_pipes, watched_children
 
 
 MEDIA_PLAYLIST = ('#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXT-X-PLAYLIST-TYPE:VOD\n'
@@ -372,6 +373,29 @@ class TestDownloadingWithAFakeFfmpeg(FakeFfmpegCase):
         self.assertLess(time.monotonic() - started, 10)
         self.assertEqual(os.listdir(os.path.dirname(self.dest)), [])
 
+    def test_nothing_of_ffmpegs_is_left_open_when_the_download_is_done(self):
+        with watched_children() as children:
+            self.run_download()
+        self.assertEqual(len(children), 1)
+        self.assertEqual(open_pipes(children), [])
+
+    def test_nothing_of_ffmpegs_is_left_open_when_the_download_fails(self):
+        with watched_children() as children, self.assertRaises(ValueError):
+            self.run_download(mode='fail')
+        self.assertEqual(len(children), 1)
+        self.assertEqual(open_pipes(children), [])
+
+    def test_nothing_of_ffmpegs_is_left_open_when_the_download_is_cancelled(self):
+        polls = []
+
+        def cancelled():  # not at once: the download checks before it starts ffmpeg
+            polls.append(1)
+            return len(polls) > 2
+        with watched_children() as children, self.assertRaises(rt.DownloadCancelled):
+            self.run_download(mode='slow', cancelled=cancelled)
+        self.assertEqual(len(children), 1)
+        self.assertEqual(open_pipes(children), [])
+
     def test_a_great_deal_of_output_does_not_hold_ffmpeg_up(self):
         started = time.monotonic()
         self.run_download(mode='noisy')
@@ -487,6 +511,13 @@ class TestWithTheRealFfmpeg(unittest.TestCase):
         streams = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', dest],
                                  capture_output=True, text=True).stdout.split()
         self.assertEqual(sorted(streams), ['aac', 'h264'])  # copied, not re-encoded
+
+    def test_the_real_ffmpeg_leaves_nothing_open(self):
+        dest = os.path.join(self.dir, 'x.mkv')
+        with watched_children() as children:
+            rt.download_hls(self.stream.base + '/index.m3u8', dest, headers={'Referer': RealStream.REFERER})
+        self.assertEqual(len(children), 1)
+        self.assertEqual(open_pipes(children), [])
 
     def test_the_other_containers_work_too(self):
         for extension in ('.ts', '.mp4'):

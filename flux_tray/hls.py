@@ -209,6 +209,10 @@ def download_hls(url, dest, headers=None, progress=None, cancelled=None, stall_s
         if os.path.exists(part):
             os.remove(part)
         raise
+    finally:
+        reader.join(timeout=5)  # the pipe ends when ffmpeg does, and that ends the reader
+        if not reader.is_alive():
+            proc.stdout.close()  # not while the reader is still blocked in it: that close would wait for the read
     if progress and total:
         progress(int(total), int(total))
     return dest

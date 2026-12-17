@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 from facade import rt
+from helpers import open_pipes, watched_children
 
 
 FAKE_YTDLP = r'''#!/usr/bin/env python3
@@ -360,6 +361,18 @@ class TestDownloading(FakeCase):
 
     def test_an_episode_without_subtitles_has_an_empty_list(self):
         self.assertEqual(self.run_download('nosubs')['subs'], [])
+
+    def test_nothing_of_yt_dlps_is_left_open_when_the_download_is_done(self):
+        with watched_children() as children:
+            self.run_download()
+        self.assertGreaterEqual(len(children), 1)
+        self.assertEqual(open_pipes(children), [])
+
+    def test_nothing_of_yt_dlps_is_left_open_when_the_download_is_cancelled(self):
+        with watched_children() as children, self.assertRaises(rt.DownloadCancelled):
+            self.run_download('slow', cancelled=lambda: True)
+        self.assertGreaterEqual(len(children), 1)
+        self.assertEqual(open_pipes(children), [])
 
     def test_the_command(self):
         self.run_download()
