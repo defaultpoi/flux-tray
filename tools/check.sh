@@ -35,15 +35,15 @@ step() {  # step LABEL COMMAND...: the output goes to a log; failures are named,
   fi
 }
 
-step compileall "$PY" -m compileall -q flux_tray tests tools
+step compileall "$PY" -W error -m compileall -f -q flux_tray tests tools
 step pyflakes "$PY" -m pyflakes flux_tray tests tools flux-tray
 step "shell syntax" sh -c 'sh -n install.sh && sh -n uninstall.sh && sh -n tools/check.sh'
 if command -v xvfb-run >/dev/null 2>&1; then
-  step "suite, real GTK" xvfb-run -a "$PY" -W ignore -m unittest discover -s tests
+  step "suite, real GTK" xvfb-run -a "$PY" -W default -m unittest discover -s tests
 else
   echo "== NOT RUN suite, real GTK: no xvfb-run"; fail=1
 fi
-step "suite, GTK stubbed" "$PY" -W ignore tests/run_stubbed.py
+step "suite, GTK stubbed" "$PY" -W default tests/run_stubbed.py
 command -v mpv >/dev/null 2>&1 || echo "note: no mpv here, so the tests that need it are skipped (they say 'skipped', not 'passed')"
 [ "$fail" = 0 ] && echo "== all green" || echo "== RED"
 exit "$fail"

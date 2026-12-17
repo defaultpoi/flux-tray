@@ -25,8 +25,10 @@ export PATH=/tmp/mpv-env/bin:$PATH   # then: mpv --version says 0.42.0
 A tool call is cut off after five minutes, and a background job started inside one is killed when the call ends. Start a long job
 detached and poll it in short calls: `(setsid nohup tools/check.sh setup >/tmp/setup.log 2>&1 &)`.
 
-One module: `cd tests && xvfb-run -a ../.venv/bin/python -m unittest test_network` (running
-`unittest tests/test_x.py` from the root fails on the facade import).
+One module: `cd tests && xvfb-run -a ../.venv/bin/python -W default -m unittest test_network` (running
+`unittest tests/test_x.py` from the root fails on the facade import). Keep the `-W default`: with no `-W` option unittest sets
+its own filter, which comes before the one that makes a deprecation raised in `flux_tray` an error (`tests/facade.py`), and the test
+that checks it skips.
 
 The tests of the browser window (`test_browsercatch`, `TestTheWholeWayWithARealWindow` in `test_ui_following`) drive a real headless
 Chromium through Playwright and skip without it; `tools/check.sh` does not put Playwright in `.venv`. The sandbox has a Chromium in

@@ -13,11 +13,24 @@ import pathlib
 import pkgutil
 import sys
 import types
+import warnings
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+
+
+def app_deprecations_are_errors():
+    """A deprecation that flux_tray's own code raises is an error, so what a newer Python is about to remove
+    shows up in the suite the day it is announced. Warnings raised in a library (PyGObject has one) or in a
+    test stay what they were. It is a regex on the module name because `python -W` takes only an exact name,
+    and `flux_tray` would not match `flux_tray.live`."""
+    for category in (DeprecationWarning, PendingDeprecationWarning):
+        warnings.filterwarnings('error', category=category, module=r'flux_tray(\.|\Z)')
+
+
+app_deprecations_are_errors()
 import flux_tray  # noqa: E402
 
 
