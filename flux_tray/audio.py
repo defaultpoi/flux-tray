@@ -15,7 +15,7 @@ import time
 
 from .fileutil import write_atomic
 from .log import _log
-from .playback import _mpv_get_properties, _mpv_ipc, _mpv_loadfile_has_index
+from .playback import _mpv_get_properties, _mpv_ipc
 from .updates import topgrade_env  # the environment for a tool run from the tray: UTF-8, plus ~/.local/bin on PATH (yt-dlp)
 
 
@@ -97,7 +97,7 @@ def play(entries, start=None, shuffle=False, loop=False, rng=random):
         return False
     playlist = write_playlist(ordered)
     plain = ['loadfile', playlist, 'replace']
-    load = (plain + ([-1] if _mpv_loadfile_has_index() else []) + [f'playlist-start={index}']) if index else plain
+    load = (plain + [-1, f'playlist-start={index}']) if index else plain
     for _attempt in range(2):  # the second try covers mpv quitting right after the probe
         if not ensure_player():
             return False

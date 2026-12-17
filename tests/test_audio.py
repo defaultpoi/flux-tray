@@ -78,19 +78,18 @@ class TestWithoutMpv(unittest.TestCase):
 
     def test_the_commands_of_a_playlist_that_is_looped_and_starts_at_the_third_track(self):
         with mock.patch.object(rt, 'ensure_player', return_value=True), mock.patch.object(rt, '_mpv_ipc', return_value=True) as ipc, \
-                mock.patch.object(rt, '_mpv_loadfile_has_index', return_value=True), mock.patch.object(rt, 'write_playlist', return_value='/run/m.m3u'):
+                mock.patch.object(rt, 'write_playlist', return_value='/run/m.m3u'):
             self.assertTrue(rt.play([(f'/m/{n}.mp3', n) for n in 'abc'], start=2, loop=True))
         commands = ipc.call_args.args[0]
         self.assertEqual(commands, [['set_property', 'loop-playlist', 'inf'], ['set_property', 'pause', False],
                                     ['loadfile', '/run/m.m3u', 'replace', -1, 'playlist-start=2']])
         self.assertEqual(ipc.call_args.kwargs['socket_path'], rt.AUDIO_IPC_SOCKET)
 
-    def test_an_older_mpv_gets_the_start_without_the_index_and_one_that_refuses_it_plays_from_the_first(self):
+    def test_an_mpv_that_refuses_the_start_plays_from_the_first(self):
         with mock.patch.object(rt, 'ensure_player', return_value=True), mock.patch.object(rt, 'write_playlist', return_value='/run/m.m3u'), \
-                mock.patch.object(rt, '_mpv_loadfile_has_index', return_value=False), \
                 mock.patch.object(rt, '_mpv_ipc', side_effect=[False, True]) as ipc, mock.patch.object(rt, '_log'):
             self.assertTrue(rt.play([(f'/m/{n}.mp3', n) for n in 'abc'], start=1))
-        self.assertEqual(ipc.call_args_list[0].args[0][-1], ['loadfile', '/run/m.m3u', 'replace', 'playlist-start=1'])
+        self.assertEqual(ipc.call_args_list[0].args[0][-1], ['loadfile', '/run/m.m3u', 'replace', -1, 'playlist-start=1'])
         self.assertEqual(ipc.call_args_list[1].args[0][-1], ['loadfile', '/run/m.m3u', 'replace'])
 
 

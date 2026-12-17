@@ -143,7 +143,7 @@ print(provider.name, '-', title, '-', len(episodes), 'episodes'); [print(e) for 
 - Python 3.12 or newer (older versions are refused at start), PyGObject (GTK3), pycairo, `feedparser`
 - `xbps-install` / `xbps-query` for update detection (Void Linux only)
 - `topgrade` (optional, `sudo xbps-install topgrade`) to install updates with it; see [Passwordless updates](#passwordless-updates-optional)
-- `streamlink` and `mpv` for Twitch and YouTube Live streams; `mpv` also plays the podcasts, series, movies and music
+- `streamlink` and `mpv` (0.42 is the version it is written and run on) for Twitch and YouTube Live streams; `mpv` also plays the podcasts, series, movies and music
 - `libXScrnSaver` (optional) for the sleep timer of the Media section
 - `requests` and `beautifulsoup4` for the built-in provider `fsonline_one` (and `sitefilme_com` while it is not parked) (`sudo xbps-install python3-requests python3-beautifulsoup4`); `imdb_charts` and `tmdb_charts` need neither
 - `yt-dlp` for YouTube and other sites in the Media section, and for the playlists and saved songs of Music (`sudo xbps-install yt-dlp`), and `ffmpeg` so that it can join the best video and audio streams (without it yt-dlp takes the best single file), write the tags of a saved song (without it the song is saved without tags), and for HLS (`.m3u8`) streams from plugins

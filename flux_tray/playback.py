@@ -235,24 +235,6 @@ def _ensure_mpv():
         return False
 
 
-_mpv_version_cache = []  # [(major, minor) or None] once asked
-
-
-def _mpv_loadfile_has_index():
-    """mpv 0.38 put an index between loadfile's flags and its options; with an older
-    mpv the options come straight after the flags. True when the new form is wanted
-    (also when the version cannot be told: that is the one that will be common)."""
-    if not _mpv_version_cache:
-        try:
-            out = subprocess.run(['mpv', '--version'], capture_output=True, text=True, timeout=5).stdout
-            found = re.search(r'\bmpv v?(\d+)\.(\d+)', out)
-            _mpv_version_cache.append((int(found.group(1)), int(found.group(2))) if found else None)
-        except Exception:
-            _mpv_version_cache.append(None)
-    version = _mpv_version_cache[0]
-    return version is None or version >= (0, 38)
-
-
 VIDEO_START_HOOKS = []  # called, with no arguments, before anything is played in the shared video mpv (the music pauses)
 
 
@@ -272,7 +254,7 @@ def _load_in_mpv(stream_url, title, start=None, stop_at_end=False, extra_options
     load = plain
     options = ([f'start={start:.1f}'] if start else []) + (['keep-open=always'] if stop_at_end else []) + list(extra_options)
     if options:
-        load = plain + ([-1] if _mpv_loadfile_has_index() else []) + [','.join(options)]
+        load = plain + [-1, ','.join(options)]
     for _attempt in range(2):  # 2nd try covers mpv quitting right after the probe
         if not _ensure_mpv():
             return False
@@ -348,8 +330,7 @@ def mpv_append_stream(url, title, headers=None, subs=(), stop_at_end=True):
     if not is_web_url(url):
         return False
     options = [f'force-media-title={_mpv_option_value(title)}'] + (['keep-open=always'] if stop_at_end else []) + mpv_stream_options(headers, subs)
-    index = [-1] if _mpv_loadfile_has_index() else []
-    return _mpv_ipc([['loadfile', url, 'append-play'] + index + [','.join(options)]])
+    return _mpv_ipc([['loadfile', url, 'append-play', -1, ','.join(options)]])
 
 
 def mpv_playlist():
@@ -384,9 +365,8 @@ def mpv_append_playlist(path, title, stop_at_end=False):
     episode that was playing, and every one after it, to the title of the last one appended.
     With `stop_at_end`, mpv stays on the last frame when that file ends instead of going on to the next.
     If mpv does not take the options the file is appended with the title mpv gives it."""
-    index = [-1] if _mpv_loadfile_has_index() else []
     options = f'force-media-title={_mpv_option_value(title)}' + (',keep-open=always' if stop_at_end else '')
-    titled = ['loadfile', path, 'append-play'] + index + [options]
+    titled = ['loadfile', path, 'append-play', -1, options]
     return _mpv_ipc([titled]) or _mpv_ipc([['loadfile', path, 'append-play']])
 
 

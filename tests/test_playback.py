@@ -823,10 +823,6 @@ class TestStoppingAtTheEndOfAFile(WatcherCase):
 
 
 class TestLoadingToStayAtTheEnd(unittest.TestCase):
-    def setUp(self):
-        rt._mpv_version_cache[:] = [(0, 41)]
-        self.addCleanup(rt._mpv_version_cache.clear)
-
     def load(self, **kw):
         sent = []
         with mock.patch.object(rt, '_ensure_mpv', return_value=True), \
@@ -839,10 +835,6 @@ class TestLoadingToStayAtTheEnd(unittest.TestCase):
 
     def test_with_a_start_both_options_go_in_one_string(self):
         self.assertEqual(self.load(start=95.0, stop_at_end=True), [['loadfile', '/v/a.mp4', 'replace', -1, 'start=95.0,keep-open=always']])
-
-    def test_an_older_mpv_gets_it_straight_after_the_flags(self):
-        rt._mpv_version_cache[:] = [(0, 37)]
-        self.assertEqual(self.load(stop_at_end=True), [['loadfile', '/v/a.mp4', 'replace', 'keep-open=always']])
 
     def test_without_the_flag_nothing_changes(self):
         self.assertEqual(self.load(), [['loadfile', '/v/a.mp4', 'replace']])
@@ -870,90 +862,49 @@ class TestAppendingToThePlaylist(unittest.TestCase):
     """Each file appended has its own title: `force-media-title` as a property is global, and setting it after an append
     renamed the episode that was playing (and every one after it) to the title of the last one appended."""
 
-    def setUp(self):
-        rt._mpv_version_cache.clear()
-        self.addCleanup(rt._mpv_version_cache.clear)
-
-    def append(self, version, title='Echo \u00b7 S01E02 Name', answers=(True,)):
-        with mock.patch.object(rt.subprocess, 'run', return_value=mock.Mock(stdout=version)), \
-                mock.patch.object(rt, '_mpv_ipc', side_effect=list(answers)) as ipc:
+    def append(self, title='Echo \u00b7 S01E02 Name', answers=(True,)):
+        with mock.patch.object(rt, '_mpv_ipc', side_effect=list(answers)) as ipc:
             result = rt.mpv_append_playlist('/v/b.mp4', title)
         return result, [call.args[0] for call in ipc.call_args_list]
 
-    def test_a_new_mpv_gets_the_title_as_an_option_of_the_file_after_the_index(self):
-        result, calls = self.append('mpv 0.41.0')
+    def test_the_title_is_an_option_of_the_file_after_the_index(self):
+        result, calls = self.append()
         self.assertTrue(result)
         self.assertEqual(calls, [[['loadfile', '/v/b.mp4', 'append-play', -1, 'force-media-title=%19%Echo \u00b7 S01E02 Name']]])
 
-    def test_an_mpv_older_than_0_38_gets_it_straight_after_the_flags(self):
-        _result, calls = self.append('mpv 0.37.0')
-        self.assertEqual(calls[0][0][:4], ['loadfile', '/v/b.mp4', 'append-play', 'force-media-title=%19%Echo \u00b7 S01E02 Name'])
-
     def test_the_end_option_is_added_to_that_file_when_asked_for(self):
-        with mock.patch.object(rt.subprocess, 'run', return_value=mock.Mock(stdout='mpv 0.41.0')), \
-                mock.patch.object(rt, '_mpv_ipc', return_value=True) as ipc:
+        with mock.patch.object(rt, '_mpv_ipc', return_value=True) as ipc:
             rt.mpv_append_playlist('/v/b.mp4', 'T', stop_at_end=True)
         self.assertEqual(ipc.call_args.args[0][0][-1], 'force-media-title=%1%T,keep-open=always')
 
     def test_the_global_property_is_never_set(self):
-        for version in ('mpv 0.41.0', 'mpv 0.37.0'):
-            rt._mpv_version_cache.clear()
-            _result, calls = self.append(version)
-            self.assertFalse([c for batch in calls for c in batch if c[0] == 'set_property'], version)
+        _result, calls = self.append()
+        self.assertFalse([c for batch in calls for c in batch if c[0] == 'set_property'])
 
     def test_a_title_with_commas_colons_and_percent_signs_is_counted_in_bytes(self):
         title = '\u00c9cho: 50% off, S01E02'
-        _result, calls = self.append('mpv 0.41.0', title)
+        _result, calls = self.append(title)
         self.assertEqual(calls[0][0][-1], f'force-media-title=%{len(title.encode())}%{title}')
         self.assertEqual(len(title.encode()), len(title) + 1)  # the byte count is not the character count
 
     def test_an_mpv_that_refuses_the_option_gets_the_file_without_it_and_the_title_is_left_alone(self):
-        result, calls = self.append('mpv 0.41.0', answers=(False, True))
+        result, calls = self.append(answers=(False, True))
         self.assertTrue(result)
         self.assertEqual(calls[1], [['loadfile', '/v/b.mp4', 'append-play']])
 
     def test_an_mpv_that_cannot_be_reached_is_false(self):
-        self.assertFalse(self.append('mpv 0.41.0', answers=(False, False))[0])
+        self.assertFalse(self.append(answers=(False, False))[0])
 
 
 class TestLoadingWithAStart(unittest.TestCase):
-    def setUp(self):
-        rt._mpv_version_cache.clear()
-        self.addCleanup(rt._mpv_version_cache.clear)
-
-    def version(self, text):
-        return mock.patch.object(rt.subprocess, 'run', return_value=mock.Mock(stdout=text))
-
     def load(self, start):
         with mock.patch.object(rt, '_ensure_mpv', return_value=True), mock.patch.object(rt, '_mpv_ipc', return_value=True) as ipc:
             self.assertTrue(rt._load_in_mpv('/v/a.mp4', 'T', start=start))
         return ipc.call_args[0][0]
 
-    def test_a_new_mpv_gets_the_index_before_the_options(self):
-        with self.version('mpv 0.40.0 Copyright \u00a9 2000-2025 mpv/MPlayer/mplayer2 projects\n'):
-            self.assertEqual(self.load(95.04), [['set_property', 'force-media-title', 'T'],
-                                                ['loadfile', '/v/a.mp4', 'replace', -1, 'start=95.0']])
-
-    def test_an_mpv_older_than_0_38_gets_the_options_straight_after_the_flags(self):
-        with self.version('mpv 0.37.0 Copyright \u00a9 2000-2023 mpv/MPlayer/mplayer2 projects\n'):
-            self.assertEqual(self.load(95.0)[1], ['loadfile', '/v/a.mp4', 'replace', 'start=95.0'])
-
-    def test_the_version_forms(self):
-        for text, new in (('mpv 0.38.0', True), ('mpv v0.39.1-dirty', True), ('mpv 0.36.0', False), ('mpv 0.9.2', False),
-                          ('mpv 1.0.0', True), ('something else', True), ('', True)):
-            rt._mpv_version_cache.clear()
-            with self.version(text):
-                self.assertEqual(rt._mpv_loadfile_has_index(), new, text)
-
-    def test_a_version_that_cannot_be_asked_counts_as_new(self):
-        with mock.patch.object(rt.subprocess, 'run', side_effect=OSError('no mpv')):
-            self.assertTrue(rt._mpv_loadfile_has_index())
-
-    def test_the_version_is_asked_once(self):
-        with self.version('mpv 0.37.0') as run:
-            rt._mpv_loadfile_has_index()
-            rt._mpv_loadfile_has_index()
-        run.assert_called_once()
+    def test_the_index_goes_before_the_options(self):
+        self.assertEqual(self.load(95.04), [['set_property', 'force-media-title', 'T'],
+                                            ['loadfile', '/v/a.mp4', 'replace', -1, 'start=95.0']])
 
     def test_without_a_start_the_command_is_what_it_always_was(self):
         for start in (None, 0, 0.0):
@@ -1003,10 +954,6 @@ class TestAFileReplacingAStream(unittest.TestCase):
 
 
 class TestLoadingWhenTheStartIsRefused(unittest.TestCase):
-    def setUp(self):
-        rt._mpv_version_cache[:] = [(0, 40)]
-        self.addCleanup(rt._mpv_version_cache.clear)
-
     def test_a_refused_start_falls_back_to_playing_from_the_beginning(self):
         sent = []
         answers = iter([False, True])  # the form with a start is refused, the plain one is taken
@@ -1363,9 +1310,9 @@ class TestTheOptionsOfAStream(unittest.TestCase):
 
 
 class TestLoadingAStreamInMpv(unittest.TestCase):
-    def load(self, ipc, has_index=True, **kw):
+    def load(self, ipc, **kw):
         with mock.patch.object(rt, '_ensure_mpv', return_value=True), mock.patch.object(rt, '_mpv_ipc', side_effect=ipc) as asked, \
-                mock.patch.object(rt, '_mpv_loadfile_has_index', return_value=has_index), mock.patch.object(rt.time_module, 'sleep'):
+                mock.patch.object(rt.time_module, 'sleep'):
             return rt._load_in_mpv('https://h.example/v.m3u8', 'Delta', **kw), asked
 
     def test_the_options_follow_the_index_and_the_film_stays_on_its_last_frame(self):
@@ -1373,10 +1320,6 @@ class TestLoadingAStreamInMpv(unittest.TestCase):
         self.assertTrue(done)
         asked.assert_called_once_with([['set_property', 'force-media-title', 'Delta'],
                                        ['loadfile', 'https://h.example/v.m3u8', 'replace', -1, 'keep-open=always,ytdl=no,referrer=%3%a:b']])
-
-    def test_with_an_older_mpv_the_options_come_straight_after_the_flags(self):
-        done, asked = self.load([True], has_index=False, extra_options=['ytdl=no'])
-        self.assertEqual(asked.call_args.args[0][1], ['loadfile', 'https://h.example/v.m3u8', 'replace', 'ytdl=no'])
 
     def test_when_mpv_does_not_take_them_nothing_is_played_and_nothing_of_them_is_logged(self):
         logs = []
@@ -1503,12 +1446,7 @@ class TestAppendingAStream(unittest.TestCase):
 
     REFERER = 'https://embed.example/player?id=1,2:3'
 
-    def setUp(self):
-        rt._mpv_version_cache.clear()
-        self.addCleanup(rt._mpv_version_cache.clear)
-
-    def append(self, version=(0, 42), url='https://h.example/v.m3u8?t=1,2:3', title='Echo \u00b7 S01E02 Name', answers=(True,), **kw):
-        rt._mpv_version_cache[:] = [version]
+    def append(self, url='https://h.example/v.m3u8?t=1,2:3', title='Echo \u00b7 S01E02 Name', answers=(True,), **kw):
         with mock.patch.object(rt, '_mpv_ipc', side_effect=list(answers)) as ipc:
             result = rt.mpv_append_stream(url, title, **kw)
         return result, [call.args[0] for call in ipc.call_args_list]
@@ -1523,12 +1461,6 @@ class TestAppendingAStream(unittest.TestCase):
         self.assertIn('ytdl=no', options)
         self.assertIn(f'referrer={rt._mpv_option_value(self.REFERER)}', options)
         self.assertIn('sub-files-append=' + rt._mpv_option_value('https://s.example/ro.vtt?l=ro,x:y'), options)
-
-    def test_an_mpv_older_than_0_38_gets_the_options_straight_after_the_flags(self):
-        _result, calls = self.append((0, 37))
-        self.assertEqual(calls[0][0][:3], ['loadfile', 'https://h.example/v.m3u8?t=1,2:3', 'append-play'])
-        self.assertTrue(calls[0][0][3].startswith('force-media-title='))
-        self.assertEqual(len(calls[0][0]), 4)
 
     def test_without_stop_at_end_the_entry_goes_on_to_the_next_by_itself(self):
         _result, calls = self.append(stop_at_end=False)
@@ -1622,7 +1554,7 @@ class TestThePlaylistOfMpv(unittest.TestCase):
 class TestPlayStreamInARealMpv(unittest.TestCase):
     """What matters is what mpv does, in the version that is installed: a stream that is served only to a client that sends the
     Referer, a User-Agent with commas in it and another header is played, with its subtitle, and its segments are asked for the
-    same way. The sandbox has mpv 0.37 and, from conda-forge, 0.42; the owner has 0.41."""
+    same way. Run on mpv 0.42, the one the app supports."""
 
     REFERER = 'https://embed.example/player?id=1,2:3'
     AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36'
