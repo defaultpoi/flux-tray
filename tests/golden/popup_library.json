@@ -5,7 +5,7 @@
     {
      "children": [
       {
-       "ellipsize": "none",
+       "ellipsize": "end",
        "hexpand": true,
        "markup": true,
        "sensitive": true,
@@ -1546,7 +1546,7 @@
     {
      "children": [
       {
-       "ellipsize": "none",
+       "ellipsize": "end",
        "hexpand": true,
        "markup": true,
        "sensitive": true,
@@ -1571,7 +1571,8 @@
    ],
    "classes": [
     "flat",
-    "media-accordion-header"
+    "media-accordion-header",
+    "media-accordion-open"
    ],
    "sensitive": true,
    "text": null,
@@ -2747,7 +2748,7 @@
     {
      "children": [
       {
-       "ellipsize": "none",
+       "ellipsize": "end",
        "hexpand": true,
        "markup": true,
        "sensitive": true,
@@ -2772,7 +2773,8 @@
    ],
    "classes": [
     "flat",
-    "media-accordion-header"
+    "media-accordion-header",
+    "media-accordion-open"
    ],
    "sensitive": true,
    "text": null,

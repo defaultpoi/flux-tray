@@ -512,6 +512,8 @@ class LibraryAccordion:
 
         self.header_label = Gtk.Label(label='Movies')
         self.header_label.set_xalign(0.5)  # centered
+        # a long count shortens its name with an ellipsis: three headers share the line, and the popup is not made wider
+        self.header_label.set_ellipsize(Pango.EllipsizeMode.END)
         self.header_label.set_hexpand(True)
         header_box.pack_start(self.header_label, True, True, 0)
 

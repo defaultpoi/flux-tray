@@ -5,7 +5,7 @@
     {
      "children": [
       {
-       "ellipsize": "none",
+       "ellipsize": "end",
        "hexpand": true,
        "markup": true,
        "sensitive": true,
@@ -493,7 +493,7 @@
     {
      "children": [
       {
-       "ellipsize": "none",
+       "ellipsize": "end",
        "hexpand": true,
        "markup": true,
        "sensitive": true,
@@ -1068,7 +1068,7 @@
     {
      "children": [
       {
-       "ellipsize": "none",
+       "ellipsize": "end",
        "hexpand": true,
        "markup": true,
        "sensitive": true,

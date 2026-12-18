@@ -61,6 +61,7 @@ def _available_icon(candidates):
 POPUP_CSS = """
 list row { padding: 1px 3px; min-height: 0px; }
 notebook.media-tabs tab { padding: 3px 4px; min-width: 0; }
+button.media-accordion-header.media-accordion-open { box-shadow: inset 0 -3px @theme_selected_bg_color; }
 button { padding: 1px; }
 .list-bar button, .find-filter button { padding: 2px 8px; }
 list, viewport, scrolledwindow, overlay, .popup-content { background: #ffffff; }
@@ -85,6 +86,18 @@ row.breaking-on { background: #ffc9c9; }
 .quality-hd { background: #2e8b57; color: #ffffff; border-radius: 4px; font-size: 10px; font-weight: bold; }
 .quality-low { background: #c0392b; color: #ffffff; border-radius: 4px; font-size: 10px; font-weight: bold; }
 """
+
+
+OPEN_HEADER_CLASS = 'media-accordion-open'
+
+
+def _mark_header_open(header_button, opened):
+    """The header of the accordion that is open looks like the selected tab of a row of tabs; the others do not."""
+    context = header_button.get_style_context()
+    if opened:
+        context.add_class(OPEN_HEADER_CLASS)
+    else:
+        context.remove_class(OPEN_HEADER_CLASS)
 
 
 def _title_label(full_title):
@@ -201,25 +214,21 @@ class PopupMixin:
 
         outer.pack_start(content_overlay, True, True, 0)
 
-        # Media accordion (slide-up with Watch/Discover/Track tabs) - placed at bottom, just above footer
-        # Use pack_end so the revealer slides UP from the bottom edge of the popup
+        # The accordions (slide-up lists of Movies with its Watch/Find/Track/Seen tabs, of Podcasts and of Music) are at the
+        # bottom, just above the footer. Their three headers are one row of tabs; the list that is open is under the row.
+        # Use pack_end so the revealers slide UP from the bottom edge of the popup
         self._media_accordion = LibraryAccordion(self)
         self.media_accordion_header, self.media_accordion_revealer = self._media_accordion.build()
         footer = self._build_footer()
-        outer.pack_end(footer, False, False, 0)
-        outer.pack_end(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
-        outer.pack_end(self.media_accordion_revealer, False, False, 0)
-        outer.pack_end(self.media_accordion_header, False, False, 0)
-        # Podcasts: above Media, and not there at all until a podcast has something new
+        # Podcasts: not there at all until a podcast has something new
         self._podcast_accordion = PodcastAccordion(self)
         self.podcast_accordion_header, self.podcast_accordion_revealer = self._podcast_accordion.build()
-        outer.pack_end(self.podcast_accordion_revealer, False, False, 0)
-        outer.pack_end(self.podcast_accordion_header, False, False, 0)
-        # Music: above Podcasts, there while [music] has a playlist or a song is saved
+        # Music: there while [music] has a playlist or a song is saved
         self._music_accordion = MusicAccordion(self)
         self.music_accordion_header, self.music_accordion_revealer = self._music_accordion.build()
-        outer.pack_end(self.music_accordion_revealer, False, False, 0)
-        outer.pack_end(self.music_accordion_header, False, False, 0)
+        outer.pack_end(footer, False, False, 0)
+        outer.pack_end(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+        self._pack_accordions(outer)
         self._link_accordions()
 
         win.add(outer)
@@ -946,6 +955,21 @@ class PopupMixin:
         return [accordion for accordion in (getattr(self, name, None) for name in ('_media_accordion', '_podcast_accordion', '_music_accordion'))
                 if accordion is not None]
 
+    def _pack_accordions(self, outer):
+        """Packs the lists of the three accordions and, above them, the row of their headers, at the bottom of `outer`."""
+        for revealer in (self.media_accordion_revealer, self.podcast_accordion_revealer, self.music_accordion_revealer):
+            outer.pack_end(revealer, False, False, 0)  # one is open at a time, so they take the same place
+        outer.pack_end(self._build_accordion_row(), False, False, 0)
+
+    def _build_accordion_row(self):
+        """The headers of Movies, Podcasts and Music on one line, like the tabs inside Movies: they share the width equally,
+        and a header that is not shown (no podcast with something new, no music) leaves the width to the others."""
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        row.set_homogeneous(True)
+        for header in (self.media_accordion_header, self.podcast_accordion_header, self.music_accordion_header):
+            row.pack_start(header, True, True, 0)
+        return row
+
     def _link_accordions(self):
         """Makes the Media, Podcasts and Music accordions one accordion: one is open at a time, and opening one collapses the
         one that was open. It is the revealers that are watched, so an accordion opened by code does the same as a click."""
@@ -953,10 +977,11 @@ class PopupMixin:
             accordion.revealer.connect('notify::reveal-child', self._on_accordion_revealed)
 
     def _on_accordion_revealed(self, revealer, _pspec):
-        if not revealer.get_reveal_child():
-            return
+        opened = revealer.get_reveal_child()
         for accordion in self._media_accordions():
-            if accordion.revealer is not revealer:
+            if accordion.revealer is revealer:
+                _mark_header_open(accordion.header_button, opened)  # the header of the open list is the selected tab
+            elif opened:
                 accordion.collapse()
 
     def _refresh_media_accordions(self):

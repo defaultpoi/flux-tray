@@ -2,6 +2,7 @@
  "css": [
   "list row { padding: 1px 3px; min-height: 0px; }",
   "notebook.media-tabs tab { padding: 3px 4px; min-width: 0; }",
+  "button.media-accordion-header.media-accordion-open { box-shadow: inset 0 -3px @theme_selected_bg_color; }",
   "button { padding: 1px; }",
   ".list-bar button, .find-filter button { padding: 2px 8px; }",
   "list, viewport, scrolledwindow, overlay, .popup-content { background: #ffffff; }",
@@ -1444,37 +1445,118 @@
        {
         "children": [
          {
-          "ellipsize": "none",
+          "children": [
+           {
+            "ellipsize": "end",
+            "hexpand": true,
+            "markup": true,
+            "sensitive": true,
+            "text": "<b>Movies</b>",
+            "type": "Label",
+            "visible": true,
+            "wrap": false,
+            "xalign": 0.5
+           }
+          ],
           "hexpand": true,
-          "markup": false,
+          "margins": [
+           6,
+           6,
+           4,
+           4
+          ],
           "sensitive": true,
-          "text": "Music",
-          "type": "Label",
-          "visible": true,
-          "wrap": false,
-          "xalign": 0.5
+          "type": "Box",
+          "visible": true
          }
         ],
-        "hexpand": true,
-        "margins": [
-         6,
-         6,
-         4,
-         4
+        "classes": [
+         "flat",
+         "media-accordion-header"
         ],
         "sensitive": true,
-        "type": "Box",
+        "text": null,
+        "type": "Button",
         "visible": true
+       },
+       {
+        "children": [
+         {
+          "children": [
+           {
+            "ellipsize": "end",
+            "hexpand": true,
+            "markup": true,
+            "sensitive": true,
+            "text": "<b>Podcasts (1)</b>",
+            "type": "Label",
+            "visible": true,
+            "wrap": false,
+            "xalign": 0.5
+           }
+          ],
+          "hexpand": true,
+          "margins": [
+           6,
+           6,
+           4,
+           4
+          ],
+          "sensitive": true,
+          "type": "Box",
+          "visible": true
+         }
+        ],
+        "classes": [
+         "flat",
+         "media-accordion-header"
+        ],
+        "sensitive": true,
+        "text": null,
+        "type": "Button",
+        "visible": true
+       },
+       {
+        "children": [
+         {
+          "children": [
+           {
+            "ellipsize": "end",
+            "hexpand": true,
+            "markup": false,
+            "sensitive": true,
+            "text": "Music",
+            "type": "Label",
+            "visible": true,
+            "wrap": false,
+            "xalign": 0.5
+           }
+          ],
+          "hexpand": true,
+          "margins": [
+           6,
+           6,
+           4,
+           4
+          ],
+          "sensitive": true,
+          "type": "Box",
+          "visible": true
+         }
+        ],
+        "classes": [
+         "flat",
+         "media-accordion-header"
+        ],
+        "sensitive": true,
+        "text": null,
+        "type": "Button",
+        "visible": false
        }
       ],
-      "classes": [
-       "flat",
-       "media-accordion-header"
-      ],
       "sensitive": true,
-      "text": null,
-      "type": "Button",
-      "visible": false
+      "type": "Box",
+      "visible": true
      },
      {
       "children": [
@@ -1501,43 +1583,6 @@
       "sensitive": true,
       "type": "Revealer",
       "visible": false
-     },
-     {
-      "children": [
-       {
-        "children": [
-         {
-          "ellipsize": "none",
-          "hexpand": true,
-          "markup": true,
-          "sensitive": true,
-          "text": "<b>Podcasts (1)</b>",
-          "type": "Label",
-          "visible": true,
-          "wrap": false,
-          "xalign": 0.5
-         }
-        ],
-        "hexpand": true,
-        "margins": [
-         6,
-         6,
-         4,
-         4
-        ],
-        "sensitive": true,
-        "type": "Box",
-        "visible": true
-       }
-      ],
-      "classes": [
-       "flat",
-       "media-accordion-header"
-      ],
-      "sensitive": true,
-      "text": null,
-      "type": "Button",
-      "visible": true
      },
      {
       "children": [
@@ -1627,43 +1672,6 @@
       ],
       "sensitive": true,
       "type": "Revealer",
-      "visible": true
-     },
-     {
-      "children": [
-       {
-        "children": [
-         {
-          "ellipsize": "none",
-          "hexpand": true,
-          "markup": true,
-          "sensitive": true,
-          "text": "<b>Movies</b>",
-          "type": "Label",
-          "visible": true,
-          "wrap": false,
-          "xalign": 0.5
-         }
-        ],
-        "hexpand": true,
-        "margins": [
-         6,
-         6,
-         4,
-         4
-        ],
-        "sensitive": true,
-        "type": "Box",
-        "visible": true
-       }
-      ],
-      "classes": [
-       "flat",
-       "media-accordion-header"
-      ],
-      "sensitive": true,
-      "text": null,
-      "type": "Button",
       "visible": true
      },
      {

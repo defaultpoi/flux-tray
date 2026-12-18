@@ -254,7 +254,7 @@ class TestItemTooltipDetails(unittest.TestCase):
 
 
 POPUP_BUILDERS = ('_new_popup_window', '_add_weather_bar', '_add_offline_banner', '_add_schedule_warning',
-                  '_build_list_overlay', '_add_timer_slide', '_add_timer_status', '_build_footer')
+                  '_build_list_overlay', '_add_timer_slide', '_add_timer_status', '_build_footer', '_pack_accordions', '_build_accordion_row')
 
 
 def with_real_popup_builders(app):
@@ -1499,6 +1499,8 @@ class AccordionPopup:
     _media_accordions = rt.FluxTray._media_accordions
     _link_accordions = rt.FluxTray._link_accordions
     _on_accordion_revealed = rt.FluxTray._on_accordion_revealed
+    _pack_accordions = rt.FluxTray._pack_accordions
+    _build_accordion_row = rt.FluxTray._build_accordion_row
 
     def __init__(self):
         patcher = mock.patch.object(rt.LibraryAccordion, '_ensure_built')  # its rows are not what is looked at here
@@ -1507,8 +1509,9 @@ class AccordionPopup:
         self._media_accordion = rt.LibraryAccordion(self)
         self._podcast_accordion = rt.PodcastAccordion(self)
         self._music_accordion = rt.MusicAccordion(self)
-        for accordion in self._media_accordions():
-            accordion.build()
+        self.media_accordion_header, self.media_accordion_revealer = self._media_accordion.build()
+        self.podcast_accordion_header, self.podcast_accordion_revealer = self._podcast_accordion.build()
+        self.music_accordion_header, self.music_accordion_revealer = self._music_accordion.build()
         self._link_accordions()
 
     def dispose(self):
@@ -1554,6 +1557,120 @@ class TestTheAccordionsOpenOneAtATime(unittest.TestCase):
         self.music.header_button.clicked()
         self.media.expand()
         self.assertEqual(self.open(), [True, False, False])
+
+
+@REAL_GTK
+class TestTheHeadersAreOneRowOfTabs(unittest.TestCase):
+    """What is on the screen: the popup's packing of the three accordions (`_pack_accordions`, the code build_popup_window
+    calls) in a window as wide as the popup."""
+
+    def setUp(self):
+        self.popup = AccordionPopup()
+        self.addCleanup(self.popup.dispose)
+        self.media, self.podcasts, self.music = self.popup._media_accordion, self.popup._podcast_accordion, self.popup._music_accordion
+        self.window = rt.Gtk.Window()
+        self.window.set_default_size(471, 400)
+        self.addCleanup(self.window.destroy)
+        box = rt.Gtk.Box(orientation=rt.Gtk.Orientation.VERTICAL)
+        self.popup._pack_accordions(box)
+        for accordion in self.popup._media_accordions():
+            accordion.revealer.set_transition_duration(0)
+        self.window.add(box)
+        self.window.show_all()  # Podcasts and Music stay hidden: they show only while there is something to show
+        self.show(self.podcasts)
+        self.show(self.music)
+        self.flush(lambda: self.window.get_mapped() and all(box[2] > 50 for box in self.boxes(self.media, self.podcasts, self.music)))
+
+    def show(self, accordion):
+        accordion.header_button.show()
+        accordion.revealer.show()
+
+    def hide(self, accordion):
+        accordion.header_button.hide()
+        accordion.revealer.hide()
+
+    def flush(self, until=lambda: True, timeout=10.0):
+        end = time.monotonic() + timeout
+        while True:
+            while rt.Gtk.events_pending():
+                rt.Gtk.main_iteration_do(False)
+            if until() or time.monotonic() > end:
+                return
+            time.sleep(0.01)
+
+    def settle(self):
+        """A resize is made on the next frame, not in the pass that asked for it: runs the main loop for a moment."""
+        self.flush(lambda: False, timeout=0.3)
+
+    def boxes(self, *accordions):
+        """(x, y, width, height) of the headers, in the window's own coordinates, as the window has them now."""
+        out = []
+        for accordion in accordions:
+            header = accordion.header_button
+            x, y = header.translate_coordinates(self.window, 0, 0)
+            out.append((x, y, header.get_allocated_width(), header.get_allocated_height()))
+        return out
+
+    def test_the_three_headers_are_on_one_line_in_the_order_movies_podcasts_music(self):
+        movies, podcasts, music = self.boxes(self.media, self.podcasts, self.music)
+        self.assertEqual(movies[1], podcasts[1])
+        self.assertEqual(podcasts[1], music[1])
+        self.assertLess(movies[0], podcasts[0])
+        self.assertLess(podcasts[0], music[0])
+
+    def test_they_share_the_width_equally_and_do_not_make_the_popup_wider(self):
+        boxes = self.boxes(self.media, self.podcasts, self.music)
+        widths = [box[2] for box in boxes]
+        self.assertLessEqual(max(widths) - min(widths), 1)
+        self.assertEqual(sum(widths), self.window.get_allocated_width())
+        self.assertLessEqual(self.window.get_allocated_width(), 471)
+
+    def test_a_long_count_is_cut_short_rather_than_widening_the_row(self):
+        self.media.header_label.set_markup('<b>Movies (123456789 - 123456789 - 123456789)</b>')
+        self.settle()
+        self.assertLessEqual(self.window.get_allocated_width(), 471)
+        widths = [box[2] for box in self.boxes(self.media, self.podcasts, self.music)]
+        self.assertLessEqual(max(widths) - min(widths), 1)
+
+    def test_a_header_that_is_not_shown_leaves_its_width_to_the_others(self):
+        self.hide(self.podcasts)
+        self.flush(lambda: self.boxes(self.media)[0][2] > 471 // 3 + 20)  # two of them share the line now
+        movies, music = self.boxes(self.media, self.music)
+        self.assertEqual(movies[1], music[1])
+        self.assertLessEqual(abs(movies[2] - music[2]), 1)
+        self.assertEqual(movies[2] + music[2], self.window.get_allocated_width())
+        self.hide(self.music)
+        self.flush(lambda: self.boxes(self.media)[0][2] == self.window.get_allocated_width())
+        self.assertEqual(self.boxes(self.media)[0][2], self.window.get_allocated_width())  # Movies alone is the whole line
+
+    def test_the_open_list_is_under_the_row_whichever_accordion_it_is(self):
+        for accordion in (self.media, self.podcasts, self.music):
+            accordion.header_button.clicked()
+            self.flush(lambda: accordion.revealer.get_child_revealed())
+            header_bottom = max(box[1] + box[3] for box in self.boxes(self.media, self.podcasts, self.music))
+            list_top = accordion.revealer.translate_coordinates(self.window, 0, 0)[1]
+            self.assertGreaterEqual(list_top, header_bottom, accordion.header_label.get_text())
+            accordion.header_button.clicked()  # shut it again, so that the next one opens alone
+
+    def test_the_header_of_the_open_list_is_marked_as_the_selected_tab_and_no_other(self):
+        def marked():
+            return [a.header_button.get_style_context().has_class(rt.OPEN_HEADER_CLASS) for a in (self.media, self.podcasts, self.music)]
+        self.assertEqual(marked(), [False, False, False])
+        self.music.header_button.clicked()
+        self.assertEqual(marked(), [False, False, True])
+        self.media.header_button.clicked()  # opening another one takes the mark off the first
+        self.assertEqual(marked(), [True, False, False])
+        self.media.header_button.clicked()  # and a click on the open one shuts it: no tab is selected
+        self.assertEqual(marked(), [False, False, False])
+
+    def test_one_opened_by_the_program_is_marked_too(self):
+        self.media.expand()
+        self.assertTrue(self.media.header_button.get_style_context().has_class(rt.OPEN_HEADER_CLASS))
+        self.music.header_button.clicked()
+        self.assertFalse(self.media.header_button.get_style_context().has_class(rt.OPEN_HEADER_CLASS))
+
+    def test_the_mark_has_a_style_rule(self):
+        self.assertIn(f'media-accordion-header.{rt.OPEN_HEADER_CLASS}', rt.POPUP_CSS)
 
 
 @REAL_GTK

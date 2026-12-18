@@ -464,6 +464,8 @@ class MusicAccordion:
         header_box.set_hexpand(True)
         self.header_label = Gtk.Label(label='Music')
         self.header_label.set_xalign(0.5)
+        # a long count shortens its name with an ellipsis: three headers share the line, and the popup is not made wider
+        self.header_label.set_ellipsize(Pango.EllipsizeMode.END)
         self.header_label.set_hexpand(True)
         header_box.pack_start(self.header_label, True, True, 0)
         self.header_button.add(header_box)
