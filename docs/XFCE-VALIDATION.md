@@ -134,4 +134,4 @@ The owner ran four checks on their desktop and answered ✓ to each: clicking in
 
 ### 2026-12-18, Find's search box, the rest (commit 0d73b2c)
 
-The owner answered that everything left open in that item works on their desktop: Movies and Series asking TMDb again for that kind, the line about titles already in Track or Seen, emptying the box bringing the charts back, the hover on a found title and the middle click. Not reported, so not recorded: the titles searched, what the line said, and what the middle click played.
+The owner answered that everything left open in that item works on their desktop: Movies and Series asking TMDb again for that kind, the line about titles already in Track or Seen, emptying the box bringing the charts back, the hover on a found title and the middle click. Asked for the details afterwards, the owner said they searched for `avengers`; a middle click on Avengers Endgame played it; a left click on Avengers Infinity War put it in the Watch tab; and the line at the end of the list said `3 more are already in Track or Seen`. Not reported, so not recorded: how many titles the list had, and what the line said after the left click.
