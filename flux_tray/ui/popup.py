@@ -450,6 +450,9 @@ class PopupMixin:
 
     def on_popup_key(self, widget, event):
         if event.keyval == Gdk.KEY_Escape:
+            accordion = getattr(self, '_media_accordion', None)
+            if accordion is not None and accordion.take_escape() is True:  # the search box of Find, being typed in, is cleared first
+                return True
             widget.hide()
         return False
 

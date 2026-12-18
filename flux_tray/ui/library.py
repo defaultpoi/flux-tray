@@ -11,19 +11,23 @@ import time
 from ..config import leftover_media_settings, load_catalog_sources, load_media_settings, omdb_daily_limit, queue_list_id, tmdb_key
 from ..gi_env import Gdk, GLib, Gtk, Pango
 from ..library import (
-    FIND_KINDS, FIND_SORTS, FIND_STARS, GENRES_MAX_AGE, OMDB_PASS_MAX, SEEN_VIEWS, TMDB_ATTRIBUTION, FindFilter, catalog_due,
+    FIND_KINDS, FIND_SORTS, FIND_STARS, GENRES_MAX_AGE, OMDB_PASS_MAX, SEARCH_CATALOG, SEEN_VIEWS, TMDB_ATTRIBUTION, FindFilter,
+    catalog_due,
     check_start, details_due, details_stale, discover_item, favourite_line, find_genres, hover_meta, is_kind, omdb_limit_notice,
-    omdb_reserve, queue_snapshot, start_label, today,
+    omdb_reserve, queue_snapshot, search_notice, start_label, today,
 )
 from ..log import _log
 from ..network import run_when_online
 from ..omdb import OmdbError, OmdbQuota, read_omdb
-from ..tmdb import TmdbError, read_details, read_genres, read_list, read_trending
+from ..tmdb import TmdbError, read_details, read_genres, read_list, read_search, read_trending
 from ..watching import track_line
 from .following import FollowingMixin
+from .keygrab import KeyboardGrab
 from .rows import MEDIA_MARKER_COLORS, _destroy_rows, create_metadata_tooltip, kind_tag, media_accordion_height
 
 NO_KEY_NOTICE = 'Find needs tmdb_key in [movies] (the API Read Access Token of themoviedb.org).'
+SEARCHING = 'Searching TMDb\u2026'  # what Find says while TMDb is asked
+SEARCH_MAX_CHARS = 100
 
 
 class LibraryMixin(FollowingMixin):
@@ -40,6 +44,9 @@ class LibraryMixin(FollowingMixin):
         self._library_details_busy = set()  # titles whose details are being asked for
         self.library_notice = None  # why Discover may be empty: no key, a key TMDb refuses, a list it cannot read
         self.find_filter = FindFilter()  # what Find is narrowed to; here, so that a popup built again keeps it
+        self.find_search_note = None  # what Find says of the search being asked for: SEARCHING, or why TMDb did not answer
+        self._find_search_serial = 0  # the search that counts: the answer of an older one is dropped
+        self._find_search_lock = threading.Lock()  # guards the serial, and keeps an old answer from being written after a newer one
         self.track_kind = 'all'  # the switch of Track: all, movie or series
         self._library_leftovers_logged = None  # the settings of the old media code the log has already named
         self.init_following()
@@ -197,6 +204,51 @@ class LibraryMixin(FollowingMixin):
                     self._library_details_busy.discard(key)
         self._omdb_waiting = waiting
         return changed or self.omdb_notice() != notice
+
+    # ---- the search box of Find ------------------------------------------------------
+
+    def library_search(self, text, kind):
+        """Asks TMDb for `text` (Find's search box; `kind` is its switch) in a thread. The answer is kept as the catalog `search`
+        and Find's list is made again; one that comes after another search was asked for, or after the box was emptied, is dropped."""
+        with self._find_search_lock:
+            self._find_search_serial += 1
+            serial = self._find_search_serial
+        self.find_search_note = SEARCHING
+        threading.Thread(target=self._library_search_guarded, args=(text, kind, serial), daemon=True).start()
+
+    def library_search_stop(self):
+        """The box was emptied: a search still being asked for is not wanted any more."""
+        with self._find_search_lock:
+            self._find_search_serial += 1
+        self.find_search_note = None
+
+    def _library_search_guarded(self, text, kind, serial):
+        problem = None
+        try:
+            token = tmdb_key()
+            if not token:
+                raise TmdbError(NO_KEY_NOTICE)
+            titles = read_search(token, text, kind)
+            with self._find_search_lock:
+                if serial == self._find_search_serial:
+                    self.library.replace_catalog(SEARCH_CATALOG, text, titles, time.time(), trend=False)
+        except TmdbError as error:
+            problem = str(error)
+            _log(f'library: search: {error}')
+        except Exception as error:  # a search that fails must not leave `Searching` up, nor take the tray with it
+            problem = 'The search failed.'
+            _log(f'library search error: {type(error).__name__}: {error}')
+        GLib.idle_add(self._library_search_done, serial, problem)
+
+    def _library_search_done(self, serial, problem):
+        with self._find_search_lock:
+            if serial != self._find_search_serial:
+                return False
+        self.find_search_note = problem
+        accordion = getattr(self, '_media_accordion', None)
+        if self.popup and accordion is not None:
+            accordion.refresh_find()  # Find alone: the whole popup made again would take the box away from the person typing
+        return False
 
     # ---- what the owner does ------------------------------------------------------
 
@@ -425,6 +477,8 @@ class LibraryAccordion:
         self._kind_buttons = {}
         self.filter_label = None
         self.find_count = None
+        self.search_entry = None  # the box of Find's bar
+        self._keys = None  # its hold on the keyboard (keygrab.KeyboardGrab)
         self._hovered_row = None
         self._built = False  # the rows of Discover, Track and Seen are there
 
@@ -581,6 +635,8 @@ class LibraryAccordion:
         destroy the rows of these lists (the lists hold them and this object holds the lists, and the
         buttons' handlers hold this object), so every rebuild of the popup left its rows, the accordion and
         their widgets behind: about 30 kB for each title of the Discover tab, per rebuild."""
+        if self._keys is not None:
+            self._keys.release()
         for listbox in (self.watch_listbox, self.discover_listbox, self.track_listbox, self.dismissed_listbox):
             _destroy_rows(listbox)
         self._hovered_row = None
@@ -701,6 +757,8 @@ class LibraryAccordion:
         return False
 
     def collapse(self):
+        if self._keys is not None:
+            self._keys.release()
         if self.revealer.get_reveal_child():
             self.revealer.set_reveal_child(False)
 
@@ -805,8 +863,14 @@ class LibraryAccordion:
         omdb_note = self.parent.omdb_notice()
         if omdb_note:
             self.discover_listbox.add(self._notice_row(omdb_note))
-        store = self.parent.library
-        rows = store.discover(self.parent._library_catalog_ids())
+        store, query = self.parent.library, self.filter.query
+        searched = self.parent.find_search_note if query else None  # SEARCHING, or why TMDb did not answer
+        if searched:
+            self.discover_listbox.add(self._notice_row(searched))
+        if query:  # what TMDb found, not the catalogs; nothing of an earlier search while this one is asked for
+            rows = [] if searched == SEARCHING else store.discover([SEARCH_CATALOG])
+        else:
+            rows = store.discover(self.parent._library_catalog_ids())
         genres, day = store.genres(), today()
         self._find_items = [discover_item(data, genres, day) for data in rows]
         by_key = {item['_cache_key']: data for data, item in zip(rows, self._find_items)}
@@ -816,6 +880,10 @@ class LibraryAccordion:
             listed += 1
         if self._find_items and not listed:
             self.discover_listbox.add(self._notice_row('Nothing matches the filter.'))
+        if query and not searched:
+            line = search_notice(query, len(self._find_items), store.search_left_out())
+            if line:
+                self.discover_listbox.add(self._notice_row(line))
         self.discover_listbox.show_all()
         self._update_find_bar()
         self._update_tab_counts()
@@ -1028,11 +1096,25 @@ class LibraryAccordion:
         button.connect('clicked', self._on_filter_clicked)
         bar.pack_start(button, False, False, 0)
 
+        entry = self.search_entry = Gtk.SearchEntry()  # a search of TMDb, asked with Enter
+        entry.set_placeholder_text('Search TMDb')
+        entry.set_max_length(SEARCH_MAX_CHARS)
+        entry.set_width_chars(1)  # it takes what the bar has left, and does not widen the popup
+        entry.set_text(self.filter.typed)
+        if not tmdb_key():
+            entry.set_sensitive(False)
+            entry.set_tooltip_text(NO_KEY_NOTICE)
+        self._keys = KeyboardGrab(entry)
+        entry.connect('button-press-event', self._on_search_pressed)
+        entry.connect('changed', self._on_search_changed)
+        entry.connect('activate', self._on_search_activated)
+        bar.pack_start(entry, True, True, 0)
+
         self.find_count = Gtk.Label()
         self.find_count.set_xalign(1)
-        self.find_count.set_hexpand(True)
+        self.find_count.set_ellipsize(Pango.EllipsizeMode.END)  # the box and the count never widen the popup: the count gives way first
         self.find_count.get_style_context().add_class('menu-text')
-        bar.pack_start(self.find_count, True, True, 0)
+        bar.pack_start(self.find_count, False, False, 0)
         self._update_find_bar()
         return bar
 
@@ -1095,7 +1177,55 @@ class LibraryAccordion:
     def _on_kind_toggled(self, button, kind):
         if button.get_active() and self.filter.kind != kind:
             self.filter.kind = kind
+            if self.filter.query:  # TMDb is asked for that kind: Movies gives films, not the films among mixed hits
+                self._ask_search()
+            else:
+                self._refresh_discover_tab()
+
+    def _on_search_pressed(self, _entry, event):
+        if event.button == 1:
+            self._keys.take()  # the popup has no keyboard of its own (keygrab.py)
+        return False
+
+    def _on_search_changed(self, entry):
+        text = entry.get_text()
+        self.filter.typed = text
+        if not text.strip() and self.filter.query:  # emptied: the catalogs come back
+            self._stop_search()
+
+    def _on_search_activated(self, entry):
+        self._keys.release()
+        text = entry.get_text().strip()
+        if text:
+            self.filter.query = text
+            self._ask_search()
+        elif self.filter.query:
+            self._stop_search()
+
+    def _ask_search(self):
+        self.parent.library_search(self.filter.query, self.filter.kind)
+        self._refresh_discover_tab()
+
+    def _stop_search(self):
+        self.filter.query = ''
+        self.parent.library_search_stop()
+        self._refresh_discover_tab()
+
+    def refresh_find(self):
+        """Find's list made again (a search was answered): nothing while the accordion is shut, which makes its rows when it opens."""
+        if self._built and self.revealer.get_reveal_child():
             self._refresh_discover_tab()
+
+    def take_escape(self):
+        """Escape in the popup: a search box that is being typed in clears its text (and, empty, lets go of the keyboard and leaves the
+        key to close the popup). True when the key was used."""
+        if self._keys is None or not self._keys.held:
+            return False
+        if self.search_entry.get_text():
+            self.search_entry.set_text('')
+            return True
+        self._keys.release()
+        return False
 
     def _on_sort_toggled(self, button, sort):
         if button.get_active() and self.filter.sort != sort:

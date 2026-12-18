@@ -114,11 +114,12 @@ def parse_result(item, default_kind=None):
             'language': language.strip().lower() if isinstance(language, str) and language.strip() else None}
 
 
-def parse_results(results):
-    """The titles in a list of results, in order, each once."""
+def parse_results(results, default_kind=None):
+    """The titles in a list of results, in order, each once. `default_kind` (`movie` or `tv`) is the kind of a result that does
+    not say its own (what `/search/movie` and `/search/tv` give)."""
     titles, seen = [], set()
     for item in results if isinstance(results, list) else []:
-        title = parse_result(item)
+        title = parse_result(item, default_kind)
         if title and title['key'] not in seen:
             seen.add(title['key'])
             titles.append(title)
@@ -202,6 +203,20 @@ def read_trending(token, pages=TMDB_PAGES):
         if isinstance(total, int) and page >= total:
             break
     return titles
+
+
+SEARCH_PATHS = {'all': ('/search/multi', None), 'movie': ('/search/movie', 'movie'), 'series': ('/search/tv', 'tv')}
+
+
+def read_search(token, text, kind='all'):
+    """What TMDb finds for `text` (Find's search box): the titles of the first page (up to 20) in TMDb's order, people dropped.
+    `kind` is the switch of Find: `all` asks for films and shows together, `movie` and `series` for one kind, so that a switch on
+    Movies gives 20 films and not the films among 20 mixed hits. Raises TmdbError, also for an answer that is no list."""
+    path, default_kind = SEARCH_PATHS[kind]
+    data = tmdb_get(TMDB_V3, path, token, query=text, include_adult='false', page=1)
+    if not isinstance(data, dict) or not isinstance(data.get('results'), list):
+        raise TmdbError('TMDb gave no search results')
+    return parse_results(data['results'], default_kind)
 
 
 def read_list(token, list_id, sort_by=None):

@@ -1191,5 +1191,64 @@ class TestWhatTheTabsCount(unittest.TestCase):
         self.assertIsNone(store.remove_at('tv:1'))
 
 
+class TestWhatTheSearchBoxKeeps(unittest.TestCase):
+    """The titles Find's search box found are the catalog `search`: kept between checks, left to the hover for their ratings, and
+    never counted with the charts."""
+
+    def setUp(self):
+        self.store = new_store(self)
+
+    def found(self, *idents):
+        self.store.replace_catalog(rt.SEARCH_CATALOG, 'dune', [make_title('movie', i, f'S{i}') for i in idents], 1000.0, trend=False)
+
+    def test_a_check_forgets_the_catalogs_that_are_not_wanted_but_not_the_last_search(self):
+        self.store.replace_catalog('list:5', 'Mine', [make_title('movie', 1, 'One')], 1000.0, trend=False)
+        self.found(2, 3)
+        self.store.keep_catalogs(['trending'])
+        self.assertIsNone(self.store.catalog_read('list:5'))
+        self.assertEqual(keys(self.store.discover([rt.SEARCH_CATALOG])), ['movie:2', 'movie:3'])
+
+    def test_a_title_only_the_search_found_is_not_rated_in_the_background_one_a_chart_has_too_is(self):
+        self.store.replace_catalog('trending', 'T', [make_title('movie', 1, 'T1', language='en')], 1000.0)
+        self.found(1, 2, 3)
+        self.assertEqual(keys(self.store.to_rate(1e9)), ['movie:1'])
+
+    def test_the_search_is_not_counted_with_the_charts_and_leaves_out_what_is_marked(self):
+        self.store.replace_catalog('trending', 'T', [make_title('movie', 1, 'T1')], 1000.0)
+        self.found(1, 2, 3, 4)
+        self.store.mark('movie:2', 'track', 5.0)
+        self.store.mark('movie:3', 'seen', 6.0)
+        self.assertEqual(keys(self.store.discover([rt.SEARCH_CATALOG])), ['movie:1', 'movie:4'])
+        self.assertEqual((self.store.search_left_out(), self.store.discover_count(['trending'])), (2, 1))
+
+    def test_a_title_marked_only_in_trending_is_not_left_out_of_a_search_that_does_not_have_it(self):
+        self.store.replace_catalog('trending', 'T', [make_title('movie', 1, 'T1')], 1000.0)
+        self.store.mark('movie:1', 'seen', 5.0)
+        self.found(2)
+        self.assertEqual(self.store.search_left_out(), 0)
+
+    def test_a_new_search_replaces_the_old_one(self):
+        self.found(1, 2)
+        self.found(3)
+        self.assertEqual(keys(self.store.discover([rt.SEARCH_CATALOG])), ['movie:3'])
+
+    def test_what_find_says_of_a_search(self):
+        self.assertEqual(rt.search_notice('dune', 0, 0), 'TMDb has no title for \u201cdune\u201d.')
+        self.assertIsNone(rt.search_notice('dune', 5, 0))
+        self.assertEqual(rt.search_notice('dune', 5, 1), '1 more is already in Track or Seen.')
+        self.assertEqual(rt.search_notice('dune', 5, 3), '3 more are already in Track or Seen.')
+        self.assertEqual(rt.search_notice('dune', 0, 1), 'The only title found is already in Track or Seen.')
+        self.assertEqual(rt.search_notice('dune', 0, 4), 'All 4 titles found are already in Track or Seen.')
+
+    def test_the_search_of_the_filter_is_not_a_narrowing(self):
+        flt = rt.FindFilter()
+        self.assertEqual((flt.query, flt.typed), ('', ''))
+        flt.query, flt.typed = 'dune', 'dune 2'
+        self.assertFalse(flt.active)
+        flt.genre = 'Drama'
+        flt.clear_extras()
+        self.assertEqual((flt.query, flt.typed), ('dune', 'dune 2'))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -139,6 +139,7 @@ DISCOVER_LANGUAGES = ('ro', 'en')
 DISCOVER_MIN_RATING = 8.0
 DISCOVER_MIN_VOTES = 10_000
 FILTERED_CATALOG = 'trending'
+SEARCH_CATALOG = 'search'  # what Find's search box found, one search at a time; not one of the `[catalogs]`, and never rated in the background
 
 _ROW_COLUMNS = 't.key, t.type, t.tmdb_id, t.title, t.year, t.date, t.poster, t.genre_ids, t.vote, t.votes, t.imdb_id, t.omdb, t.lang'
 _FROM_RE = re.compile(r'\bfrom\s+s(\d{1,3})\s*e(\d{1,4})\b', re.IGNORECASE)
@@ -294,10 +295,13 @@ def is_kind(kind, library_type):
 class FindFilter:
     """What the Find tab is narrowed to: a kind (`all`, `movie` or `series`), one genre by its name and a minimum of stars.
     The app keeps one, so a popup that is built again keeps it; it is not kept on disk. It also has the order of the list
-    (`sort`: `chart`, the catalog's own, or `stars`), which narrows nothing."""
+    (`sort`: `chart`, the catalog's own, or `stars`), which narrows nothing, and the search box's `query`, which `active` does
+    not count: the kind, the genre and the stars narrow what the search found too."""
 
     def __init__(self):
         self.kind, self.genre, self.stars, self.sort = 'all', None, None, 'chart'
+        self.query = ''  # what TMDb was asked for: while it is set Find lists what TMDb found, not the catalogs
+        self.typed = ''  # what the search box says (it is searched with Enter), kept so that a popup built again says it still
 
     @property
     def active(self):
@@ -329,6 +333,16 @@ class FindFilter:
         if self.stars is not None:
             parts.append(f'⭐{self.stars:g}+')
         return ' · '.join(parts) or 'Filter'
+
+
+def search_notice(query, found, left_out):
+    """The line Find says of a search, or None: nothing was found, or what was found is in Track or Seen already (`found` is
+    what Find lists before the filter, `left_out` what `search_left_out` says)."""
+    if not left_out:
+        return None if found else f'TMDb has no title for \u201c{query}\u201d.'
+    if not found:
+        return 'The only title found is already in Track or Seen.' if left_out == 1 else f'All {left_out} titles found are already in Track or Seen.'
+    return f'{left_out} more {"is" if left_out == 1 else "are"} already in Track or Seen.'
 
 
 def find_genres(items, kind):
@@ -553,8 +567,8 @@ class LibraryStore:
             self.db.many('INSERT INTO lib_entries (catalog, key, pos, moved) VALUES (?, ?, ?, ?)', entries)
 
     def keep_catalogs(self, ids):
-        """Forgets the catalogs that are not in `ids` any more (the titles stay: they may be marked)."""
-        wanted = set(ids)
+        """Forgets the catalogs that are not in `ids` any more (the titles stay: they may be marked). The last search is kept."""
+        wanted = set(ids) | {SEARCH_CATALOG}
         for row in self.db.all('SELECT id FROM lib_catalogs'):
             if row['id'] not in wanted:
                 self.db.run('DELETE FROM lib_catalogs WHERE id = ?', (row['id'],))
@@ -573,6 +587,11 @@ class LibraryStore:
                     seen.add(row['key'])
                     found.append(row)
         return found
+
+    def search_left_out(self):
+        """How many titles of the last search `discover` does not list, because they are in Track or in Seen."""
+        return self.db.value('SELECT COUNT(*) FROM lib_entries e WHERE e.catalog = ? AND EXISTS '
+                             '(SELECT 1 FROM lib_marks m WHERE m.key = e.key)', (SEARCH_CATALOG,), default=0)
 
     def discover_count(self, catalogs):
         """How many titles `discover` lists, without making the rows of the lists (a list may have a thousand)."""
@@ -593,14 +612,16 @@ class LibraryStore:
         return count
 
     def to_rate(self, now):
-        """The titles of the catalogs Find lists (not marked) whose IMDb rating is to be asked: none kept, or one a day old. First
+        """The titles of the catalogs Find lists (not marked, and not only found by the search box: a search spends OMDb's requests
+        on a hover alone) whose IMDb rating is to be asked: none kept, or one a day old. First
         the ones of trending that are in neither Romanian nor English and have no answer, which Discover hides until it has one;
         then the oldest answer first, a title in a catalog's earlier place before a later one. Dicts with `key`, `type`,
         `tmdb_id`, `imdb_id`, `lang`, `omdb_at`."""
         rows = self.db.all(
             'SELECT t.key, t.type, t.tmdb_id, t.imdb_id, t.lang, t.omdb_at, MIN(e.pos) AS pos, '
             'MAX(e.catalog = ?) AS trending FROM lib_entries e JOIN lib_titles t ON t.key = e.key '
-            'WHERE NOT EXISTS (SELECT 1 FROM lib_marks m WHERE m.key = e.key) GROUP BY t.key', (FILTERED_CATALOG,))
+            'WHERE e.catalog != ? AND NOT EXISTS (SELECT 1 FROM lib_marks m WHERE m.key = e.key) GROUP BY t.key',
+            (FILTERED_CATALOG, SEARCH_CATALOG))
         # (a title TMDb has no IMDb id for was answered with nothing: asked again in a week, not a day, for it costs TMDb's details too)
         due = [r for r in rows if (details_due if r['imdb_id'] is None and r['omdb_at'] is not None else rating_due)(r['omdb_at'], now)]
         due.sort(key=lambda r: (not (r['trending'] and is_foreign(r['lang']) and r['omdb_at'] is None), r['omdb_at'] or 0, r['pos'], r['key']))

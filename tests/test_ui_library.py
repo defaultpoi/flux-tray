@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -1509,6 +1510,340 @@ class TestTheFindBar(LibraryCase):
         self.accordion.refresh()
         row = self.accordion.dismissed_listbox.get_children()[0]
         self.assertEqual(label_texts(row), ['', 'Beta', 'SERIES', '⭐ 9.0 🎭 Drama'])  # the empty one is the cell of the move
+
+
+@REAL_GTK
+class TestTheSearchBox(LibraryCase):
+    """The box after the Filter button of Find: Enter asks TMDb for the text, and Find lists what TMDb found, not the charts, until
+    the box is emptied. Dune and Dune: Prophecy are what TMDb finds; Seen One, a film already in Seen, is found too."""
+
+    def setUp(self):
+        super().setUp()
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
+        self.store.set_genres({18: 'Drama', 35: 'Comedy'}, 1.0)
+        self.store.replace_catalog('trending', 'Trending', [title('movie', 1, 'Alpha', vote=8.0), title('tv', 2, 'Beta', vote=9.0)], 1.0)
+        self.store.upsert_titles([title('movie', 20, 'Seen One')], 1.0)
+        self.store.mark('movie:20', 'seen', 2.0)
+        self.found = {
+            'dune': {'multi': [result('movie', 10, 'Dune', vote=8.0), result('tv', 11, 'Dune: Prophecy', vote=6.5),
+                               result('movie', 20, 'Seen One')],
+                     'movie': [result('movie', 10, 'Dune', vote=8.0), result('movie', 12, 'Dune: Part Two', vote=8.5)],
+                     'tv': [result('tv', 11, 'Dune: Prophecy', vote=6.5)]},
+            'zzzz': {'multi': [], 'movie': [], 'tv': []},
+            'a': {'multi': [result('movie', 31, 'From A')]}, 'b': {'multi': [result('movie', 32, 'From B')]}}
+        self.api = self.serving({f'/3/search/{path}': self.answer(path) for path in ('multi', 'movie', 'tv')})
+        self.accordion = self.make()
+
+    def answer(self, path):
+        def serve(query, headers):
+            return 200, {'page': 1, 'results': self.found.get(query['query'], {}).get(path, [])}, {}
+        return serve
+
+    def make(self):
+        accordion = rt.LibraryAccordion(self.stub)
+        accordion.build()
+        self.stub._media_accordion = accordion
+        accordion.expand()
+        return accordion
+
+    def listed(self):
+        return [row.discovery_item['title'] for row in self.accordion.discover_listbox.get_children() if hasattr(row, 'discovery_item')]
+
+    def notices(self):
+        return [row.get_child().get_text() for row in self.accordion.discover_listbox.get_children() if not hasattr(row, 'discovery_item')]
+
+    def asked(self):
+        return [(path, query['query']) for path, query, _ in self.api.requests if path.startswith('/3/search/')]
+
+    def search(self, text):
+        """Types the text and presses Enter, and lets the answer in."""
+        entry = self.accordion.search_entry
+        entry.set_text(text)
+        entry.emit('activate')
+        wait_until(self, lambda: self.idle)
+        self.run_idle()
+
+    def test_the_box_comes_after_the_filter_button_and_before_the_count(self):
+        bar = self.accordion.discover_page.get_children()[0]
+        children = bar.get_children()
+        self.assertIsInstance(children[1], rt.Gtk.Button)
+        self.assertIs(children[2], self.accordion.search_entry)
+        self.assertIs(children[3], self.accordion.find_count)
+        self.assertTrue(bar.query_child_packing(children[2])[0])  # it takes what the bar has left
+        self.assertEqual(self.accordion.search_entry.get_placeholder_text(), 'Search TMDb')
+        self.assertTrue(self.accordion.search_entry.get_sensitive())
+
+    def test_the_box_and_the_count_never_widen_the_popup_with_the_longest_words(self):
+        bar = self.accordion.discover_page.get_children()[0]
+        bar.show_all()
+        self.accordion.filter_label.set_text('Science Fiction \u00b7 \u2b507.5+')
+        self.accordion.find_count.set_text('12 of 20 \u00b7 by stars')
+        self.accordion.search_entry.set_text('a long title typed in the box that goes on and on')
+        self.assertLess(bar.get_preferred_width()[0], rt.WINDOW_WIDTH - 60)  # (the bar's margins and the popup's are in the 60)
+
+    def test_without_a_key_there_is_nothing_to_search_with_and_the_box_says_so(self):
+        self.conf('[movies]\n')
+        entry = self.make().search_entry
+        self.assertFalse(entry.get_sensitive())
+        self.assertIn('tmdb_key', entry.get_tooltip_text())
+
+    def test_typing_asks_nothing_and_enter_asks_tmdb_and_lists_what_it_found_instead_of_the_charts(self):
+        self.accordion.search_entry.set_text('dune')
+        self.assertEqual((self.asked(), self.listed()), ([], ['Alpha', 'Beta']))
+        self.search('dune')
+        self.assertEqual(self.asked(), [('/3/search/multi', 'dune')])
+        (query, _), = self.api.asked('/3/search/multi')
+        self.assertEqual((query['include_adult'], query['page']), ('false', '1'))
+        self.assertEqual(self.listed(), ['Dune', 'Dune: Prophecy'])  # Seen One is in Seen
+        self.assertEqual(self.notices(), ['1 more is already in Track or Seen.'])
+        self.assertEqual(self.accordion._tab_labels[1].get_text(), 'Find (2)')  # the tab counts the charts, not the search
+
+    def test_a_search_nothing_matches_says_so(self):
+        self.search('zzzz')
+        self.assertEqual((self.listed(), self.notices()), ([], ['TMDb has no title for \u201czzzz\u201d.']))
+
+    def test_the_kind_switch_asks_tmdb_for_that_kind_once_something_is_searched(self):
+        self.accordion._kind_buttons['movie'].set_active(True)
+        self.assertEqual(self.asked(), [])  # nothing searched: the switch only narrows the charts
+        self.search('dune')
+        self.accordion._kind_buttons['series'].set_active(True)
+        self.assertEqual(self.accordion.discover_listbox.get_children()[0].get_child().get_text(), 'Searching TMDb\u2026')
+        wait_until(self, lambda: self.idle)
+        self.run_idle()
+        self.assertEqual(self.asked(), [('/3/search/movie', 'dune'), ('/3/search/tv', 'dune')])
+        self.assertEqual(self.listed(), ['Dune: Prophecy'])
+
+    def test_the_filter_narrows_what_was_found(self):
+        self.search('dune')
+        self.accordion._on_stars_toggled(mock.Mock(**{'get_active.return_value': True}), 7)
+        self.assertEqual((self.listed(), self.accordion.find_count.get_text()), (['Dune'], '1 of 2'))
+
+    def test_while_tmdb_is_asked_find_says_so_and_does_not_show_an_earlier_search(self):
+        self.search('dune')
+        with mock.patch('flux_tray.ui.library.threading.Thread'):
+            self.search_without_waiting('zzzz')
+        self.assertEqual((self.listed(), self.notices()), ([], ['Searching TMDb\u2026']))
+
+    def search_without_waiting(self, text):
+        self.accordion.search_entry.set_text(text)
+        self.accordion.search_entry.emit('activate')
+
+    def test_emptying_the_box_brings_the_charts_back_and_asks_nothing(self):
+        self.search('dune')
+        self.accordion.search_entry.set_text('')
+        self.assertEqual(self.listed(), ['Alpha', 'Beta'])
+        self.assertEqual(len(self.asked()), 1)
+        self.assertEqual(self.stub.find_filter.query, '')
+
+    def test_enter_on_an_empty_box_asks_nothing_and_ends_a_search(self):
+        self.accordion.search_entry.set_text('   ')
+        self.accordion.search_entry.emit('activate')
+        self.assertEqual((self.asked(), self.stub.find_filter.query), ([], ''))
+        self.search('dune')
+        self.accordion.search_entry.handler_block_by_func(self.accordion._on_search_changed)
+        self.accordion.search_entry.set_text('')  # (what is left of the box is not what ends a search: Enter on it does)
+        self.accordion.search_entry.handler_unblock_by_func(self.accordion._on_search_changed)
+        self.accordion.search_entry.emit('activate')
+        self.assertEqual((self.listed(), self.stub.find_filter.query), (['Alpha', 'Beta'], ''))
+
+    def test_the_answer_of_an_older_search_is_not_written_nor_shown(self):
+        with mock.patch('flux_tray.ui.library.threading.Thread') as thread:
+            self.search_without_waiting('a')
+            self.search_without_waiting('b')
+        (_, first), (_, second) = [(c.kwargs['target'], c.kwargs['args']) for c in thread.call_args_list]
+        self.stub._library_search_guarded(*second)
+        self.stub._library_search_guarded(*first)  # the older answer comes last
+        self.assertEqual([r['key'] for r in self.store.discover([rt.SEARCH_CATALOG])], ['movie:32'])
+        self.run_idle()
+        self.assertEqual(self.listed(), ['From B'])
+
+    def test_an_older_answer_does_not_end_the_searching_of_a_newer_search(self):
+        self.search('dune')  # what is kept of an earlier search must not show while the newer one is asked
+        with mock.patch('flux_tray.ui.library.threading.Thread') as thread:
+            self.search_without_waiting('a')
+            self.search_without_waiting('b')
+        (_, first), _second = [(c.kwargs['target'], c.kwargs['args']) for c in thread.call_args_list]
+        self.stub._library_search_guarded(*first)
+        self.run_idle()
+        self.assertEqual((self.listed(), self.notices(), self.stub.find_search_note), ([], ['Searching TMDb\u2026'], 'Searching TMDb\u2026'))
+
+    def test_without_a_key_a_search_says_so_and_asks_nothing(self):
+        self.conf('[movies]\n')
+        self.stub.library_search('dune', 'all')  # (the box is off without a key; this is for a key taken out while the popup is open)
+        wait_until(self, lambda: self.idle)
+        self.run_idle()
+        self.assertEqual((self.asked(), self.stub.find_search_note), ([], rt.NO_KEY_NOTICE))
+
+    def test_an_answer_that_comes_after_the_box_was_emptied_is_dropped(self):
+        with mock.patch('flux_tray.ui.library.threading.Thread') as thread:
+            self.search_without_waiting('dune')
+        self.accordion.search_entry.set_text('')
+        self.stub._library_search_guarded(*thread.call_args.kwargs['args'])
+        self.run_idle()
+        self.assertEqual((self.listed(), self.notices(), self.stub.find_search_note), (['Alpha', 'Beta'], [], None))
+        self.assertEqual(self.store.discover([rt.SEARCH_CATALOG]), [])
+
+    def test_a_search_tmdb_cannot_answer_is_said_and_logged_and_the_next_one_is_not_held_back(self):
+        self.api.routes['/3/search/multi'] = lambda query, headers: (500, {}, {})
+        self.search('dune')
+        self.assertEqual((self.listed(), self.notices()), ([], ['TMDb answered HTTP 500']))
+        self.assertTrue(any('search' in text and 'HTTP 500' in text for text in self.logs))
+        self.api.routes['/3/search/multi'] = self.answer('multi')
+        self.search('dune')
+        self.assertEqual((self.listed(), self.stub.find_search_note), (['Dune', 'Dune: Prophecy'], None))
+
+    def test_a_search_that_breaks_says_it_failed_and_does_not_stay_searching(self):
+        with mock.patch.object(self.store, 'replace_catalog', side_effect=RuntimeError('boom')):
+            self.search('dune')
+        self.assertEqual(self.notices(), ['The search failed.'])
+        self.assertTrue(any('boom' in text for text in self.logs))
+
+    def test_a_popup_built_again_keeps_the_search_and_the_text_and_asks_nothing(self):
+        self.search('dune')
+        self.accordion.search_entry.set_text('dune ')  # typed on, not searched
+        again = self.make()
+        self.assertEqual(again.search_entry.get_text(), 'dune ')
+        self.assertEqual([row.discovery_item['title'] for row in again.discover_listbox.get_children() if hasattr(row, 'discovery_item')],
+                         ['Dune', 'Dune: Prophecy'])
+        self.assertEqual(len(self.asked()), 1)
+
+    def test_a_search_answered_while_the_accordion_is_shut_makes_no_rows(self):
+        self.accordion.collapse()
+        self.accordion.refresh()  # shut: the rows are dropped
+        self.accordion.refresh_find()
+        self.assertEqual(self.accordion.discover_listbox.get_children(), [])
+
+    def test_a_title_found_is_tracked_by_a_left_click_like_any_row(self):
+        self.search('dune')
+        row = next(r for r in self.accordion.discover_listbox.get_children() if hasattr(r, 'discovery_item'))
+        self.accordion.discover_listbox.emit('row-activated', row)
+        self.assertEqual(self.store.mark_of('movie:10')['state'], 'track')
+
+    def test_escape_clears_the_box_while_it_is_typed_in_then_lets_the_keyboard_go(self):
+        self.search('dune')
+        keys = self.accordion._keys = mock.Mock(held=True)
+        self.assertTrue(self.accordion.take_escape())
+        self.assertEqual((self.accordion.search_entry.get_text(), self.listed()), ('', ['Alpha', 'Beta']))
+        self.assertFalse(self.accordion.take_escape())
+        keys.release.assert_called_once_with()
+
+    def test_shutting_the_accordion_or_taking_it_down_gives_the_keyboard_back(self):
+        for end in (self.accordion.collapse, self.accordion.dispose):
+            with self.subTest(end=end.__name__):
+                keys = self.accordion._keys = mock.Mock(held=True)
+                end()
+                keys.release.assert_called_once_with()
+
+    def test_escape_is_left_to_the_popup_when_the_box_is_not_being_typed_in(self):
+        self.accordion._keys = mock.Mock(held=False)
+        self.accordion.search_entry.set_text('dune')
+        self.assertFalse(self.accordion.take_escape())
+        self.assertEqual(self.accordion.search_entry.get_text(), 'dune')
+
+
+
+@REAL_GTK
+@unittest.skipUnless(shutil.which('xdotool') and os.environ.get('DISPLAY'), 'needs xdotool and a display')
+class TestTypingInTheBoxWithARealKeyboard(LibraryCase):
+    """The popup is a window of type POPUP, which no window manager gives the keyboard: the box takes the keyboard when it is clicked
+    into (xdotool under Xvfb: a real pointer and real key presses) and gives it back on Enter, Escape, the pointer leaving the popup
+    and the popup being hidden."""
+
+    def setUp(self):
+        super().setUp()
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
+        self.store.replace_catalog('trending', 'Trending', [title('movie', 1, 'Alpha')], 1.0)
+        self.api = self.serving({'/3/search/multi': {'page': 1, 'results': [result('movie', 10, 'Dune')]}})
+        self.accordion = rt.LibraryAccordion(self.stub)
+        header, revealer = self.accordion.build()
+        self.stub._media_accordion = self.accordion
+        self.window = rt.Gtk.Window(type=rt.Gtk.WindowType.POPUP)
+        self.window.set_default_size(420, 500)
+        self.window.connect('key-press-event', lambda widget, event: rt.FluxTray.on_popup_key(self.stub, widget, event))
+        self.window.add(revealer)
+        self.addCleanup(self.window.destroy)
+        self.accordion.expand()
+        self.window.move(0, 0)
+        self.window.show_all()
+        self.accordion.notebook.set_current_page(1)
+        self.entry = self.accordion.search_entry
+        self.pump(lambda: self.window.get_window() is not None and self.window.get_window().is_viewable() and self.entry.get_mapped())
+
+    pump = staticmethod(TestARealMiddleClick.pump)
+
+    def xdotool(self, *args):
+        subprocess.run(['xdotool', *args], check=True, timeout=10)
+
+    def click_the_box(self):
+        _ok, root_x, root_y = self.window.get_window().get_origin()
+        x, y = self.entry.translate_coordinates(self.window, self.entry.get_allocated_width() // 2, self.entry.get_allocated_height() // 2)
+        self.xdotool('mousemove', str(root_x + x), str(root_y + y), 'click', '1')  # (no --sync: it waits for a move that never comes when the pointer is there)
+        self.pump(lambda: self.accordion._keys.held)
+
+    def test_clicking_the_box_takes_the_keyboard_and_what_is_typed_is_in_it_and_enter_searches_and_lets_go(self):
+        self.click_the_box()
+        self.assertTrue(self.accordion._keys.held)
+        self.xdotool('type', '--delay', '30', 'dune')
+        self.pump(lambda: self.entry.get_text() == 'dune')
+        self.assertEqual(self.entry.get_text(), 'dune')
+        self.assertEqual(self.api.asked('/3/search/multi'), [])  # typing asks nothing
+        self.xdotool('key', 'Return')
+        self.pump(lambda: self.stub.find_filter.query == 'dune' and not self.accordion._keys.held)
+        self.assertEqual((self.stub.find_filter.query, self.accordion._keys.held), ('dune', False))
+        wait_until(self, lambda: self.idle)
+        self.run_idle()
+        self.assertEqual([r.discovery_item['title'] for r in self.accordion.discover_listbox.get_children() if hasattr(r, 'discovery_item')],
+                         ['Dune'])
+
+    def test_escape_clears_the_text_and_keeps_the_popup_then_lets_go_and_closes_it(self):
+        self.click_the_box()
+        self.xdotool('type', '--delay', '30', 'x')
+        self.pump(lambda: self.entry.get_text() == 'x')
+        self.xdotool('key', 'Escape')
+        self.pump(lambda: self.entry.get_text() == '')
+        self.assertEqual((self.entry.get_text(), self.accordion._keys.held, self.window.get_visible()), ('', True, True))
+        self.xdotool('key', 'Escape')
+        self.pump(lambda: not self.window.get_visible())
+        self.assertEqual((self.accordion._keys.held, self.window.get_visible()), (False, False))
+
+    def test_the_pointer_leaving_the_popup_gives_the_keyboard_back(self):
+        self.click_the_box()
+        self.xdotool('mousemove', '--sync', '630', '470')  # outside the 420 pixels of the popup
+        self.pump(lambda: not self.accordion._keys.held)
+        self.assertFalse(self.accordion._keys.held)
+        self.assertTrue(self.window.get_visible())  # the popup stays: a click elsewhere never closed it
+
+    def test_the_pointer_moving_inside_the_popup_does_not_give_it_back(self):
+        self.click_the_box()
+        _ok, root_x, root_y = self.window.get_window().get_origin()
+        for x, y in ((200, 480), (60, 20), (330, 480)):  # across the popup, out of the box and back into it
+            self.xdotool('mousemove', str(root_x + x), str(root_y + y))
+            self.pump(seconds=0.25)
+        self.click_the_box()
+        self.pump(seconds=0.25)
+        self.assertTrue(self.accordion._keys.held)
+
+    def test_a_crossing_into_a_widget_of_the_popup_is_not_leaving_it_and_a_real_leaving_is(self):
+        self.click_the_box()
+        keys = self.accordion._keys
+        keys._on_leave(self.window, types.SimpleNamespace(detail=rt.Gdk.NotifyType.INFERIOR))
+        self.assertTrue(keys.held)
+        keys._on_leave(self.window, types.SimpleNamespace(detail=rt.Gdk.NotifyType.NONLINEAR))
+        self.assertFalse(keys.held)
+
+    def test_hiding_the_popup_gives_the_keyboard_back_even_when_the_pointer_never_was_in_it(self):
+        self.xdotool('mousemove', '630', '470')  # outside: no crossing will give the keyboard back
+        self.pump(seconds=0.25)
+        self.assertTrue(self.accordion._keys.take())
+        self.window.hide()
+        self.pump(lambda: not self.accordion._keys.held)
+        self.assertFalse(self.accordion._keys.held)
+
+    def test_hiding_the_popup_gives_the_keyboard_back(self):
+        self.click_the_box()
+        self.window.hide()
+        self.pump(lambda: not self.accordion._keys.held)
+        self.assertFalse(self.accordion._keys.held)
 
 
 @REAL_GTK

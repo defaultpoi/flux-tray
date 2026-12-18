@@ -1611,3 +1611,32 @@ class TestTheMusicAccordionIsAsTallAsMedia(unittest.TestCase):
         music.listbox.show_all()
         self.open(music)
         self.assertEqual(music.scroller.get_allocated_height(), rt.media_accordion_height())
+
+
+class TestEscapeInThePopup(unittest.TestCase):
+    """Escape closes the popup, except that the first one clears a search box of Find that is being typed in."""
+
+    def press(self, accordion, keyval=None):
+        window = mock.Mock()
+        event = SimpleNamespace(keyval=rt.Gdk.KEY_Escape if keyval is None else keyval)
+        app = SimpleNamespace(_media_accordion=accordion)
+        return rt.FluxTray.on_popup_key(app, window, event), window
+
+    def test_it_hides_the_popup(self):
+        for accordion in (None, mock.Mock(**{'take_escape.return_value': False})):
+            handled, window = self.press(accordion)
+            self.assertFalse(handled)
+            window.hide.assert_called_once_with()
+
+    def test_a_search_box_that_took_the_key_keeps_the_popup_open(self):
+        accordion = mock.Mock(**{'take_escape.return_value': True})
+        handled, window = self.press(accordion)
+        self.assertTrue(handled)
+        window.hide.assert_not_called()
+
+    def test_another_key_does_nothing(self):
+        accordion = mock.Mock()
+        handled, window = self.press(accordion, keyval=-1)
+        self.assertFalse(handled)
+        window.hide.assert_not_called()
+        accordion.take_escape.assert_not_called()

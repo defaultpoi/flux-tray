@@ -27,6 +27,9 @@ CALLS = [
     ('a show, with its IMDb id and age rating (Game of Thrones is 1399)', '/3/tv/1399?append_to_response=external_ids,content_ratings'),
     ('a title found by its IMDb id', '/3/find/tt0133093?external_source=imdb_id'),
     ('the seasons of a show', '/3/tv/1399/season/1'),
+    ('a search, films and shows together (and people): the search box of Find', '/3/search/multi?query=dune&include_adult=false&page=1'),
+    ('a search for films only (no `media_type` in a result?)', '/3/search/movie?query=dune&include_adult=false&page=1'),
+    ('a search for shows only (no `media_type` in a result?)', '/3/search/tv?query=dune&include_adult=false&page=1'),
 ]
 
 

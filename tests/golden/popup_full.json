@@ -1808,11 +1808,17 @@
               "visible": true
              },
              {
+              "sensitive": false,
+              "text": "",
+              "tooltip": "Find needs tmdb_key in [movies] (the API Read Access Token of themoviedb.org).",
+              "type": "SearchEntry",
+              "visible": true
+             },
+             {
               "classes": [
                "menu-text"
               ],
-              "ellipsize": "none",
-              "hexpand": true,
+              "ellipsize": "end",
               "markup": false,
               "sensitive": true,
               "text": "",

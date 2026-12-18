@@ -336,3 +336,46 @@ class TestTheToolsReadTheTokenOfEitherSection(TmpConfigCase):
             with mock.patch.object(sys, 'argv', argv), contextlib.redirect_stderr(err):
                 self.assertEqual(module.main(), 1)
             self.assertIn('tmdb_key in [movies]', err.getvalue())
+
+
+def bare(kind, ident, name, **kw):
+    """A result as `/search/movie` and `/search/tv` give it: no `media_type`."""
+    return {k: v for k, v in result(kind, ident, name, **kw).items() if k != 'media_type'}
+
+
+class TestSearching(unittest.TestCase):
+    """What the search box of Find asks TMDb (`read_search`)."""
+
+    def setUp(self):
+        rt._rate_limited_until[0] = 0.0
+
+    def test_all_asks_for_films_and_shows_together_in_tmdbs_order_and_leaves_people_out(self):
+        found = [result('movie', 1, 'Dune'), {'media_type': 'person', 'id': 9, 'name': 'Dune Fan'}, result('tv', 2, 'Dune: Prophecy')]
+        with serving({'/3/search/multi': {'page': 1, 'results': found}}) as api:
+            titles = rt.read_search(TOKEN, 'The Dune \u00e9', 'all')
+        self.assertEqual([t['key'] for t in titles], ['movie:1', 'tv:2'])
+        (query, headers), = api.asked('/3/search/multi')
+        self.assertEqual(query, {'query': 'The Dune \u00e9', 'include_adult': 'false', 'page': '1'})
+        self.assertEqual(headers['authorization'], f'Bearer {TOKEN}')
+
+    def test_movies_ask_for_films_only_and_series_for_shows_only_and_a_result_without_a_kind_is_of_it(self):
+        routes = {'/3/search/movie': {'results': [bare('movie', 1, 'Dune'), bare('movie', 3, 'Dune: Part Two')]},
+                  '/3/search/tv': {'results': [bare('tv', 2, 'Dune: Prophecy')]}}
+        with serving(routes) as api:
+            films = rt.read_search(TOKEN, 'dune', 'movie')
+            shows = rt.read_search(TOKEN, 'dune', 'series')
+        self.assertEqual(([t['key'] for t in films], [t['type'] for t in films]), (['movie:1', 'movie:3'], ['movie', 'movie']))
+        self.assertEqual([t['key'] for t in shows], ['tv:2'])
+        self.assertEqual([len(api.asked(path)) for path in ('/3/search/movie', '/3/search/tv', '/3/search/multi')], [1, 1, 0])
+
+    def test_an_answer_that_is_no_list_or_a_title_that_tmdb_does_not_know_is_an_error(self):
+        with serving({'/3/search/multi': {'page': 1}}):
+            with self.assertRaises(rt.TmdbError):
+                rt.read_search(TOKEN, 'dune', 'all')
+        with serving({}):  # 404
+            with self.assertRaises(rt.TmdbError):
+                rt.read_search(TOKEN, 'dune', 'all')
+
+    def test_a_search_nothing_matches_is_an_empty_list_not_an_error(self):
+        with serving({'/3/search/multi': {'page': 1, 'results': [], 'total_results': 0}}):
+            self.assertEqual(rt.read_search(TOKEN, 'zzzz', 'all'), [])
