@@ -1019,8 +1019,8 @@ class LibraryAccordion:
         self.track_count.set_text(f'{shown} of {total}' if narrowed else '')
 
     def _library_track_row(self, data, listed):
-        """A tracked title: what it is, where it is followed or why not yet, a button for where a show is started from, and a
-        button to stop."""
+        """A tracked title: what it is, where it is followed or why not yet, and a button for where a show is started from. A
+        right click on the row stops tracking it (`_on_track_button_press`)."""
         key = data['key']
         row = Gtk.ListBoxRow()
         row.set_selectable(False)
@@ -1065,12 +1065,6 @@ class LibraryAccordion:
                                        'and not counted as new.')
             start_btn.connect('clicked', self._on_start_from_clicked, data)
             box.pack_start(start_btn, False, False, 0)
-
-        stop_btn = Gtk.Button(label='Stop tracking')
-        stop_btn.set_relief(Gtk.ReliefStyle.NONE)
-        stop_btn.get_style_context().add_class('menu-text')
-        stop_btn.connect('clicked', self._on_stop_tracking_clicked, key, None)
-        box.pack_start(stop_btn, False, False, 0)
 
         box.popover_data = {'type': 'library', 'key': key}
         row.add(box)

@@ -2234,29 +2234,6 @@
                    "sensitive": true,
                    "type": "Box",
                    "visible": true
-                  },
-                  {
-                   "children": [
-                    {
-                     "ellipsize": "none",
-                     "markup": false,
-                     "sensitive": true,
-                     "text": "Stop tracking",
-                     "type": "Label",
-                     "visible": true,
-                     "wrap": false,
-                     "xalign": 0.5
-                    }
-                   ],
-                   "classes": [
-                    "flat",
-                    "menu-text",
-                    "text-button"
-                   ],
-                   "sensitive": true,
-                   "text": "Stop tracking",
-                   "type": "Button",
-                   "visible": true
                   }
                  ],
                  "margins": [
@@ -2357,29 +2334,6 @@
                    "sensitive": true,
                    "text": "From S02E03",
                    "tooltip": "Skips the episodes before the one you choose: they are not downloaded and not counted as new.",
-                   "type": "Button",
-                   "visible": true
-                  },
-                  {
-                   "children": [
-                    {
-                     "ellipsize": "none",
-                     "markup": false,
-                     "sensitive": true,
-                     "text": "Stop tracking",
-                     "type": "Label",
-                     "visible": true,
-                     "wrap": false,
-                     "xalign": 0.5
-                    }
-                   ],
-                   "classes": [
-                    "flat",
-                    "menu-text",
-                    "text-button"
-                   ],
-                   "sensitive": true,
-                   "text": "Stop tracking",
                    "type": "Button",
                    "visible": true
                   }
@@ -3464,29 +3418,6 @@
                    "sensitive": true,
                    "type": "Box",
                    "visible": true
-                  },
-                  {
-                   "children": [
-                    {
-                     "ellipsize": "none",
-                     "markup": false,
-                     "sensitive": true,
-                     "text": "Stop tracking",
-                     "type": "Label",
-                     "visible": true,
-                     "wrap": false,
-                     "xalign": 0.5
-                    }
-                   ],
-                   "classes": [
-                    "flat",
-                    "menu-text",
-                    "text-button"
-                   ],
-                   "sensitive": true,
-                   "text": "Stop tracking",
-                   "type": "Button",
-                   "visible": true
                   }
                  ],
                  "margins": [
@@ -3587,29 +3518,6 @@
                    "sensitive": true,
                    "text": "From S02E03",
                    "tooltip": "Skips the episodes before the one you choose: they are not downloaded and not counted as new.",
-                   "type": "Button",
-                   "visible": true
-                  },
-                  {
-                   "children": [
-                    {
-                     "ellipsize": "none",
-                     "markup": false,
-                     "sensitive": true,
-                     "text": "Stop tracking",
-                     "type": "Label",
-                     "visible": true,
-                     "wrap": false,
-                     "xalign": 0.5
-                    }
-                   ],
-                   "classes": [
-                    "flat",
-                    "menu-text",
-                    "text-button"
-                   ],
-                   "sensitive": true,
-                   "text": "Stop tracking",
                    "type": "Button",
                    "visible": true
                   }

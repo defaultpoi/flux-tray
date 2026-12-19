@@ -185,8 +185,8 @@ class TestTheAccordion(LibraryCase):
     def test_a_track_row_says_what_the_title_is_and_where_it_starts(self):
         self.accordion.expand()
         echo, delta = self.rows(self.accordion.track_listbox)
-        self.assertEqual(label_texts(echo), ['Echo', 'SERIES', 'Looking for a site… (from S02E05)', 'From S02E05', 'Stop tracking'])
-        self.assertEqual(label_texts(delta), ['Delta', 'MOVIE', 'Looking for a site…', 'Stop tracking'])
+        self.assertEqual(label_texts(echo), ['Echo', 'SERIES', 'Looking for a site… (from S02E05)', 'From S02E05'])
+        self.assertEqual(label_texts(delta), ['Delta', 'MOVIE', 'Looking for a site…'])
         self.assertEqual(delta.get_child().popover_data, {'type': 'library', 'key': 'movie:4'})
 
     def test_a_click_on_a_title_of_discover_tracks_it(self):
@@ -301,10 +301,17 @@ class TestTheAccordion(LibraryCase):
         self.assertEqual(self.rows(self.accordion.dismissed_listbox), [])
         self.assertEqual([r.track_key for r in self.rows(self.accordion.track_listbox)], ['movie:6', 'tv:5', 'movie:4'])
 
+    def test_a_track_row_has_no_button_to_stop_it(self):
+        self.accordion.expand()
+        echo, delta = self.rows(self.accordion.track_listbox)
+        self.assertEqual([b.get_label() for b in find_buttons(echo)], ['From S02E05'])
+        self.assertEqual(find_buttons(delta), [])
+
     def test_stop_tracking_sends_the_title_to_seen(self):
         self.accordion.expand()
         delta = self.rows(self.accordion.track_listbox)[1]
-        find_buttons(delta)[0].emit('clicked')
+        self.accordion.track_listbox.get_row_at_y = lambda y: delta
+        self.assertTrue(self.accordion._on_track_button_press(None, mock.Mock(button=3, y=5)))
         self.run_idle()
         self.assertEqual(self.store.mark_of('movie:4')['state'], 'seen')
         self.assertEqual([r.track_key for r in self.rows(self.accordion.track_listbox)], ['tv:5'])
@@ -626,8 +633,8 @@ class TestTheWatchAndTrackTabs(LibraryCase):
     def test_a_track_row_says_where_the_show_is_followed_and_where_it_starts(self):
         self.accordion.expand()
         echo, foxtrot = self.accordion.track_listbox.get_children()
-        self.assertEqual(label_texts(echo), ['Echo', 'SERIES', 'On fsonline.one - from S01E02', 'From S01E02', 'Stop tracking'])
-        self.assertEqual(label_texts(foxtrot), ['Foxtrot', 'SERIES', 'Looking for a site\u2026', 'Start from\u2026', 'Stop tracking'])
+        self.assertEqual(label_texts(echo), ['Echo', 'SERIES', 'On fsonline.one - from S01E02', 'From S01E02'])
+        self.assertEqual(label_texts(foxtrot), ['Foxtrot', 'SERIES', 'Looking for a site\u2026', 'Start from\u2026'])
 
     def test_a_site_that_cannot_be_read_is_said_in_the_row(self):
         self.stub.library_errors['tv:5'] = 'HTTP 500'
