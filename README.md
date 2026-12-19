@@ -62,9 +62,9 @@ A provider is a Python file that teaches the Media section a site: where a track
 
 Built-in providers (in `addons/providers/`):
 - `fsonline_one.py`: fsonline.one series and films
-- `_sitefilme_com.py`: sitefilme.com films, **parked**: the underscore at the start of its name keeps it from being loaded, so fsonline.one is the only site asked for a title, a film or a series. Rename it to `sitefilme_com.py` to use it again
+- `sitefilme_com.py`: sitefilme.com films (every film it lists is an HD copy; no series). It is asked after fsonline.one: for a film fsonline.one has no page for, and for one it has a page for but lists no HD copy of (`no HD copy yet` in Track), which then follows on sitefilme.com when that has it. A film already on a page stays there. Park it by renaming it to `_sitefilme_com.py`
 
-The app names no site: it asks each provider, in the order of its `FIND_PRIORITY`, whether it has a tracked title, and reads the episodes of the page the first one gave. (Earlier versions also took `[media]` lines, `matches`, `ORDER`, `fetch_discovery` and charts; they are not part of the contract any more.)
+The app names no site: it asks each provider, in the order of its `FIND_PRIORITY`, whether it has a tracked title, and reads the episodes of the page the first one gave; a film whose page lists no episode (a site without an HD copy of it) is asked for on the providers after that one, and the first that lists one takes it. (Earlier versions also took `[media]` lines, `matches`, `ORDER`, `fetch_discovery` and charts; they are not part of the contract any more.)
 
 ```python
 # addons/providers/retrotv.py   (_exists and _get_json are yours: a request with a timeout)
@@ -145,7 +145,7 @@ print(provider.name, '-', title, '-', len(episodes), 'episodes'); [print(e) for 
 - `topgrade` (optional, `sudo xbps-install topgrade`) to install updates with it; see [Passwordless updates](#passwordless-updates-optional)
 - `streamlink` and `mpv` (0.42 is the version it is written and run on) for Twitch and YouTube Live streams; `mpv` also plays the podcasts, series, movies and music
 - `libXScrnSaver` (optional) for the sleep timer of the Media section
-- `requests` and `beautifulsoup4` for the built-in provider `fsonline_one` (and `sitefilme_com` while it is not parked) (`sudo xbps-install python3-requests python3-beautifulsoup4`); `imdb_charts` and `tmdb_charts` need neither
+- `requests` and `beautifulsoup4` for the built-in providers `fsonline_one` and `sitefilme_com` (`sudo xbps-install python3-requests python3-beautifulsoup4`); `imdb_charts` and `tmdb_charts` need neither
 - `yt-dlp` for YouTube and other sites in the Media section, and for the playlists and saved songs of Music (`sudo xbps-install yt-dlp`), and `ffmpeg` so that it can join the best video and audio streams (without it yt-dlp takes the best single file), write the tags of a saved song (without it the song is saved without tags), and for HLS (`.m3u8`) streams from plugins
 - `playwright` (the Python package) and a Chromium, only for a film that a player lets through to a person in a browser window and no one else (see *Films that need a browser window* below). To leave the system's Python alone, the app is started from a virtual environment that still sees the system packages (PyGObject and the rest):
 
@@ -498,7 +498,7 @@ tests/                 one test file per module, plus facade.py, helpers.py and 
 tests/golden/          the popup's widget tree for each scenario, and the script that makes it
 docs/                  FEATURES.md (what each test pins), ARCHITECTURE.md, DESIGN.md, STATUS.md (what is verified), BACKLOG.md (what is open),
                        HISTORY.md (older per-change evidence), WORKFLOW.md (running things in a session), GOTCHAS.md, XFCE-VALIDATION.md
-addons/providers/      the site providers (fsonline_one; _sitefilme_com is parked)
+addons/providers/      the site providers (fsonline_one, sitefilme_com)
 tools/                 check.sh (CI's checks in one command), mutate.py (break the code on purpose, see a test fail)
 AGENTS.md              where an assistant starts
 install.sh, uninstall.sh

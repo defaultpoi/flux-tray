@@ -22,6 +22,7 @@ TOKEN = 'tmdb-read-access-token'
 ECHO_PAGE = 'https://site.example/serial/echo-2020/'
 ZULU_PAGE = 'https://site.example/serial/zulu-2021/'
 FILM_PAGE = 'https://site.example/film/delta-2022/'
+OTHER_PAGE = 'https://two.example/delta'  # the same film on a second site
 
 
 def site_episode(season, number, title=None, **more):
@@ -320,6 +321,56 @@ class TestFollowing(FollowingCase):
         self.follow()
         self.stub._plan_library_downloads.assert_called_once_with()
         self.assertIn((self.stub._refresh_library_rows, (True,)), self.idle)
+
+
+class TestAFilmASiteHasNoCopyOf(FollowingCase):
+    """A film a site has a page for but lists no HD copy of is looked for on the other sites (docs: F69)."""
+
+    def two_sites(self, one, two):
+        """A Track film that site `one` has a page for (listing `one`) and site `two` too (listing `two`: episodes, or the
+        error its reading raises; None: no page there)."""
+        film = self.track('movie', 4, 'Delta')
+        self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta', one)})
+        listing = two if isinstance(two, Exception) else ('Delta', two)
+        self.registry.add('two', {} if two is None else {'Delta': OTHER_PAGE}, {} if two is None else {OTHER_PAGE: listing})
+        return film
+
+    def test_a_film_one_site_has_no_copy_of_is_followed_where_another_has_one(self):
+        film = self.two_sites([], [{**film_episode(), 'id': OTHER_PAGE, 'ref': OTHER_PAGE, 'driver': 'two'}])
+        self.follow()
+        row = self.store.follow(film)
+        self.assertEqual((row['provider'], row['page'], self.store.counts(film)[2]), ('two', OTHER_PAGE, 1))
+        self.assertEqual((self.store.watch_keys(), self.store.track_count()), ([film], 0))
+
+    def test_a_film_no_site_has_a_copy_of_stays_where_it_was_found_and_is_asked_everywhere_again_later(self):
+        film = self.two_sites([], [])
+        self.follow()
+        self.assertEqual((self.store.follow(film)['provider'], self.store.follow(film)['page']), ('one', FILM_PAGE))
+        self.assertEqual((self.store.watch_keys(), self.store.track_count()), ([], 1))
+        self.registry.asked.clear()
+        self.store.set_looked(film, time.time() - 7 * 3600)
+        self.follow()
+        self.assertEqual([a[:2] for a in self.registry.asked], [('list', 'one'), ('find', 'two'), ('list', 'two')])
+
+    def test_a_film_with_a_copy_is_not_asked_for_on_the_other_sites(self):
+        film = self.two_sites([film_episode()], [{**film_episode(), 'driver': 'two'}])
+        self.follow()
+        self.assertEqual(self.store.follow(film)['provider'], 'one')
+        self.assertNotIn('two', [a[1] for a in self.registry.asked])
+
+    def test_a_show_with_no_episodes_is_not_looked_for_on_the_other_sites(self):
+        show = self.track('tv', 5, 'Echo')
+        self.registry.add('one', {'Echo': ECHO_PAGE}, {ECHO_PAGE: ('Echo', [])})
+        self.registry.add('two', {'Echo': 'https://two.example/echo'}, {'https://two.example/echo': ('Echo', [site_episode(1, 1)])})
+        self.follow()
+        self.assertEqual(self.store.follow(show)['provider'], 'one')
+        self.assertNotIn('two', [a[1] for a in self.registry.asked])
+
+    def test_another_site_that_fails_is_no_failure_of_the_film(self):
+        film = self.two_sites([], OSError('connection reset'))
+        self.follow()
+        self.assertEqual((self.store.follow(film)['provider'], self.stub.library_errors), ('one', {}))
+        self.stub.note_request_failure.assert_not_called()
 
 
 class TestPassesOfTheFollowing(FollowingCase):

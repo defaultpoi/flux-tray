@@ -613,8 +613,8 @@ class TestProviderOfAnEpisode(PluginCase):
 
 
 class TestTheBundledPlugins(unittest.TestCase):
-    """The plugins in the repo, loaded the way the app loads them: fsonline.one is the one site asked
-    for a title (sitefilme.com is parked by the underscore in its file name)."""
+    """The plugins in the repo, loaded the way the app loads them: fsonline.one is asked for a title first and
+    sitefilme.com, which has films only, after it."""
 
     def setUp(self):
         self.registry = rt.Providers(rt.PROVIDER_DIR)
@@ -624,12 +624,27 @@ class TestTheBundledPlugins(unittest.TestCase):
         self.assertEqual(self.registry.errors, {})
         self.assertIsNotNone(self.registry.by_name('fsonline_one'))
 
-    def test_a_parked_plugin_is_not_loaded(self):
-        self.assertIsNone(self.registry.by_name('sitefilme_com'))
-        self.assertTrue(os.path.exists(os.path.join(rt.PROVIDER_DIR, '_sitefilme_com.py')))  # brought back by renaming it
+    def test_sitefilme_is_loaded_and_not_parked(self):
+        self.assertIsNotNone(self.registry.by_name('sitefilme_com'))
+        self.assertFalse(os.path.exists(os.path.join(rt.PROVIDER_DIR, '_sitefilme_com.py')))
 
-    def test_fsonline_is_the_only_plugin_that_finds_a_title(self):
-        self.assertEqual([f.name for f in self.registry.finders()], ['fsonline_one'])
+    def test_fsonline_is_asked_for_a_film_first_and_sitefilme_after_it(self):
+        self.assertEqual({f.name for f in self.registry.finders()}, {'fsonline_one', 'sitefilme_com'})
+        asked = []
+        for name in ('fsonline_one', 'sitefilme_com'):
+            module = self.registry.by_name(name).module
+            patcher = mock.patch.object(module, 'find', side_effect=lambda *a, _n=name, **k: asked.append(_n))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.assertIsNone(rt.find_page(self.registry.finders(), {'title': 'Dune', 'type': 'movie'}))
+        self.assertEqual(asked, ['fsonline_one', 'sitefilme_com'])
+
+    def test_a_series_is_not_looked_for_on_sitefilme(self):
+        module = self.registry.by_name('sitefilme_com').module
+        with mock.patch.object(module, 'find', return_value='https://sitefilme.example/x') as find, \
+                mock.patch.object(self.registry.by_name('fsonline_one').module, 'find', return_value=None):
+            self.assertIsNone(rt.find_page(self.registry.finders(), {'title': 'Dune', 'type': 'tv'}))
+            self.assertEqual(find.call_count, 0)
 
     def test_a_movie_and_a_series_are_both_looked_for_on_fsonline(self):
         module = self.registry.by_name('fsonline_one').module

@@ -165,8 +165,32 @@ class FollowingMixin:
         except Exception:
             store.set_looked(key, None)  # the site has the title and could not be read: asked again at the next check
             raise
+        if not episodes and item['type'] == 'movie':  # the site has the film but lists no copy: another may have one
+            elsewhere = self._film_copy_elsewhere(item, provider)
+            if elsewhere:
+                provider, page, site_title, episodes = elsewhere
         store.set_page(key, provider, page, site_title, now)
         return len(store.merge_episodes(key, episode_rows(episodes), item['start']))
+
+    def _film_copy_elsewhere(self, item, current):
+        """(provider name, page, the site's title for it, its episodes) of the first provider other than `current` that has
+        a page for the film and lists a copy on it, or None. One that fails or lists none does not stop the next."""
+        remaining = [finder for finder in self.media_registry.finders() if finder.name != current]
+        while remaining:
+            found = find_page(remaining, item)
+            if not found:
+                return None
+            name, page = found
+            remaining = [finder for finder in remaining if finder.name != name]
+            driver = self.media_registry.by_name(name)
+            try:
+                site_title, episodes = driver.list_episodes(page)
+            except Exception as error:
+                _log(f'library: {item["title"]}: {name}: {error!r}')
+                continue
+            if episodes:
+                return name, page, site_title, episodes
+        return None
 
     # ---- downloads --------------------------------------------------------------
 

@@ -4,8 +4,9 @@ flux-tray media plugin for sitefilme.com
 Media source: supports movies only (/online/{id}/) with direct m3u8 + VTT from stf*.vip CDN.
 Provides find() to locate titles via site search.
 
-Parked: the leading underscore keeps the app from loading it, so fsonline.one is the only site
-asked for a title. To use it again, rename this file to sitefilme_com.py.
+Every film it lists is an HD copy (the owner's word), so a film fsonline.one has no HD copy of is
+asked for here: fsonline.one comes first (FIND_PRIORITY), and a film it has a page for but no HD
+copy of is then looked for on the providers after it.
 """
 
 import re
@@ -17,7 +18,7 @@ from bs4 import BeautifulSoup
 
 NAME = 'sitefilme_com'
 # find(): asked in the order of FIND_PRIORITY (lowest first) and only for what FIND_KINDS names
-FIND_PRIORITY = 10
+FIND_PRIORITY = 30  # after fsonline_one's 20: this one is for the films that site has no HD copy of
 FIND_KINDS = ('movie',)  # it has films only
 
 BASE_URL = 'https://sitefilme.com'
