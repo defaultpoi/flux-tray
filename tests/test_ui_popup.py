@@ -1730,6 +1730,51 @@ class TestTheMusicAccordionIsAsTallAsMedia(unittest.TestCase):
         self.assertEqual(music.scroller.get_allocated_height(), rt.media_accordion_height())
 
 
+@REAL_GTK
+class TestThePodcastsAccordionIsAsTallAsMedia(unittest.TestCase):
+    """The same, for Podcasts: it was as tall as its rows (up to a third of the screen), which left a popup with one podcast
+    far shorter than the open Movies and Music."""
+    flush = TestTheMusicAccordionIsAsTallAsMedia.flush
+    open = TestTheMusicAccordionIsAsTallAsMedia.open
+
+    def setUp(self):
+        self.popup = AccordionPopup()
+        self.addCleanup(self.popup.dispose)
+        self.window = rt.Gtk.Window()
+        self.addCleanup(self.window.destroy)
+        box = rt.Gtk.Box(orientation=rt.Gtk.Orientation.VERTICAL)
+        for accordion in self.popup._media_accordions():
+            header, revealer = accordion.header_button, accordion.revealer
+            revealer.set_transition_duration(0)
+            box.pack_end(revealer, False, False, 0)
+            box.pack_end(header, False, False, 0)
+        self.window.add(box)
+        self.window.show_all()
+        self.popup._podcast_accordion.header_button.show()
+        self.popup._podcast_accordion.revealer.show()
+        self.flush(self.window.get_mapped)
+
+    def test_with_one_podcast_it_is_as_tall_as_the_media_accordion_with_its_four_tabs(self):
+        podcasts, media = self.popup._podcast_accordion, self.popup._media_accordion
+        podcasts.listbox.add(rt.Gtk.Label(label='one podcast'))
+        podcasts.listbox.show_all()
+        self.open(podcasts)
+        podcasts_height = podcasts.scroller.get_allocated_height()
+        self.open(media)
+        self.flush(lambda: not podcasts.revealer.get_reveal_child())
+        self.assertEqual(podcasts.revealer.get_reveal_child(), False)
+        self.assertGreater(podcasts_height, 100)  # not the one row it used to be
+        self.assertEqual(podcasts_height, media.notebook.get_allocated_height())
+
+    def test_a_long_list_does_not_make_it_taller_it_scrolls(self):
+        podcasts = self.popup._podcast_accordion
+        for number in range(200):
+            podcasts.listbox.add(rt.Gtk.Label(label=f'podcast {number}'))
+        podcasts.listbox.show_all()
+        self.open(podcasts)
+        self.assertEqual(podcasts.scroller.get_allocated_height(), rt.media_accordion_height())
+
+
 class TestEscapeInThePopup(unittest.TestCase):
     """Escape closes the popup, except that the first one clears a search box of Find that is being typed in."""
 

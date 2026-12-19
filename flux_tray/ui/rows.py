@@ -18,8 +18,8 @@ def kind_tag(kind):
 
 
 def media_accordion_height():
-    """How tall the Media accordion is when it is open, and the Music one: half the screen. One number, so that the two
-    stay as tall as each other."""
+    """How tall the Movies accordion is when it is open, and the Podcasts and Music ones: half the screen. One number, so
+    that the three stay as tall as each other."""
     try:
         display = Gdk.Display.get_default()
         monitor = display.get_primary_monitor() or display.get_monitor(0)

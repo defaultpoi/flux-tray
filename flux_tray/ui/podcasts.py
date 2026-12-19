@@ -6,7 +6,7 @@ import os
 import threading
 import time as time_module
 
-from ..gi_env import GLib, Gdk, Gio, Gtk, Pango
+from ..gi_env import GLib, Gio, Gtk, Pango
 from ..config import leftover_media_sources, load_media_settings, load_podcast_sources, remove_podcast_sources
 from ..constants import CONFIG_FILE, MEDIA_CONFIG_DEBOUNCE_MS
 from ..dlqueue import DownloadJob, DownloadQueue
@@ -23,7 +23,7 @@ from ..podcasts import downloaded_file, podcast_row_view, read_podcast, source_k
 from ..screen import media_target_size
 from ..ytdlp import download_ytdlp
 from ..desktop import play_notification_sound
-from .rows import MEDIA_MARKER_COLORS, _destroy_rows, describe_media_error
+from .rows import MEDIA_MARKER_COLORS, _destroy_rows, describe_media_error, media_accordion_height
 
 
 NOTICE_NAMES_SHOWN = 4  # the lines left in [movies] that the notice names; the rest are counted
@@ -561,14 +561,7 @@ class PodcastAccordion:
         self.listbox.connect('button-press-event', self._on_button_press)
         self.scroller = Gtk.ScrolledWindow()
         self.scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self.scroller.set_propagate_natural_height(True)  # as tall as its rows, up to...
-        try:
-            display = Gdk.Display.get_default()
-            monitor = display.get_primary_monitor() or display.get_monitor(0)
-            screen_height = monitor.get_geometry().height
-        except Exception:
-            screen_height = 1080
-        self.scroller.set_max_content_height(int(screen_height * 0.3))  # ...a third of the screen, then it scrolls
+        self.scroller.set_size_request(-1, media_accordion_height())  # as tall as the open Movies and Music, however few rows
         self.scroller.add(self.listbox)
         self.revealer.add(self.scroller)
 
