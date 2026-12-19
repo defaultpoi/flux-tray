@@ -470,6 +470,19 @@ class TestDroppingWhatWaits(QueueCase):
         self.assertEqual(self.queue.drop_waiting(), 0)
         self.assertEqual(len(self.changes), before + 1)
 
+    def test_with_groups_only_the_jobs_of_those_groups_that_wait_are_dropped(self):
+        gate, ran = self.gate(), []
+        self.queue.enqueue([job('run', gate, 'x'), job('a', lambda control: ran.append('a'), 'x'), job('b', lambda control: ran.append('b'), 'y'),
+                            job('c', lambda control: ran.append('c'))])
+        self.assertTrue(gate.started.wait(WAIT))
+        self.assertEqual(self.queue.drop_waiting({'x', 'z'}), 1)  # 'a' (the one of 'x' that runs is left to finish, no group has 'z')
+        self.assertEqual((self.queue.state('a'), self.queue.state('run')['state']), (None, 'downloading'))
+        self.assertEqual(sorted(self.queue.queued()), ['b', 'c'])
+        self.assertEqual(self.queue.drop_waiting(set()), 0)
+        gate.release.set()
+        self.idle()
+        self.assertEqual(sorted(ran), ['b', 'c'])
+
     def test_a_failed_job_stays_on_the_list_and_an_empty_queue_has_nothing_to_drop(self):
         self.assertEqual(self.queue.drop_waiting(), 0)
         self.queue.enqueue([job('bad', lambda control: 1 / 0)])

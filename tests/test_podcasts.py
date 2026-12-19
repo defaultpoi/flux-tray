@@ -484,6 +484,20 @@ class TestRowText(unittest.TestCase):
         view = self.view(self.ep(), downloaded=True, is_playing=True)
         self.assertEqual((view[2], view[4]), ('playing', 'playing'))
 
+    def test_an_episode_played_from_its_address_is_ready_without_a_file(self):
+        view = self.view(self.ep(), streaming=True)
+        self.assertEqual((view[2], view[4]), ('ready', 'ready'))
+        self.assertIn('Click to play from its address', view[3])
+        self.assertNotIn('download', view[3].lower())
+        self.assertEqual(self.view(self.ep(), streaming=True, is_playing=True)[2], 'playing')
+        self.assertEqual(self.view(self.ep())[2], 'not downloaded')  # (it is the mode that makes the difference)
+
+    def test_a_click_that_mpv_could_not_play_says_so_until_it_is_tried_again(self):
+        view = self.view(self.ep(), streaming=True, play_error='mpv would not play it (is it installed?)')
+        self.assertEqual((view[2], view[4]), ('failed', 'failed'))
+        self.assertIn('Could not play it: mpv would not play it (is it installed?)', view[3])
+        self.assertIn('click to try again', view[3])
+
     def test_a_download_in_progress_is_a_percent_and_a_queued_one_waits(self):
         busy = self.view(self.ep(), status={'state': 'downloading', 'percent': 42})
         self.assertEqual((busy[2], busy[4]), ('42%', 'busy'))

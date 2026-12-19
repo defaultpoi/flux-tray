@@ -7,26 +7,30 @@ import threading
 import time as time_module
 
 from ..gi_env import GLib, Gio, Gtk, Pango
-from ..config import leftover_media_sources, load_media_settings, load_podcast_sources, remove_podcast_sources
+from ..config import leftover_media_sources, load_media_settings, load_podcast_sources, podcast_mode, remove_podcast_sources
 from ..constants import CONFIG_FILE, MEDIA_CONFIG_DEBOUNCE_MS
 from ..dlqueue import DownloadJob, DownloadQueue
 from ..hls import DownloadCancelled
+from ..links import is_web_url
 from ..log import _log
 from ..mediafiles import clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files
 from ..providers import normalize_files, normalize_saved
 from ..network import run_when_online
 from ..playback import (
-    clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, play_media_file, resume_point,
-    set_media_playing,
+    clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, mpv_append_stream, play_media_file,
+    play_stream, resume_point, set_media_playing,
 )
 from ..podcasts import downloaded_file, podcast_row_view, read_podcast, source_kind
 from ..screen import media_target_size
+from ..streamwindow import StreamSession
 from ..ytdlp import download_ytdlp
 from ..desktop import play_notification_sound
 from .rows import MEDIA_MARKER_COLORS, _destroy_rows, describe_media_error, media_accordion_height
 
 
 NOTICE_NAMES_SHOWN = 4  # the lines left in [movies] that the notice names; the rest are counted
+_PODCAST_NOT_HTTP = 'The feed gave an address that is not an http or https one.'
+_PODCAST_MPV_REFUSED = 'mpv would not play it (is it installed?)'
 
 
 def _count_text(count, one, many):
@@ -40,6 +44,7 @@ class PodcastsMixin:
         """`store` is a podcasts.PodcastStore. Everything else is in memory only."""
         self.podcasts = store
         self.podcast_errors = {}  # podcast -> why its last check failed
+        self.podcast_play_errors = {}  # podcast -> why its last click could not play it from its address (mode=stream)
         self.podcast_queue = DownloadQueue(describe_error=describe_media_error, on_change=self._podcast_queue_changed)
         self._podcast_request_lock = threading.Lock()  # guards the three fields below
         self._podcast_checking = False  # a check is running
@@ -162,18 +167,35 @@ class PodcastsMixin:
         configured = {u: n for u, n, _k in load_podcast_sources()}.get(url)
         return configured or (self.podcasts.info(url) or {}).get('title') or url
 
+    def _podcast_streams(self, url):
+        """Whether this podcast is played from the address of its episodes and not from files: mode=stream of [podcasts] and
+        a feed. (A YouTube or `yt-dlp:` podcast is saved in either mode for now: docs/BACKLOG.md.)"""
+        return podcast_mode() == 'stream' and source_kind(url) == 'feed'
+
+    def _podcast_keep(self, url):
+        """How many unwatched episodes of a podcast are kept ready: `keep=` of its line, else `ahead=` of [movies]."""
+        keep = {u: k for u, _n, k in load_podcast_sources()}.get(url)
+        return load_media_settings()['ahead'] if keep is None else keep
+
     def _plan_podcast_downloads(self):
         """Queues the next `keep` unwatched episodes of every podcast that are not on disk (`keep=` of its line, else
-        `ahead=` of [movies]); one that is already there, under the name it would be given, is taken as it is."""
+        `ahead=` of [movies]); one that is already there, under the name it would be given, is taken as it is. A podcast
+        that is played from its address (mode=stream) gets none, and what waits in the queue for it is dropped; the
+        download that runs finishes."""
         ahead = load_media_settings()['ahead']
-        jobs = []
+        jobs, streamed = [], set()
         for url, _name, keep in load_podcast_sources():
+            if self._podcast_streams(url):
+                streamed.add(url)
+                continue
             wanted = ahead if keep is None else keep
             if wanted <= 0 or self.podcasts.info(url) is None:
                 continue
             for episode in self.podcasts.next_unwatched(url, wanted):
                 if not self._podcast_file_ready(episode) and not self._adopt_podcast_file(url, episode):
                     jobs.append(self._podcast_job(url, episode['id']))
+        if streamed:
+            self.podcast_queue.drop_waiting(streamed)
         if jobs:
             self.podcast_queue.enqueue(jobs)
 
@@ -220,7 +242,7 @@ class PodcastsMixin:
                         pass
             raise
         self.podcasts.set_file(url, episode_id, saved['video'], saved['subs'])
-        if is_media_playing(url):  # mpv is on this podcast: the new episode joins its playlist
+        if is_media_playing(url) and not self._podcast_streams(url):  # mpv is on this podcast: the new episode joins its playlist (not a stream's: the file would be played)
             mpv_append_playlist(saved['video'], self._podcast_play_title(url, episode))
 
     def _podcast_downloading(self, url):
@@ -243,6 +265,9 @@ class PodcastsMixin:
                 self.start_podcast_check(only={url})  # never read, and failing: this is the retry
             return
         episode = waiting[0]
+        if self._podcast_streams(url):
+            self._stream_podcast(url, episode)
+            return
         if not self._podcast_file_ready(episode):
             state = self.podcast_queue.state((url, episode['id']))
             if not state or state['state'] == 'failed':
@@ -263,6 +288,50 @@ class PodcastsMixin:
                         follow=lambda new_path: self._follow_podcast_playback(url, session, new_path))
         for path, title in playlist[1:]:  # the first is playing; mpv goes on to the others by itself
             mpv_append_playlist(path, title)
+
+    def _stream_podcast(self, url, episode):
+        """A click on a podcast's row in mode=stream: its next unwatched episode is played from the address the feed gives
+        it, from where it stopped, and the next `keep` unwatched ones (else `ahead=`) are appended to mpv's list under their
+        own titles, all at once (a feed's address needs no looking up and has no lifetime to speak of). mpv goes on to the
+        next by itself, as it does through files. Nothing is saved; the watcher marks an episode watched or keeps its place
+        (`_on_podcast_played`) and follows mpv on to the others (`_follow_podcast_playback`, by the addresses the session
+        knows). When mpv will not play it the row says so, and goes on saying it until the popup is built again."""
+        self.podcast_play_errors.pop(url, None)
+        first = episode['url']
+        if not is_web_url(first):
+            self._podcast_play_failed(url, _PODCAST_NOT_HTTP)
+            return
+        rest = [e for e in self.podcasts.next_unwatched(url, 100)  # (as many as a playlist of files holds)
+                if e['id'] != episode['id'] and is_web_url(e['url'])][:self._podcast_keep(url)]
+        episode_id, stopped, start = episode['id'], {}, episode['resume']
+        session = self._podcast_session = StreamSession(url)  # whatever is started after this one is not followed by it
+        session.add(first, episode_id)
+        set_media_playing(url, episode_id)
+        played = play_stream(first, self._podcast_play_title(url, episode), stop_at_end=False, start=start,
+                             on_stopped=stopped.update, sleep_seconds=load_media_settings()['sleep'],
+                             on_finished=lambda percent, remaining: GLib.idle_add(self._on_podcast_played, url, episode_id, percent,
+                                                                                  remaining, dict(stopped), start),
+                             follow=lambda new_path: self._follow_podcast_playback(url, session, new_path))
+        if not played:
+            clear_media_playing(url, episode_id)
+            self._podcast_play_failed(url, _PODCAST_MPV_REFUSED)
+            return
+        if self.popup:
+            self.popup.hide()
+        for later in rest:  # the first is playing; mpv goes on to the others by itself
+            session.add(later['url'], later['id'])  # (before mpv has it: the watcher is quick)
+            if not mpv_append_stream(later['url'], self._podcast_play_title(url, later), stop_at_end=False):
+                session.forget(later['url'])
+        GLib.idle_add(self._refresh_podcast_rows)
+
+    def _podcast_play_failed(self, url, sentence):
+        self.podcast_play_errors[url] = sentence
+        self._refresh_podcast_rows()
+
+    def forget_podcast_play_failures(self):
+        """The sentence that says why a podcast could not be played from its address is shown until the popup is built again
+        (`PodcastAccordion.refresh` calls this)."""
+        self.podcast_play_errors.clear()
 
     def _on_podcast_played(self, url, episode_id, percent, remaining, info=None, start=None):
         """Playback of an episode ended. `info` says where it stopped and how much of it was played (seeking over parts
@@ -285,7 +354,12 @@ class PodcastsMixin:
         watched like the first. Returns what the watcher needs for that, or None for a file that is not ours."""
         if session is not self._podcast_session:
             return None
-        found = next((e['id'] for e in self.podcasts.next_unwatched(url, 10000) if e['video'] == new_path), None)
+        if isinstance(session, StreamSession):  # played from addresses (mode=stream): the session says which is which
+            found = session.episode_of(new_path)
+            if found is None or not any(e['id'] == found for e in self.podcasts.next_unwatched(url, 10000)):
+                return None
+        else:
+            found = next((e['id'] for e in self.podcasts.next_unwatched(url, 10000) if e['video'] == new_path), None)
         if found is None:
             return None
         set_media_playing(url, found)  # a download that finishes now is appended to this playlist
@@ -497,7 +571,8 @@ class PodcastsMixin:
         status = self.podcast_queue.state((url, episode['id'])) if episode else None
         name, text, stats, tooltip, color = podcast_row_view(
             self._podcast_name(url), (info or {}).get('title'), episode, unwatched, news, last=self.podcasts.last_watched(url),
-            downloaded=ready, status=status, error=error, listed=bool(listed), is_playing=is_media_playing(url))
+            downloaded=ready, status=status, error=error, listed=bool(listed), is_playing=is_media_playing(url),
+            streaming=self._podcast_streams(url) and bool(episode and episode['url']), play_error=self.podcast_play_errors.get(url))
         escape = GLib.markup_escape_text
         row.podcast_marker.set_markup(f'<span foreground="{MEDIA_MARKER_COLORS[color]}">\u25cf</span>')
         row.podcast_label.set_markup(f'<span foreground="#000000"><b>{escape(name)}</b> - {escape(text)}</span>')
@@ -589,6 +664,7 @@ class PodcastAccordion:
 
     def refresh(self):
         """Rebuilds the rows. With nothing to show the header and the list are hidden."""
+        self.parent.forget_podcast_play_failures()
         for child in self.listbox.get_children():
             self.listbox.remove(child)
         notice = self.parent.podcast_notice()

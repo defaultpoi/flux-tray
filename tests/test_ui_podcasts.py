@@ -1,7 +1,10 @@
 import os
 import shutil
+import socket
+import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
@@ -85,7 +88,9 @@ class PodcastCase(unittest.TestCase):
         self.sources = [(POD, 'Pod', None)]
         self.settings = {'path': self.dir, 'interval': 3600, 'ahead': 2, 'behind': None, 'sleep': 0, 'ytdlp': [], 'screen': None}
         self.idle = []
+        self.mode = 'save'  # what `mode=` of [podcasts] says: most of these tests are of the files; TestStreaming sets 'stream'
         for name, value in (('load_podcast_sources', mock.Mock(side_effect=lambda: list(self.sources))),
+                            ('podcast_mode', mock.Mock(side_effect=lambda: self.mode)),
                             ('load_media_settings', mock.Mock(side_effect=lambda: dict(self.settings))),
                             ('media_target_size', mock.Mock(return_value=None)),
                             ('leftover_media_sources', mock.Mock(return_value=[]))):
@@ -753,6 +758,317 @@ class TestPlaying(PodcastCase):
             handed['on_finished'](100.0, 0)
             self.run_idle()
         self.assertIsNotNone(self.stub.podcasts.episode(POD, 'b')['played'])
+
+
+class TestStreaming(PodcastCase):
+    """mode=stream of [podcasts]: an episode of a feed is played from its address and nothing is downloaded."""
+
+    def setUp(self):
+        super().setUp()
+        self.mode = 'stream'
+        self.merge(POD, episode('a', '2026-01-01'))
+        self.merge(POD, episode('c', '2026-03-01'), episode('b', '2026-02-01'), episode('a', '2026-01-01'))
+        patches = {name: mock.patch.object(rt, name, return_value=True) for name in ('play_stream', 'mpv_append_stream')}
+        self.mocks = {name: patcher.start() for name, patcher in patches.items()}
+        for patcher in patches.values():
+            self.addCleanup(patcher.stop)
+        self.addCleanup(rt.clear_media_playing)
+        self.stub.podcast_queue = mock.Mock()
+
+    def appended(self):
+        return [c.args for c in self.mocks['mpv_append_stream'].call_args_list]
+
+    def test_a_click_plays_the_newest_unwatched_from_its_address_and_appends_the_next_ahead_ones(self):
+        self.stub.on_podcast_row_clicked(POD)
+        play = self.mocks['play_stream']
+        self.assertEqual(play.call_args.args, ('http://h/c.mp3', 'Pod \u00b7 2026-03-01 Episode c'))
+        self.assertEqual(play.call_args.kwargs['stop_at_end'], False)  # as through files: mpv goes on to the next by itself
+        self.assertIsNone(play.call_args.kwargs['start'])
+        self.assertEqual(self.appended(), [('http://h/b.mp3', 'Pod \u00b7 2026-02-01 Episode b'), ('http://h/a.mp3', 'Pod \u00b7 2026-01-01 Episode a')])
+        self.assertTrue(all(c.kwargs == {'stop_at_end': False} for c in self.mocks['mpv_append_stream'].call_args_list))
+        self.stub.popup.hide.assert_called_once_with()
+        self.assertTrue(rt.is_media_playing(POD))
+        self.stub.podcast_queue.enqueue.assert_not_called()  # nothing was downloaded for it
+
+    def test_no_file_is_looked_at_and_none_is_played(self):
+        with mock.patch.object(rt, 'play_media_file') as files, mock.patch.object(rt, 'mpv_append_playlist') as playlist:
+            self.stub.on_podcast_row_clicked(POD)
+        files.assert_not_called()
+        playlist.assert_not_called()
+
+    def test_the_keep_of_the_podcast_is_how_many_follow_the_one_clicked_and_zero_is_that_one_alone(self):
+        for keep, wanted in ((1, ['b']), (0, []), (None, ['b', 'a'])):
+            self.mocks['mpv_append_stream'].reset_mock()
+            self.sources = [(POD, 'Pod', keep)]
+            self.stub.on_podcast_row_clicked(POD)
+            self.assertEqual([a[0] for a in self.appended()], [f'http://h/{n}.mp3' for n in wanted], keep)
+
+    def test_ahead_is_what_follows_when_the_line_has_no_keep(self):
+        self.settings['ahead'] = 1
+        self.stub.on_podcast_row_clicked(POD)
+        self.assertEqual([a[0] for a in self.appended()], ['http://h/b.mp3'])
+
+    def test_watched_episodes_are_left_out_and_it_carries_on_from_where_it_stopped(self):
+        self.settings['sleep'] = 1800
+        self.stub.podcasts.mark_watched(POD, 'c', 1.0)
+        self.stub.podcasts.set_resume(POD, 'b', 125.5)
+        self.stub.on_podcast_row_clicked(POD)
+        play = self.mocks['play_stream']
+        self.assertEqual(play.call_args.args[0], 'http://h/b.mp3')
+        self.assertEqual((play.call_args.kwargs['start'], play.call_args.kwargs['sleep_seconds']), (125.5, 1800))
+        self.assertEqual([a[0] for a in self.appended()], ['http://h/a.mp3'])
+
+    def test_an_address_that_is_not_http_is_not_handed_to_mpv(self):
+        self.merge(POD, episode('d', '2026-04-01', url='file:///etc/passwd'), episode('c', '2026-03-01'), episode('b', '2026-02-01'), episode('a', '2026-01-01'))
+        self.stub.on_podcast_row_clicked(POD)
+        self.mocks['play_stream'].assert_not_called()
+        self.mocks['mpv_append_stream'].assert_not_called()
+        self.assertIn('not an http or https', self.stub.podcast_play_errors[POD])
+        self.assertFalse(rt.is_media_playing(POD))
+        self.stub.popup.hide.assert_not_called()
+
+    def test_a_later_one_that_is_no_web_address_is_left_out_of_the_list_and_not_of_the_click(self):
+        self.merge(POD, episode('c', '2026-03-01'), episode('x', '2026-02-15', url='gopher://h/x'), episode('b', '2026-02-01'), episode('a', '2026-01-01'))
+        self.stub.on_podcast_row_clicked(POD)
+        self.assertEqual(self.mocks['play_stream'].call_args.args[0], 'http://h/c.mp3')
+        self.assertEqual([a[0] for a in self.appended()], ['http://h/b.mp3', 'http://h/a.mp3'])
+
+    def test_when_mpv_will_not_play_it_the_row_says_so_nothing_is_appended_and_the_popup_stays(self):
+        self.mocks['play_stream'].return_value = False
+        self.stub.on_podcast_row_clicked(POD)
+        self.mocks['mpv_append_stream'].assert_not_called()
+        self.stub.popup.hide.assert_not_called()
+        self.assertFalse(rt.is_media_playing(POD))
+        self.assertIn('mpv would not play it', self.stub.podcast_play_errors[POD])
+        self.stub.forget_podcast_play_failures()
+        self.assertEqual(self.stub.podcast_play_errors, {})
+
+    def test_a_click_that_works_forgets_what_the_one_before_said(self):
+        self.stub.podcast_play_errors[POD] = 'mpv would not play it (is it installed?)'
+        self.stub.on_podcast_row_clicked(POD)
+        self.assertEqual(self.stub.podcast_play_errors, {})
+
+    def test_an_address_that_mpv_would_not_take_is_not_followed(self):
+        self.mocks['mpv_append_stream'].side_effect = lambda address, *a, **k: address != 'http://h/b.mp3'
+        self.stub.on_podcast_row_clicked(POD)
+        session = self.stub._podcast_session
+        self.assertEqual(session.addresses, {'http://h/c.mp3': 'c', 'http://h/a.mp3': 'a'})
+
+    def test_mpv_going_on_to_the_next_entry_is_followed_as_a_file_is(self):
+        self.stub.on_podcast_row_clicked(POD)
+        session = self.stub._podcast_session
+        followed = self.stub._follow_podcast_playback(POD, session, 'http://h/b.mp3')
+        self.assertEqual(set(followed), {'on_stopped', 'on_finished'})
+        self.assertEqual(self.stub.podcasts.next_unwatched(POD, 1)[0]['id'], 'c')  # (nothing marked yet)
+        self.assertEqual(rt.playing_media_episode(POD), 'b')
+        followed['on_stopped'].__self__.update({'position': 10.0})  # the watcher says where it stopped...
+        followed['on_finished'](0.0, 900)  # ...and that it ended: the place is kept for the next click
+        self.run_idle()
+        self.assertEqual(self.stub.podcasts.episode(POD, 'b')['resume'], rt.resume_point(10.0, watched=False))
+
+    def test_an_address_that_is_not_the_sessions_or_a_session_that_was_replaced_is_not_followed(self):
+        self.stub.on_podcast_row_clicked(POD)
+        first = self.stub._podcast_session
+        self.assertIsNone(self.stub._follow_podcast_playback(POD, first, 'http://elsewhere/x.mp3'))
+        self.stub.on_podcast_row_clicked(POD)
+        self.assertIsNone(self.stub._follow_podcast_playback(POD, first, 'http://h/b.mp3'))  # the click after it owns mpv now
+        self.assertIsNotNone(self.stub._follow_podcast_playback(POD, self.stub._podcast_session, 'http://h/b.mp3'))
+
+    def test_an_entry_that_was_watched_meanwhile_is_not_followed(self):
+        self.stub.on_podcast_row_clicked(POD)
+        self.stub.podcasts.mark_watched(POD, 'b', 1.0)
+        self.assertIsNone(self.stub._follow_podcast_playback(POD, self.stub._podcast_session, 'http://h/b.mp3'))
+
+    def test_watching_an_episode_through_marks_it_as_for_a_file(self):
+        self.stub._plan_podcast_downloads = mock.Mock()
+        with mock.patch.object(rt.threading, 'Thread'):
+            self.stub._on_podcast_played(POD, 'c', 100.0, 0, {}, None)
+        self.assertEqual([e['id'] for e in self.stub.podcasts.next_unwatched(POD, 5)], ['b', 'a'])
+
+    def test_nothing_is_planned_and_what_waits_for_a_feed_podcast_is_dropped_the_running_one_finishes(self):
+        self.sources = [(POD, 'Pod', None), (YT, 'Channel', None)]
+        self.merge(YT, episode('v1', '2026-03-01', url='https://www.youtube.com/watch?v=v1', ext=''), title='Channel')
+        self.stub._plan_podcast_downloads()
+        self.stub.podcast_queue.drop_waiting.assert_called_once_with({POD})
+        jobs = [job.key for call in self.stub.podcast_queue.enqueue.call_args_list for job in call.args[0]]
+        self.assertEqual(jobs, [(YT, 'v1')])  # a YouTube podcast is still saved: docs/BACKLOG.md
+
+    def test_in_mode_save_the_same_podcast_is_downloaded_and_not_streamed(self):
+        self.mode = 'save'
+        self.stub._plan_podcast_downloads()
+        self.stub.podcast_queue.drop_waiting.assert_not_called()
+        jobs = [job.key for call in self.stub.podcast_queue.enqueue.call_args_list for job in call.args[0]]
+        self.assertEqual(jobs, [(POD, 'c'), (POD, 'b')])
+        self.stub.podcast_queue.state.return_value = None
+        self.stub.on_podcast_row_clicked(POD)
+        self.mocks['play_stream'].assert_not_called()
+
+    def test_a_youtube_podcast_is_still_played_from_a_file_in_this_mode(self):
+        self.sources = [(YT, 'Channel', None)]
+        self.merge(YT, episode('v1', '2026-03-01', url='https://www.youtube.com/watch?v=v1', ext=''), title='Channel')
+        self.stub.podcast_queue.state.return_value = None
+        self.stub.on_podcast_row_clicked(YT)
+        self.mocks['play_stream'].assert_not_called()
+        (jobs,), kwargs = self.stub.podcast_queue.enqueue.call_args
+        self.assertEqual(([job.key for job in jobs], kwargs), ([(YT, 'v1')], {'front': True}))
+
+    def test_a_download_that_was_running_and_finishes_is_not_appended_to_a_stream_playlist(self):
+        site = FileSite({'/a.mp3': b'audio-a'})
+        self.addCleanup(site.close)
+        self.stub.podcast_queue = rt.DownloadQueue()
+        self.addCleanup(self.stub.podcast_queue.cancel_group, POD)
+        self.merge(POD, episode('a', '2026-01-01', url=site.base + '/a.mp3'))
+        rt.set_media_playing(POD, 'a')
+        with mock.patch.object(rt, 'mpv_append_playlist') as append:
+            self.stub.podcast_queue.enqueue([self.stub._podcast_job(POD, 'a')])
+            self.settle()
+        append.assert_not_called()
+
+
+@unittest.skipUnless(shutil.which('mpv') and shutil.which('ffmpeg'), 'needs mpv and ffmpeg')
+class TestStreamingInARealMpv(PodcastCase):
+    """mode=stream with a real mpv (0.42, the one the app supports) and a real web server: a click plays the newest episode from
+    its address and the next ones follow by themselves, each under its own title; the watcher follows mpv from one to the next
+    and marks each watched when it has played through; nothing is saved."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.clips = {}
+        with tempfile.TemporaryDirectory() as folder:
+            for name, hertz in (('a', 330), ('b', 440), ('c', 550)):
+                path = os.path.join(folder, f'{name}.wav')
+                subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', f'sine=frequency={hertz}:duration=1.5', path], check=True)
+                with open(path, 'rb') as clip:
+                    cls.clips[f'/{name}.wav'] = clip.read()
+        cls.site = FileSite(cls.clips)
+        cls.addClassCleanup(cls.site.close)
+
+    def setUp(self):
+        super().setUp()
+        self.mode = 'stream'
+        sockdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, sockdir, ignore_errors=True)
+        sock = sockdir + '/mpv.sock'
+        proc = subprocess.Popen(['mpv', '--no-config', '--idle=yes', '--force-window=no', '--vo=null', '--ao=null', f'--input-ipc-server={sock}'],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.terminate)
+        for _ in range(50):
+            probe = socket.socket(socket.AF_UNIX)
+            try:
+                probe.connect(sock)
+                break
+            except OSError:
+                time.sleep(0.1)
+            finally:
+                probe.close()
+        else:
+            self.skipTest('mpv did not start')
+        patcher = mock.patch.object(rt, 'MPV_IPC_SOCKET', sock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        watchers, original = [], rt._watch_local_playback
+
+        def quick(*args, **kwargs):
+            watchers.append(threading.current_thread())
+            return original(*args, poll=0.2, **kwargs)
+        patcher = mock.patch.object(rt, '_watch_local_playback', side_effect=quick)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        def end():
+            try:
+                rt._mpv_ipc([['quit']])
+            except Exception:
+                pass  # mpv is gone already
+            for thread in watchers:
+                thread.join(10)
+        self.addCleanup(end)
+        self.addCleanup(rt.clear_media_playing)
+        self.site.requests.clear()
+        base = self.site.base
+        self.merge(POD, episode('a', '2026-01-01', url=base + '/a.wav'))
+        self.merge(POD, episode('c', '2026-03-01', url=base + '/c.wav'), episode('b', '2026-02-01', url=base + '/b.wav'),
+                   episode('a', '2026-01-01', url=base + '/a.wav'))
+        self.stub._prune_watched_podcast_files = mock.Mock()
+
+    def until(self, condition, seconds=25):
+        end = time.time() + seconds
+        while time.time() < end:
+            self.run_idle()  # what the watcher handed to the main loop
+            if condition():
+                return True
+            time.sleep(0.1)
+        return False
+
+    def entries(self):
+        return [e['filename'] for e in rt.mpv_playlist() or ()]
+
+    def test_a_click_plays_the_episodes_from_their_addresses_in_order_and_each_is_marked_when_played_through(self):
+        base = self.site.base
+        self.stub.on_podcast_row_clicked(POD)
+        self.assertEqual(self.entries(), [f'{base}/c.wav', f'{base}/b.wav', f'{base}/a.wav'])
+        self.assertTrue(rt.is_media_playing(POD))
+        self.stub.popup.hide.assert_called_once_with()
+        self.assertTrue(self.until(lambda: not self.stub.podcasts.next_unwatched(POD, 5)), self.stub.podcasts.next_unwatched(POD, 5))
+        self.assertEqual([path for path in self.site.requests if path.endswith('.wav')][:3], ['/c.wav', '/b.wav', '/a.wav'])
+        self.assertTrue(self.until(lambda: not rt.is_media_playing(POD)))  # the row stops saying playing when the last one ends
+        self.assertEqual(os.listdir(self.dir), [])  # nothing was saved
+        self.assertEqual(self.stub.podcast_queue.states(), {})  # and nothing was queued to be
+
+    def test_each_entry_plays_under_its_own_title(self):
+        self.stub.on_podcast_row_clicked(POD)
+        seen = []
+
+        def collect():
+            values = rt._mpv_get_properties(['media-title']) or {}
+            title = values.get('media-title')
+            if title and title.startswith('Pod \u00b7') and title not in seen:
+                seen.append(title)
+            return len(seen) == 3
+        self.assertTrue(self.until(collect), seen)
+        self.assertEqual(seen, ['Pod \u00b7 2026-03-01 Episode c', 'Pod \u00b7 2026-02-01 Episode b', 'Pod \u00b7 2026-01-01 Episode a'])
+
+    def test_stopping_part_of_the_way_keeps_the_episode_to_watch_and_the_next_click_starts_over_the_list(self):
+        self.stub.on_podcast_row_clicked(POD)
+        self.assertTrue(self.until(lambda: (rt._mpv_get_properties(['time-pos']) or {}).get('time-pos')))
+        self.assertTrue(rt._mpv_ipc([['quit']]))  # the owner closes mpv a little way into the first episode
+        self.assertTrue(self.until(lambda: not rt.is_media_playing(POD)))
+        self.assertEqual([e['id'] for e in self.stub.podcasts.next_unwatched(POD, 5)], ['c', 'b', 'a'])  # nothing was played through
+
+
+@unittest.skipIf(isinstance(rt.Gtk, mock.Mock), 'needs the real GTK bindings')
+class TestStreamingWidgets(PodcastCase):
+    """The rows and the accordion in mode=stream."""
+
+    def setUp(self):
+        super().setUp()
+        self.mode = 'stream'
+        self.merge(POD, episode('a', '2026-01-01'))
+        self.merge(POD, episode('c', '2026-03-01'), episode('b', '2026-02-01'), episode('a', '2026-01-01'))
+        self.stub.podcast_queue = mock.Mock()
+
+    def test_the_row_says_ready_for_an_episode_that_is_not_on_disk_and_follows_the_mode(self):
+        row = self.stub.build_podcast_row(POD)
+        self.assertIn('- ready', row.podcast_stats.get_label())
+        self.assertIn('Click to play from its address', row.get_tooltip_markup())
+        self.mode = 'save'
+        self.stub._update_podcast_row(row)
+        self.assertIn('not downloaded', row.podcast_stats.get_label())
+
+    def test_the_row_says_when_mpv_would_not_play_it(self):
+        row = self.stub.build_podcast_row(POD)
+        self.stub.podcast_play_errors[POD] = 'mpv would not play it (is it installed?)'
+        self.stub._update_podcast_row(row)
+        self.assertIn('failed', row.podcast_stats.get_label())
+        self.assertIn('Could not play it', row.get_tooltip_markup())
+
+    def test_the_accordion_forgets_the_sentence_when_the_popup_is_built_again(self):
+        accordion = rt.PodcastAccordion(self.stub)
+        accordion.build()
+        self.stub.podcast_play_errors[POD] = 'x'
+        accordion.refresh()
+        self.assertEqual(self.stub.podcast_play_errors, {})
 
 
 class TestPruning(PodcastCase):

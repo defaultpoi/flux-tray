@@ -746,6 +746,70 @@ class TestTheMediaMode(TmpConfigCase):
         self.assertEqual(rt.load_media_settings()['mode'], 'stream')  # the line is a comment
 
 
+class TestPodcastMode(TmpConfigCase):
+    """`mode=` of [podcasts]: the same two words as [movies] has, read when it is asked."""
+
+    def mode(self, text):
+        self.conf(text)
+        return rt.podcast_mode()
+
+    def setUp(self):
+        super().setUp()
+        self.logs = []
+        patcher = mock.patch.object(rt, '_log', side_effect=self.logs.append)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        rt._unusable_podcast_modes.clear()
+        self.addCleanup(rt._unusable_podcast_modes.clear)
+
+    def test_the_default_is_stream_without_a_file_a_section_or_a_line(self):
+        self.assertEqual(rt.podcast_mode(), 'stream')  # no file
+        self.assertEqual(self.mode('[feeds]\nhttps://example.com/feed.xml\n'), 'stream')
+        self.assertEqual(self.mode('[podcasts]\nhttps://example.com/pod.xml|A podcast|keep=2\n'), 'stream')
+        self.assertEqual(self.logs, [])
+
+    def test_the_two_words_are_read_whatever_their_capitals_and_what_stands_around_them(self):
+        for line, wanted in (('mode=save', 'save'), ('mode=stream', 'stream'), ('Mode = SAVE', 'save'), ('mode=  Stream  ', 'stream'),
+                             ('mode=save # downloads, as before', 'save')):
+            self.assertEqual(self.mode(f'[podcasts]\n{line}\n'), wanted, line)
+
+    def test_a_value_that_is_neither_word_is_stream_and_the_log_says_so_once_for_each_value(self):
+        for _ in range(3):
+            self.assertEqual(self.mode('[podcasts]\nmode=download\n'), 'stream')
+        self.assertEqual(len(self.logs), 1, self.logs)
+        self.assertIn('mode=download in [podcasts]', self.logs[0])
+        self.assertEqual(self.mode('[podcasts]\nmode=\n'), 'stream')
+        self.assertEqual(len(self.logs), 2, self.logs)
+
+    def test_an_edit_of_the_file_is_read_at_once_without_a_restart(self):
+        self.assertEqual(self.mode('[podcasts]\nmode=save\n'), 'save')
+        self.assertEqual(self.mode('[podcasts]\nmode=stream\n'), 'stream')
+
+    def test_it_is_not_the_mode_of_movies_and_the_one_of_movies_is_not_it(self):
+        self.assertEqual(self.mode('[movies]\nmode=save\n[podcasts]\nmode=stream\n'), 'stream')
+        self.assertEqual(rt.media_mode(), 'save')
+        self.assertEqual(self.mode('[movies]\nmode=stream\n[podcasts]\nmode=save\n'), 'save')
+        self.assertEqual(rt.media_mode(), 'stream')
+        self.assertEqual(self.mode('[movies]\nmode=save\n'), 'stream')  # a line of [movies] alone is not the podcasts'
+
+    def test_the_line_is_not_a_podcast(self):
+        self.conf('[podcasts]\nmode=save\nhttps://example.com/pod.xml|A podcast\n')
+        self.assertEqual(rt.load_podcast_sources(), [('https://example.com/pod.xml', 'A podcast', None)])
+
+    def test_taking_a_podcast_out_of_the_list_leaves_the_line(self):
+        self.conf('[podcasts]\nmode=save\nhttps://example.com/pod.xml|A podcast\n')
+        rt.remove_podcast_sources(['https://example.com/pod.xml'])
+        with open(rt.CONFIG_FILE) as f:
+            self.assertEqual(self.mode(f.read()), 'save')
+
+    def test_a_new_file_says_what_the_setting_does_and_leaves_it_at_its_default(self):
+        rt.ensure_config()
+        with open(rt.CONFIG_FILE) as f:
+            text = f.read()
+        self.assertIn('# mode=stream|save stream plays an episode from its address', text.split('[podcasts]', 1)[1].split('[music]', 1)[0])
+        self.assertEqual(rt.podcast_mode(), 'stream')  # the line is a comment
+
+
 class TestTwitchQuality(TmpConfigCase):
     def test_channels_still_just_names(self):
         self.conf('[twitch]\nfoo\nbar||720p60\n')

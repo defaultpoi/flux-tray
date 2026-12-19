@@ -273,12 +273,14 @@ class PodcastStore:
 # ---- what a row says -------------------------------------------------------
 
 def podcast_row_view(name, title, episode, unwatched, news, last=None, downloaded=False, status=None, error=None,
-                     listed=True, is_playing=False):
+                     listed=True, is_playing=False, streaming=False, play_error=None):
     """What a podcast's row shows: (name, next episode text, stats text, tooltip markup, marker colour key).
     `episode` is the next episode to watch (None when there is none), `unwatched` and `news` count the episodes not
     watched and the new ones among them, `last` the episode watched last, `downloaded` whether the next one is on disk,
     `status` its entry in the downloads ('queued', 'downloading' with a percent, 'failed' with an error), `error` why the
-    last check failed, `listed` whether the podcast has any episode."""
+    last check failed, `listed` whether the podcast has any episode, `streaming` whether it is played from its address
+    (mode=stream): its next episode is then ready without being on disk, `play_error` why the last click
+    could not play it."""
     last_line = f"Last watched: {last.get('title') or last['id']}" if last else ''
     error_line = f'Last check failed: {error}' if error else ''
     if not listed and error:
@@ -294,10 +296,14 @@ def podcast_row_view(name, title, episode, unwatched, news, last=None, downloade
         stats, color, hint = 'queued', 'busy', 'Waiting to download'
     elif state == 'failed':
         stats, color, hint = 'failed', 'failed', f"Download failed: {status.get('error') or 'unknown error'} (retried at the next check; click to retry now)"
+    elif play_error:
+        stats, color, hint = 'failed', 'failed', f'Could not play it: {play_error} (click to try again)'
     elif is_playing:
         stats, color, hint = 'playing', 'playing', 'Playing in mpv'
     elif downloaded:
         stats, color, hint = 'ready', 'ready', 'Click to play'
+    elif streaming:
+        stats, color, hint = 'ready', 'ready', 'Click to play from its address'
     else:
         stats, color, hint = 'not downloaded', 'idle', 'Click to download'
     if news:

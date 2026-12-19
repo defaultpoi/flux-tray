@@ -122,8 +122,12 @@ def ensure_config():
             "#   url: an RSS or Atom feed, a YouTube channel or playlist, or yt-dlp:<url> for any other\n"
             "#        site yt-dlp supports. The newest episode that is not watched comes first; the first\n"
             "#        time a podcast is read only its latest episode waits, the older ones count as watched.\n"
-            "#   options: keep=<n> unwatched episodes kept downloaded for this podcast (default: ahead= of\n"
-            "#        [movies]; 0 downloads only when you click). Files go to path= of [movies].\n"
+            "#   options: keep=<n> unwatched episodes kept downloaded for this podcast in mode=save, and put\n"
+            "#        in mpv's list after the one you click in mode=stream (default: ahead= of [movies]; 0 downloads\n"
+            "#        only when you click, or plays just the one you click). Files go to path= of [movies].\n"
+            "# mode=stream|save stream plays an episode from its address and downloads nothing (the default);\n"
+            "# save downloads the next unwatched episodes and plays the files (a YouTube or yt-dlp: podcast is\n"
+            "# saved in both modes for now)\n"
             "# https://example.com/podcast.xml|Some Podcast\n"
             "# https://www.youtube.com/@SomeChannel|Some Channel|keep=1\n"
             "\n"
@@ -741,6 +745,30 @@ def media_mode():
     if word not in _unusable_media_modes:
         _unusable_media_modes.add(word)
         _log(f'config.conf: mode={word[:40]} in [movies] is neither stream nor save; {DEFAULT_MEDIA_MODE} is used')
+    return DEFAULT_MEDIA_MODE
+
+
+_unusable_podcast_modes = set()  # the values of `mode=` in [podcasts] that the log has named already
+
+
+def podcast_mode():
+    """How the podcasts are played (`mode=` of [podcasts]): 'stream' (from the address of the episode, nothing downloaded; the
+    default) or 'save' (downloaded, played from the files). A value that is neither word is 'stream', and the log says so once
+    for each such value. The file is read when this is asked, so an edit of it needs no restart. The line is not a podcast:
+    a source line needs an address with a scheme (`_MEDIA_SOURCE_RE`), which `mode=stream` has not."""
+    value = None
+    for line in _read_config_sections()['podcasts']:
+        key, sep, val = line.partition('=')
+        if sep and key.strip().lower() == 'mode':
+            value = val.split('#', 1)[0].strip()
+    if value is None:
+        return DEFAULT_MEDIA_MODE
+    word = value.lower()
+    if word in MEDIA_MODES:
+        return word
+    if word not in _unusable_podcast_modes:
+        _unusable_podcast_modes.add(word)
+        _log(f'config.conf: mode={word[:40]} in [podcasts] is neither stream nor save; {DEFAULT_MEDIA_MODE} is used')
     return DEFAULT_MEDIA_MODE
 
 
