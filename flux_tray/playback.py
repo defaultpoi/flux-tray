@@ -273,14 +273,22 @@ def _mpv_option_value(text):
     return f'%{len(text.encode())}%{text}'
 
 
-def mpv_stream_options(headers=None, subs=()):
+def mpv_stream_options(headers=None, subs=(), ytdl=None, ytdl_path=None):
     """The options that make mpv ask for a stream the way its provider says, as `loadfile` takes them (see `_load_in_mpv`):
     the Referer and the User-Agent as mpv's own options (a `Referer` among `http-header-fields` was dropped by mpv 0.37), any
     other header with `http-header-fields-append`, one each, and each subtitle address with `sub-files-append`. Every value
     is escaped (`_mpv_option_value`), because an address and a User-Agent hold the commas and colons these lists are cut at.
     mpv's yt-dlp hook is turned off for the file: it would ask the address again without the headers. A subtitle that is not
-    an http(s) address is left out (mpv would read it as a file)."""
-    options = ['ytdl=no']
+    an http(s) address is left out (mpv would read it as a file). With `ytdl`, a list of (long option, value) for yt-dlp, the hook
+    is on instead and is given them as `ytdl-raw-options` (every value escaped as above: a value holds commas), and `ytdl_path`,
+    when there is one, is the yt-dlp it runs (`ytdl_hook-ytdl_path` as an option of the file), so that it is the one the app
+    found, in a user bin directory too: this is for a page that yt-dlp reads, which has no headers of its own to give."""
+    options = ['ytdl=no' if ytdl is None else 'ytdl=yes']
+    if ytdl:
+        raw = ','.join(f'{name}={_mpv_option_value(value)}' if value else f'{name}=' for name, value in ytdl)
+        options.append(f'ytdl-raw-options={_mpv_option_value(raw)}')
+    if ytdl is not None and ytdl_path:
+        options.append(f'script-opts-append={_mpv_option_value("ytdl_hook-ytdl_path=" + ytdl_path)}')
     for name, value in (headers or {}).items():
         lowered = name.lower()
         if lowered in ('referer', 'referrer'):
@@ -296,7 +304,7 @@ def mpv_stream_options(headers=None, subs=()):
 
 
 def play_stream(url, title, headers=None, subs=(), stop_at_end=True, start=None, on_finished=None, on_stopped=None, sleep_seconds=0,
-                follow=None):
+                follow=None, ytdl=None, ytdl_path=None):
     """Plays a stream from its address in the shared mpv window, under `title`, asking the way `headers` says and with the
     subtitles in `subs` ([{'url', ...}], the first is shown). Nothing is saved: the stream is read as it plays. From the
     start, or from `start` seconds in. With `stop_at_end` mpv stays on the last frame when it ends instead of going on to the
@@ -308,7 +316,7 @@ def play_stream(url, title, headers=None, subs=(), stop_at_end=True, start=None,
     would have no meaning for another player, so there is no fallback to the desktop's default one."""
     if not shutil.which('mpv') or not is_web_url(url):
         return False
-    if not _load_in_mpv(url, title, stop_at_end=stop_at_end, extra_options=mpv_stream_options(headers, subs),
+    if not _load_in_mpv(url, title, stop_at_end=stop_at_end, extra_options=mpv_stream_options(headers, subs, ytdl, ytdl_path),
                         **({'start': start} if start else {})):
         return False
     _retire_stream()  # a live stream that was in the window has nothing left to serve
@@ -320,7 +328,7 @@ def play_stream(url, title, headers=None, subs=(), stop_at_end=True, start=None,
     return True
 
 
-def mpv_append_stream(url, title, headers=None, subs=(), stop_at_end=True):
+def mpv_append_stream(url, title, headers=None, subs=(), stop_at_end=True, ytdl=None, ytdl_path=None):
     """Appends a stream to the shared mpv's playlist via IPC, to be asked for the way `headers` says and with the subtitles in
     `subs`, as `play_stream` plays one (docs/STREAM-PLAN.md, M3). Everything that is the entry's own is an option of that
     entry, as for `mpv_append_playlist`: its title, mpv staying on its last frame when it ends (`stop_at_end`, which the
@@ -329,7 +337,7 @@ def mpv_append_stream(url, title, headers=None, subs=(), stop_at_end=True):
     for this: there is nothing to append to) or the address is not http(s)."""
     if not is_web_url(url):
         return False
-    options = [f'force-media-title={_mpv_option_value(title)}'] + (['keep-open=always'] if stop_at_end else []) + mpv_stream_options(headers, subs)
+    options = [f'force-media-title={_mpv_option_value(title)}'] + (['keep-open=always'] if stop_at_end else []) + mpv_stream_options(headers, subs, ytdl, ytdl_path)
     return _mpv_ipc([['loadfile', url, 'append-play', -1, ','.join(options)]])
 
 

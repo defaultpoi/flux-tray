@@ -23,7 +23,8 @@ from ..playback import (
 from ..podcasts import downloaded_file, podcast_row_view, read_podcast, source_kind
 from ..screen import media_target_size
 from ..streamwindow import StreamSession
-from ..ytdlp import download_ytdlp
+from ..updates import topgrade_env
+from ..ytdlp import download_ytdlp, find_ytdlp, mpv_ytdl_options
 from ..desktop import play_notification_sound
 from .rows import MEDIA_MARKER_COLORS, _destroy_rows, describe_media_error, media_accordion_height
 
@@ -31,6 +32,7 @@ from .rows import MEDIA_MARKER_COLORS, _destroy_rows, describe_media_error, medi
 NOTICE_NAMES_SHOWN = 4  # the lines left in [movies] that the notice names; the rest are counted
 _PODCAST_NOT_HTTP = 'The feed gave an address that is not an http or https one.'
 _PODCAST_MPV_REFUSED = 'mpv would not play it (is it installed?)'
+_left_out_of_streams = set()  # the options of ytdlp= that the log has said mpv's yt-dlp cannot be given
 
 
 def _count_text(count, one, many):
@@ -168,9 +170,9 @@ class PodcastsMixin:
         return configured or (self.podcasts.info(url) or {}).get('title') or url
 
     def _podcast_streams(self, url):
-        """Whether this podcast is played from the address of its episodes and not from files: mode=stream of [podcasts] and
-        a feed. (A YouTube or `yt-dlp:` podcast is saved in either mode for now: docs/BACKLOG.md.)"""
-        return podcast_mode() == 'stream' and source_kind(url) == 'feed'
+        """Whether this podcast is played from the address of its episodes and not from files: mode=stream of [podcasts], for
+        a feed and for a YouTube or `yt-dlp:` podcast alike (`url` is only the podcast it is asked of)."""
+        return podcast_mode() == 'stream'
 
     def _podcast_keep(self, url):
         """How many unwatched episodes of a podcast are kept ready: `keep=` of its line, else `ahead=` of [movies]."""
@@ -292,8 +294,11 @@ class PodcastsMixin:
     def _stream_podcast(self, url, episode):
         """A click on a podcast's row in mode=stream: its next unwatched episode is played from the address the feed gives
         it, from where it stopped, and the next `keep` unwatched ones (else `ahead=`) are appended to mpv's list under their
-        own titles, all at once (a feed's address needs no looking up and has no lifetime to speak of). mpv goes on to the
-        next by itself, as it does through files. Nothing is saved; the watcher marks an episode watched or keeps its place
+        own titles, all at once (a feed's address needs no looking up and has no lifetime to speak of). A YouTube or
+        `yt-dlp:` podcast is played the same way from the page of each episode, which mpv's own yt-dlp reads when it reaches
+        the entry, with the options of `mpv_ytdl_options` (the ones a download asks for, and `ytdlp=` of [movies]) and the
+        yt-dlp the app found; the page is the address the session knows, as mpv keeps it as the entry's `path`. mpv goes on to
+        the next by itself, as it does through files. Nothing is saved; the watcher marks an episode watched or keeps its place
         (`_on_podcast_played`) and follows mpv on to the others (`_follow_podcast_playback`, by the addresses the session
         knows). When mpv will not play it the row says so, and goes on saying it until the popup is built again."""
         self.podcast_play_errors.pop(url, None)
@@ -301,6 +306,19 @@ class PodcastsMixin:
         if not is_web_url(first):
             self._podcast_play_failed(url, _PODCAST_NOT_HTTP)
             return
+        asking = {}  # what mpv is told besides the address: nothing for a feed's, its yt-dlp's options for a page it reads
+        if source_kind(url) == 'ytdlp':
+            try:
+                path = find_ytdlp(topgrade_env())  # the one the downloads use: mpv may not have its directory on its PATH
+            except ValueError as error:
+                self._podcast_play_failed(url, str(error))
+                return
+            pairs, left_out = mpv_ytdl_options(load_media_settings()['ytdlp'], media_target_size())
+            for option in left_out:
+                if option not in _left_out_of_streams:
+                    _left_out_of_streams.add(option)
+                    _log(f'ytdlp= of [movies]: {option} cannot be given to mpv\'s yt-dlp and is left out when a podcast is streamed')
+            asking = {'ytdl': pairs, 'ytdl_path': path}
         rest = [e for e in self.podcasts.next_unwatched(url, 100)  # (as many as a playlist of files holds)
                 if e['id'] != episode['id'] and is_web_url(e['url'])][:self._podcast_keep(url)]
         episode_id, stopped, start = episode['id'], {}, episode['resume']
@@ -311,7 +329,7 @@ class PodcastsMixin:
                              on_stopped=stopped.update, sleep_seconds=load_media_settings()['sleep'],
                              on_finished=lambda percent, remaining: GLib.idle_add(self._on_podcast_played, url, episode_id, percent,
                                                                                   remaining, dict(stopped), start),
-                             follow=lambda new_path: self._follow_podcast_playback(url, session, new_path))
+                             follow=lambda new_path: self._follow_podcast_playback(url, session, new_path), **asking)
         if not played:
             clear_media_playing(url, episode_id)
             self._podcast_play_failed(url, _PODCAST_MPV_REFUSED)
@@ -320,7 +338,7 @@ class PodcastsMixin:
             self.popup.hide()
         for later in rest:  # the first is playing; mpv goes on to the others by itself
             session.add(later['url'], later['id'])  # (before mpv has it: the watcher is quick)
-            if not mpv_append_stream(later['url'], self._podcast_play_title(url, later), stop_at_end=False):
+            if not mpv_append_stream(later['url'], self._podcast_play_title(url, later), stop_at_end=False, **asking):
                 session.forget(later['url'])
         GLib.idle_add(self._refresh_podcast_rows)
 

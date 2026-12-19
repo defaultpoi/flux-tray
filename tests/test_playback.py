@@ -1308,6 +1308,25 @@ class TestTheOptionsOfAStream(unittest.TestCase):
     def test_mpvs_yt_dlp_hook_is_turned_off_it_would_ask_the_address_again_without_the_headers(self):
         self.assertEqual(rt.mpv_stream_options(), ['ytdl=no'])
 
+    def test_with_yt_dlp_options_the_hook_is_on_and_is_given_them_as_one_escaped_list(self):
+        options = rt.mpv_stream_options(None, (), [('format-sort', 'res:720'), ('write-subs', ''), ('sub-langs', 'en,ro'), ('extractor-args', 'youtube:player_client=a,b')])
+        inner = 'format-sort=%7%res:720,write-subs=,sub-langs=%5%en,ro,extractor-args=%25%youtube:player_client=a,b'
+        self.assertEqual(options, ['ytdl=yes', f'ytdl-raw-options={rt._mpv_option_value(inner)}'])
+
+    def test_the_length_of_a_value_is_counted_in_bytes_not_letters(self):
+        options = rt.mpv_stream_options(None, (), [('output', 'caf\u00e9')])
+        inner = 'output=%5%caf\u00e9'
+        self.assertEqual(options[1], f'ytdl-raw-options={rt._mpv_option_value(inner)}')
+        self.assertTrue(options[1].startswith('ytdl-raw-options=%' + str(len(inner.encode())) + '%'))
+
+    def test_the_yt_dlp_to_run_is_an_option_of_the_file_for_the_hook(self):
+        options = rt.mpv_stream_options(None, (), [('write-subs', '')], '/home/me/.local/bin/yt-dlp')
+        self.assertEqual(options[-1], f'script-opts-append={rt._mpv_option_value("ytdl_hook-ytdl_path=/home/me/.local/bin/yt-dlp")}')
+        self.assertEqual(rt.mpv_stream_options(None, (), None, '/x/yt-dlp'), ['ytdl=no'])  # no yt-dlp where the hook is off
+
+    def test_the_hook_with_no_options_of_its_own_is_on_and_gets_no_empty_list(self):
+        self.assertEqual(rt.mpv_stream_options(None, (), []), ['ytdl=yes'])
+
 
 class TestLoadingAStreamInMpv(unittest.TestCase):
     def load(self, ipc, **kw):

@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -9,6 +10,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
+import test_ytdlp
 from facade import rt
 from helpers import TmpConfigCase, isolate_media_caches
 
@@ -885,13 +887,12 @@ class TestStreaming(PodcastCase):
             self.stub._on_podcast_played(POD, 'c', 100.0, 0, {}, None)
         self.assertEqual([e['id'] for e in self.stub.podcasts.next_unwatched(POD, 5)], ['b', 'a'])
 
-    def test_nothing_is_planned_and_what_waits_for_a_feed_podcast_is_dropped_the_running_one_finishes(self):
+    def test_nothing_is_planned_and_what_waits_for_a_podcast_is_dropped_the_running_one_finishes(self):
         self.sources = [(POD, 'Pod', None), (YT, 'Channel', None)]
         self.merge(YT, episode('v1', '2026-03-01', url='https://www.youtube.com/watch?v=v1', ext=''), title='Channel')
         self.stub._plan_podcast_downloads()
-        self.stub.podcast_queue.drop_waiting.assert_called_once_with({POD})
-        jobs = [job.key for call in self.stub.podcast_queue.enqueue.call_args_list for job in call.args[0]]
-        self.assertEqual(jobs, [(YT, 'v1')])  # a YouTube podcast is still saved: docs/BACKLOG.md
+        self.stub.podcast_queue.drop_waiting.assert_called_once_with({POD, YT})
+        self.stub.podcast_queue.enqueue.assert_not_called()
 
     def test_in_mode_save_the_same_podcast_is_downloaded_and_not_streamed(self):
         self.mode = 'save'
@@ -903,9 +904,74 @@ class TestStreaming(PodcastCase):
         self.stub.on_podcast_row_clicked(POD)
         self.mocks['play_stream'].assert_not_called()
 
-    def test_a_youtube_podcast_is_still_played_from_a_file_in_this_mode(self):
+    def youtube(self, *ids):
         self.sources = [(YT, 'Channel', None)]
-        self.merge(YT, episode('v1', '2026-03-01', url='https://www.youtube.com/watch?v=v1', ext=''), title='Channel')
+        episodes = [episode(i, f'2026-0{n}-01', url=f'https://www.youtube.com/watch?v={i}', ext='') for n, i in enumerate(ids, 1)][::-1]
+        self.merge(YT, episodes[-1], title='Channel')  # (what the first read of a podcast sees is the baseline: only the newest is unwatched)
+        self.merge(YT, *episodes, title='Channel')
+        patchers = [mock.patch.object(rt, 'find_ytdlp', return_value='/usr/bin/yt-dlp'),
+                    mock.patch.object(rt, 'media_target_size', return_value=(1920, 720))]
+        for patcher in patchers:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_a_youtube_podcast_is_played_from_its_pages_through_mpvs_yt_dlp_and_not_downloaded(self):
+        self.youtube('v1', 'v2', 'v3')
+        self.stub.on_podcast_row_clicked(YT)
+        play = self.mocks['play_stream']
+        self.assertEqual(play.call_args.args[0], 'https://www.youtube.com/watch?v=v3')
+        pairs = play.call_args.kwargs['ytdl']
+        self.assertIn(('format-sort', 'res:720'), pairs)  # as a download: the best no taller than the screen
+        self.assertIn(('sub-langs', 'en.*,-live_chat'), pairs)
+        self.assertEqual(play.call_args.kwargs['ytdl_path'], '/usr/bin/yt-dlp')
+        appended = self.mocks['mpv_append_stream'].call_args_list
+        self.assertEqual([c.args[0] for c in appended], ['https://www.youtube.com/watch?v=v2', 'https://www.youtube.com/watch?v=v1'])
+        self.assertTrue(all(c.kwargs['ytdl'] == pairs and c.kwargs['ytdl_path'] == '/usr/bin/yt-dlp' for c in appended))
+        self.stub.podcast_queue.enqueue.assert_not_called()
+
+    def test_the_ytdlp_of_movies_goes_to_mpvs_yt_dlp_and_wins_over_ours(self):
+        self.youtube('v1')
+        self.settings['ytdlp'] = ['--sub-langs', 'en,ro', '--cookies-from-browser', 'firefox']
+        self.stub.on_podcast_row_clicked(YT)
+        pairs = self.mocks['play_stream'].call_args.kwargs['ytdl']
+        self.assertEqual([p for p in pairs if p[0] == 'sub-langs'], [('sub-langs', 'en,ro')])
+        self.assertIn(('cookies-from-browser', 'firefox'), pairs)
+
+    def test_an_option_that_cannot_be_given_to_mpvs_yt_dlp_is_left_out_and_named_once_without_its_value(self):
+        self.youtube('v1')
+        self.settings['ytdlp'] = ['-X', 'secret-password', '--cookies-from-browser', 'firefox']
+        rt._left_out_of_streams.clear()
+        self.addCleanup(rt._left_out_of_streams.clear)
+        with mock.patch.object(rt, '_log') as log:
+            self.stub.on_podcast_row_clicked(YT)
+            self.stub.on_podcast_row_clicked(YT)
+        self.assertEqual(len(log.call_args_list), 1)
+        self.assertIn('-X', log.call_args.args[0])
+        self.assertNotIn('secret-password', log.call_args.args[0])
+        self.assertIn(('cookies-from-browser', 'firefox'), self.mocks['play_stream'].call_args.kwargs['ytdl'])
+
+    def test_a_feed_podcast_is_asked_for_nothing_of_yt_dlp(self):
+        self.stub.on_podcast_row_clicked(POD)
+        self.assertNotIn('ytdl', self.mocks['play_stream'].call_args.kwargs)
+        self.assertTrue(all('ytdl' not in c.kwargs for c in self.mocks['mpv_append_stream'].call_args_list))
+
+    def test_without_yt_dlp_the_row_says_how_to_get_it_and_nothing_is_played(self):
+        self.youtube('v1')
+        with mock.patch.object(rt, 'find_ytdlp', side_effect=ValueError('yt-dlp is not installed (sudo xbps-install yt-dlp)')):
+            self.stub.on_podcast_row_clicked(YT)
+        self.mocks['play_stream'].assert_not_called()
+        self.assertEqual(self.stub.podcast_play_errors[YT], 'yt-dlp is not installed (sudo xbps-install yt-dlp)')
+
+    def test_mpv_going_on_to_the_next_page_is_followed_by_the_page(self):
+        self.youtube('v1', 'v2')
+        self.stub.on_podcast_row_clicked(YT)
+        followed = self.stub._follow_podcast_playback(YT, self.stub._podcast_session, 'https://www.youtube.com/watch?v=v1')
+        self.assertEqual(set(followed), {'on_stopped', 'on_finished'})
+        self.assertEqual(rt.playing_media_episode(YT), 'v1')
+
+    def test_in_mode_save_a_youtube_podcast_is_downloaded_first_as_before(self):
+        self.youtube('v1')
+        self.mode = 'save'
         self.stub.podcast_queue.state.return_value = None
         self.stub.on_podcast_row_clicked(YT)
         self.mocks['play_stream'].assert_not_called()
@@ -925,23 +991,21 @@ class TestStreaming(PodcastCase):
         append.assert_not_called()
 
 
-@unittest.skipUnless(shutil.which('mpv') and shutil.which('ffmpeg'), 'needs mpv and ffmpeg')
-class TestStreamingInARealMpv(PodcastCase):
-    """mode=stream with a real mpv (0.42, the one the app supports) and a real web server: a click plays the newest episode from
-    its address and the next ones follow by themselves, each under its own title; the watcher follows mpv from one to the next
-    and marks each watched when it has played through; nothing is saved."""
+def _mpv_facts():
+    """(version, whether it has the yt-dlp hook) of the mpv on the PATH: ((0, 0), False) when there is none."""
+    if not shutil.which('mpv'):
+        return (0, 0), False
+    version = subprocess.run(['mpv', '--version'], capture_output=True, text=True).stdout
+    options = subprocess.run(['mpv', '--list-options'], capture_output=True, text=True).stdout
+    found = re.search(r'mpv v?(\d+)\.(\d+)', version)
+    return (int(found.group(1)), int(found.group(2))) if found else (0, 0), 'ytdl-raw-options' in options
 
-    @classmethod
-    def setUpClass(cls):
-        cls.clips = {}
-        with tempfile.TemporaryDirectory() as folder:
-            for name, hertz in (('a', 330), ('b', 440), ('c', 550)):
-                path = os.path.join(folder, f'{name}.wav')
-                subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', f'sine=frequency={hertz}:duration=1.5', path], check=True)
-                with open(path, 'rb') as clip:
-                    cls.clips[f'/{name}.wav'] = clip.read()
-        cls.site = FileSite(cls.clips)
-        cls.addClassCleanup(cls.site.close)
+
+MPV_VERSION, MPV_HAS_THE_HOOK = _mpv_facts()
+
+
+class _RealMpvCase(PodcastCase):
+    """A real mpv (idle, with its socket and no window) for the tests that play for real, the watcher polling quickly."""
 
     def setUp(self):
         super().setUp()
@@ -985,12 +1049,13 @@ class TestStreamingInARealMpv(PodcastCase):
                 thread.join(10)
         self.addCleanup(end)
         self.addCleanup(rt.clear_media_playing)
-        self.site.requests.clear()
-        base = self.site.base
-        self.merge(POD, episode('a', '2026-01-01', url=base + '/a.wav'))
-        self.merge(POD, episode('c', '2026-03-01', url=base + '/c.wav'), episode('b', '2026-02-01', url=base + '/b.wav'),
-                   episode('a', '2026-01-01', url=base + '/a.wav'))
         self.stub._prune_watched_podcast_files = mock.Mock()
+        if MPV_VERSION < (0, 38):  # loadfile took no index before 0.38: the one the app sends is dropped, nothing else is changed
+            original_ipc = rt._mpv_ipc
+            patcher = mock.patch.object(rt, '_mpv_ipc', side_effect=lambda commands, *a, **k: original_ipc(
+                [c[:3] + c[4:] if c and c[0] == 'loadfile' and len(c) == 5 else c for c in commands], *a, **k))
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def until(self, condition, seconds=25):
         end = time.time() + seconds
@@ -1003,6 +1068,33 @@ class TestStreamingInARealMpv(PodcastCase):
 
     def entries(self):
         return [e['filename'] for e in rt.mpv_playlist() or ()]
+
+
+@unittest.skipUnless(shutil.which('mpv') and shutil.which('ffmpeg'), 'needs mpv and ffmpeg')
+class TestStreamingInARealMpv(_RealMpvCase):
+    """mode=stream with a real mpv (0.42, the one the app supports) and a real web server: a click plays the newest episode from
+    its address and the next ones follow by themselves, each under its own title; the watcher follows mpv from one to the next
+    and marks each watched when it has played through; nothing is saved."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.clips = {}
+        with tempfile.TemporaryDirectory() as folder:
+            for name, hertz in (('a', 330), ('b', 440), ('c', 550)):
+                path = os.path.join(folder, f'{name}.wav')
+                subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', f'sine=frequency={hertz}:duration=1.5', path], check=True)
+                with open(path, 'rb') as clip:
+                    cls.clips[f'/{name}.wav'] = clip.read()
+        cls.site = FileSite(cls.clips)
+        cls.addClassCleanup(cls.site.close)
+
+    def setUp(self):
+        super().setUp()
+        self.site.requests.clear()
+        base = self.site.base
+        self.merge(POD, episode('a', '2026-01-01', url=base + '/a.wav'))
+        self.merge(POD, episode('c', '2026-03-01', url=base + '/c.wav'), episode('b', '2026-02-01', url=base + '/b.wav'),
+                   episode('a', '2026-01-01', url=base + '/a.wav'))
 
     def test_a_click_plays_the_episodes_from_their_addresses_in_order_and_each_is_marked_when_played_through(self):
         base = self.site.base
@@ -1069,6 +1161,115 @@ class TestStreamingWidgets(PodcastCase):
         self.stub.podcast_play_errors[POD] = 'x'
         accordion.refresh()
         self.assertEqual(self.stub.podcast_play_errors, {})
+
+
+class PlayableYouTube:
+    """The stand-in for YouTube of test_ytdlp (a yt-dlp plugin for `/video/<id>`: `manual` has a subtitle of its own and every
+    video auto-generated captions in English and Romanian), but with a clip that plays: a real 1.5 second video with sound.
+    The page itself is HTML that mpv cannot play, so mpv turns to its yt-dlp hook for it, as it does for a YouTube page."""
+
+    def __init__(self, directory):
+        package = os.path.join(directory, 'plugins', 'fake', 'yt_dlp_plugins', 'extractor')
+        os.makedirs(package)
+        with open(os.path.join(package, 'fluxfake.py'), 'w') as f:
+            f.write(test_ytdlp.FAKE_YOUTUBE_PLUGIN)
+        self.plugins = os.path.join(directory, 'plugins')
+        clip_path = os.path.join(directory, 'clip.mp4')
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=duration=1.5:size=160x90:rate=10', '-f', 'lavfi',
+                        '-i', 'sine=frequency=440:duration=1.5', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+                        '-shortest', clip_path], check=True)
+        with open(clip_path, 'rb') as f:
+            clip = f.read()
+        self.requests = []
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                name = self.path.split('?')[0].lstrip('/')
+                owner.requests.append('/' + name)
+                if name.startswith('video/'):
+                    body, kind = b'<html><body>a page</body></html>', 'text/html'
+                elif name == 'clip.mp4':
+                    body, kind = clip, 'video/mp4'
+                else:
+                    body, kind = f'WEBVTT\n\n00:00:00.000 --> 00:00:01.500\n{name}\n'.encode(), 'text/vtt'
+                self.send_response(200)
+                self.send_header('Content-Type', kind)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=lambda: self.server.serve_forever(poll_interval=0.01), daemon=True).start()
+        self.site = f'http://127.0.0.1:{self.server.server_port}'
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@unittest.skipUnless(MPV_HAS_THE_HOOK and shutil.which('ffmpeg') and shutil.which('yt-dlp'),
+                     'needs an mpv with its yt-dlp hook (the conda-forge one has none), ffmpeg and yt-dlp')
+class TestYoutubeStreamingInARealMpv(_RealMpvCase):
+    """A YouTube podcast in mode=stream with a real mpv and the real yt-dlp (the stand-in for YouTube above): the pages of the
+    episodes go to mpv, its yt-dlp hook reads each when mpv reaches it, with the options the app builds (the screen, the
+    subtitles, the owner's `ytdlp=`), and the watcher follows mpv on by the page."""
+
+    @classmethod
+    def setUpClass(cls):
+        if '--plugin-dirs' not in subprocess.run([shutil.which('yt-dlp'), '--help'], capture_output=True, text=True).stdout:
+            raise unittest.SkipTest('this yt-dlp takes no --plugin-dirs')
+        standin = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, standin, ignore_errors=True)
+        cls.site = PlayableYouTube(standin)
+        cls.addClassCleanup(cls.site.close)
+
+    def setUp(self):
+        super().setUp()
+        for patcher in (mock.patch.object(rt, 'find_ytdlp', return_value=shutil.which('yt-dlp')),
+                        mock.patch.object(rt, 'media_target_size', return_value=(1280, 720))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.settings['ytdlp'] = ['--plugin-dirs', self.site.plugins]
+        self.sources = [(YT, 'Channel', None)]
+        page = lambda ident: f'{self.site.site}/video/{ident}'
+        self.merge(YT, episode('bare', '2026-01-01', url=page('bare'), ext=''), title='Channel')
+        self.merge(YT, episode('manual', '2026-02-01', url=page('manual'), ext=''), episode('bare', '2026-01-01', url=page('bare'), ext=''),
+                   title='Channel')
+        self.site.requests.clear()
+
+    def subtitles(self):
+        tracks = (rt._mpv_get_properties(['track-list']) or {}).get('track-list') or []
+        return [t.get('lang') for t in tracks if t.get('type') == 'sub'], [t.get('external-filename') or '' for t in tracks if t.get('type') == 'sub']
+
+    def test_the_pages_play_in_order_through_the_hook_each_with_the_subtitles_yt_dlp_gave_and_are_marked_watched(self):
+        seen = {}
+
+        def collect():
+            langs, names = self.subtitles()
+            title = (rt._mpv_get_properties(['media-title']) or {}).get('media-title')
+            if title and names:
+                seen.setdefault(title, names)
+            return len(seen) == 2
+        self.stub.on_podcast_row_clicked(YT)
+        self.assertEqual(self.entries(), [f'{self.site.site}/video/manual', f'{self.site.site}/video/bare'])
+        self.assertTrue(self.until(collect, 40), seen)
+        manual, bare = seen['Channel \u00b7 2026-02-01 Episode manual'], seen['Channel \u00b7 2026-01-01 Episode bare']
+        self.assertTrue(any('manual-en' in n for n in manual) and not any('auto-' in n for n in manual), manual)  # its own subtitle wins
+        self.assertTrue(any('auto-en' in n for n in bare) and not any('auto-ro' in n for n in bare), bare)  # the caption, in English only
+        self.assertTrue(self.until(lambda: not self.stub.podcasts.next_unwatched(YT, 5), 40), self.stub.podcasts.next_unwatched(YT, 5))
+        self.assertEqual(os.listdir(self.dir), [])  # nothing was saved
+        self.assertEqual(self.stub.podcast_queue.states(), {})
+
+    def test_the_owners_sub_langs_reach_yt_dlp_whole_a_value_with_a_comma_survives_mpvs_option_list(self):
+        self.settings['ytdlp'] = ['--plugin-dirs', self.site.plugins, '--sub-langs', 'en,ro']
+        self.stub.podcasts.mark_watched(YT, 'manual', 1.0)  # leaves `bare`, which has captions in both languages
+        self.stub.on_podcast_row_clicked(YT)
+        self.assertTrue(self.until(lambda: len(self.subtitles()[0]) == 2, 40), self.subtitles())
+        self.assertEqual(sorted(self.subtitles()[0]), ['en', 'ro'])
 
 
 class TestPruning(PodcastCase):

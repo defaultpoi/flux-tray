@@ -152,6 +152,55 @@ class TestFindingIt(unittest.TestCase):
         self.assertEqual(len(rt._error_text('ERROR: ' + 'x' * 1000)), 300)
 
 
+class TestMpvYtdlOptions(unittest.TestCase):
+    """What mpv's yt-dlp hook is asked for when a podcast is streamed: what a download asks for, and `ytdlp=` over it."""
+
+    def options(self, extra=(), screen=None):
+        pairs, left_out = rt.mpv_ytdl_options(extra, screen)
+        return dict(pairs), left_out
+
+    def test_it_asks_for_what_a_download_asks_for_the_best_video_no_taller_than_the_screen_and_the_subtitles(self):
+        pairs, left_out = rt.mpv_ytdl_options((), (1920, 720))
+        self.assertEqual(pairs, [('format-sort', 'res:720'), ('write-subs', ''), ('write-auto-subs', ''), ('sub-langs', 'en.*,-live_chat')])
+        self.assertEqual(left_out, [])
+        self.assertEqual(self.options()[0]['format-sort'], 'res:1080')  # no screen: 1080, as for a download
+
+    def test_the_options_of_the_owner_come_later_and_win_for_the_names_they_set(self):
+        pairs, _ = rt.mpv_ytdl_options(['--sub-langs', 'en,ro', '-S', 'res:480'], (1920, 1080))
+        self.assertEqual([p for p in pairs if p[0] == 'sub-langs'], [('sub-langs', 'en,ro')])
+        self.assertEqual([p for p in pairs if p[0] == 'format-sort'], [('format-sort', 'res:480')])
+        self.assertIn(('write-auto-subs', ''), pairs)  # what they did not set stays
+
+    def test_the_three_forms_of_a_long_option_and_a_flag(self):
+        pairs, left_out = rt.mpv_ytdl_options(['--cookies-from-browser', 'firefox:default', '--proxy=http://p:3128', '--no-check-certificates',
+                                               '--extractor-args', 'youtube:player_client=a,b'])
+        self.assertEqual(pairs[4:], [('cookies-from-browser', 'firefox:default'), ('proxy', 'http://p:3128'), ('no-check-certificates', ''),
+                                     ('extractor-args', 'youtube:player_client=a,b')])
+        self.assertEqual(left_out, [])
+
+    def test_a_repeated_option_is_given_as_often_as_it_was_set(self):
+        pairs, _ = rt.mpv_ytdl_options(['--extractor-args', 'a:b=1', '--extractor-args', 'c:d=2'])
+        self.assertEqual([p for p in pairs if p[0] == 'extractor-args'], [('extractor-args', 'a:b=1'), ('extractor-args', 'c:d=2')])
+
+    def test_short_options_of_the_table_become_their_long_names(self):
+        pairs, left_out = rt.mpv_ytdl_options(['-f', 'bv*+ba', '-4', '-r', '2M', '-N', '4'])
+        self.assertEqual(pairs[4:], [('format', 'bv*+ba'), ('force-ipv4', ''), ('limit-rate', '2M'), ('concurrent-fragments', '4')])
+        self.assertEqual(left_out, [])
+
+    def test_a_short_option_that_is_not_in_the_table_is_left_out_with_its_value_and_only_it_is_named(self):
+        pairs, left_out = rt.mpv_ytdl_options(['-X', 'secret-password', '--proxy', 'http://p', '-Z'])
+        self.assertEqual(left_out, ['-X', '-Z'])
+        self.assertEqual(pairs[4:], [('proxy', 'http://p')])
+        self.assertNotIn('secret-password', str(left_out) + str(pairs))
+
+    def test_a_stray_word_is_left_out_and_not_named(self):
+        pairs, left_out = rt.mpv_ytdl_options(['stray', '--proxy', 'http://p'])
+        self.assertEqual((pairs[4:], left_out), ([('proxy', 'http://p')], ['(a word that is no option)']))
+
+    def test_a_bare_double_dash_is_no_option(self):
+        self.assertEqual(rt.mpv_ytdl_options(['--'])[1], ['--'])
+
+
 class TestListing(FakeCase):
     PLAYLIST = 'https://www.youtube.com/playlist?list=PL1'
     CHANNEL = 'https://www.youtube.com/@Chan/videos'

@@ -254,6 +254,53 @@ def download_ytdlp(episode, base, progress=None, cancelled=None, extra_args=(), 
 
 # ---- music -----------------------------------------------------------------
 
+# ---- streaming through mpv's own yt-dlp hook ---------------------------------
+
+_MPV_SHORT_OPTIONS = {'-S': 'format-sort', '-f': 'format', '-4': 'force-ipv4', '-6': 'force-ipv6', '-N': 'concurrent-fragments',
+                      '-r': 'limit-rate', '-R': 'retries', '-u': 'username', '-p': 'password', '-2': 'twofactor', '-n': 'netrc'}
+
+
+def mpv_ytdl_options(extra_args=(), screen=None):
+    """What mpv's yt-dlp hook is asked for when a YouTube (or other yt-dlp) podcast is played from its page instead of being
+    downloaded: ([(name, value)], [the options that could not be passed]). The pairs are yt-dlp's long options as mpv's
+    `ytdl-raw-options` take them (`--sub-langs en,ro` is ('sub-langs', 'en,ro'), a flag has the value ''); what a download asks
+    for is asked for here: the best video no taller than the screen (`-S res:N`, 1080 without a screen), the subtitles it has
+    and, for a language it has none in, the auto-generated captions (yt-dlp takes the subtitle of the video before its caption
+    for the same language, so the second run a download makes is not needed). `extra_args` (the `ytdlp=` of [movies]) come
+    later and win: an option of ours that they set again is theirs. mpv takes only long names: a short option that is not
+    in the small table above is left out (and named in the second list, the option alone, never its value, which may be a
+    password)."""
+    base = ['-S', f'res:{screen[1] if screen else DEFAULT_HEIGHT}', '--write-subs', '--write-auto-subs', '--sub-langs', 'en.*,-live_chat']
+    ours, _ = _long_options(base)
+    theirs, left_out = _long_options(extra_args)
+    taken = {name for name, _value in theirs}
+    return [pair for pair in ours if pair[0] not in taken] + theirs, left_out
+
+
+def _long_options(arguments):
+    """yt-dlp's command line as ([(long name, value)], [what could not be turned into one]): `--name=value`, `--name value`
+    (the next word is the value unless it starts with a dash: nothing else follows a flag, there is no address among the
+    arguments), `--flag`, and the short options of `_MPV_SHORT_OPTIONS` the same way."""
+    arguments, pairs, left_out, index = list(arguments), [], [], 0
+    while index < len(arguments):
+        word = arguments[index]
+        index += 1
+        if word.startswith('--') and len(word) > 2:
+            name, has_value, value = word[2:].partition('=')
+        elif word in _MPV_SHORT_OPTIONS:
+            name, has_value, value = _MPV_SHORT_OPTIONS[word], '', ''
+        else:
+            left_out.append(word.split('=', 1)[0][:40] if word.startswith('-') else '(a word that is no option)')
+            if word.startswith('-') and index < len(arguments) and not arguments[index].startswith('-'):
+                index += 1  # its value goes with it (and is not named: it may be a password)
+            continue
+        if not has_value and index < len(arguments) and not arguments[index].startswith('-'):
+            value = arguments[index]
+            index += 1
+        pairs.append((name, value))
+    return pairs, left_out
+
+
 AUDIO_DOWNLOAD_ARGS = ['-f', 'bestaudio/best', '--embed-metadata', '--no-playlist', '--no-warnings']
 _TOPIC_SUFFIX = re.compile(r'\s+-\s+Topic$')
 
