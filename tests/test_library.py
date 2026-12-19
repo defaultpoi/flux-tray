@@ -900,6 +900,20 @@ class TestWhenToAskAgain(unittest.TestCase):
         self.assertTrue(rt.look_due({**found, 'next_air': '2026-12-05'}, '2026-12-05', now, interval))
         self.assertTrue(rt.look_due({**found, 'looked': now + 100}, '2026-12-05', now, interval))
 
+    def test_a_film_a_site_has_a_page_for_and_no_hd_copy_of_is_looked_at_again_after_six_hours(self):
+        interval = 3600
+        self.assertEqual(rt.look_wait('Released', '', '2026-12-05', interval, no_copy=True), 6 * 3600)
+        self.assertEqual(rt.look_wait('Released', '', '2026-12-05', interval), rt.DAY)  # one with a copy: a day, as before
+        self.assertEqual(rt.look_wait('Canceled', '', '2026-12-05', interval, no_copy=True), rt.WEEK)  # none will come
+        now = 1_000_000.0
+        film = {'type': 'movie', 'page': 'https://site/x', 'status': 'Released', 'next_air': ''}
+        self.assertFalse(rt.look_due({**film, 'looked': now - 3600 * 5}, '2026-12-05', now, interval, listed=0))
+        self.assertTrue(rt.look_due({**film, 'looked': now - 3600 * 6}, '2026-12-05', now, interval, listed=0))
+        self.assertFalse(rt.look_due({**film, 'looked': now - 3600 * 6}, '2026-12-05', now, interval, listed=1))  # has a copy
+        self.assertFalse(rt.look_due({**film, 'looked': now - 3600 * 6}, '2026-12-05', now, interval))  # not known
+        show = {**film, 'type': 'tv', 'status': 'Returning Series'}
+        self.assertFalse(rt.look_due({**show, 'looked': now - 3600 * 6}, '2026-12-05', now, interval, listed=0))  # a show: a day
+
     def test_a_title_that_is_not_out_yet_is_not_looked_for(self):
         self.assertFalse(rt.is_released('2026-12-16', '2026-12-05'))
         self.assertTrue(rt.is_released('2026-12-05', '2026-12-05'))

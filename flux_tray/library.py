@@ -130,6 +130,7 @@ OMDB_PASS_MAX = 100
 OMDB_RESERVE = 100
 ENDED = ('Ended', 'Canceled')  # TMDb's `status` of a show that will not have another episode
 NEAR_BEFORE, NEAR_AFTER = 1, 3  # the days around the air date of the next episode in which a site is asked at every check
+NO_COPY_WAIT = 6 * 3600  # a film a site has a page for but no HD copy of yet is asked about again after this
 # TMDb's own words: its terms ask for this wherever its data is shown. (Its logo is not shown.)
 TMDB_ATTRIBUTION = 'This product uses the TMDB API but is not endorsed or certified by TMDB.'
 # What Discover asks of a title in the trending catalog that is not in one of these languages (its original one): IMDb's rating
@@ -436,26 +437,32 @@ def follow_due(asked, status, kind, now):
     return now - asked >= (WEEK if kind == 'movie' or status in ENDED else DAY)
 
 
-def look_wait(status, next_air, today_, interval):
+def look_wait(status, next_air, today_, interval, no_copy=False):
     """Seconds to wait before a site is asked again for the episodes of a show it has: at every check (`interval` apart)
-    from the day before the next air date to three days after it, a week for a show that has ended, a day otherwise."""
+    from the day before the next air date to three days after it, a week for a show that has ended, a day otherwise.
+    `no_copy`, for a film the site has a page for and lists no copy of, makes it NO_COPY_WAIT (a week if TMDb says it
+    was cancelled): the copy is what is waited for, and a day is long to wait for it."""
     if status in ENDED:
         return WEEK
+    if no_copy:
+        return NO_COPY_WAIT
     if next_air and -NEAR_AFTER <= _days_between(next_air, today_) <= NEAR_BEFORE:
         return interval
     return DAY
 
 
-def look_due(follow, today_, now, interval):
+def look_due(follow, today_, now, interval, listed=None):
     """True when a site is to be asked for a tracked title: where it is not found yet, at every check; where it is, by
-    `look_wait`. `follow` is the title's `lib_follow` row as a dict (None before it has one)."""
+    `look_wait`. `follow` is the title's `lib_follow` row as a dict (None before it has one), `listed` how many episodes
+    a site lists for it (a film with none is one the site has no HD copy of yet; None when not known)."""
     follow = follow or {}
     looked = follow.get('looked')
     if looked is None or looked > now:
         return True
     if not follow.get('page'):
         return now - looked >= interval
-    return now - looked >= look_wait(follow.get('status') or '', follow.get('next_air') or '', today_, interval)
+    no_copy = follow.get('type') == 'movie' and listed == 0
+    return now - looked >= look_wait(follow.get('status') or '', follow.get('next_air') or '', today_, interval, no_copy)
 
 
 def is_before(season, episode, start):

@@ -144,7 +144,8 @@ class FollowingMixin:
                 store.set_follow(key, info, now)
                 item.update(status=info['status'], next_air=info['next_air'], seasons=info['seasons'], asked=now,
                             imdb_id=info['imdb_id'] or item['imdb_id'])
-        if not is_released(item['date'], today()) or not look_due(item, today(), now, interval):
+        listed = store.counts(key)[2] if item['type'] == 'movie' else None  # (a film with none has no HD copy yet)
+        if not is_released(item['date'], today()) or not look_due(item, today(), now, interval, listed):
             return 0
         provider, page = item['provider'], item['page']
         if page:

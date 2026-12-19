@@ -252,6 +252,27 @@ class TestFollowing(FollowingCase):
         self.follow()
         self.assertEqual((self.store.watch_keys(), self.store.track_count()), ([film], 1))
 
+    def test_a_film_without_an_hd_copy_is_read_again_after_six_hours_and_one_with_a_copy_after_a_day(self):
+        film = self.track('movie', 4, 'Delta')
+        self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta', [])})
+        self.follow()  # found, no copy
+        reads = lambda: [a for a in self.registry.asked if a[0] == 'list']
+        self.assertEqual(len(reads()), 1)
+        self.store.set_looked(film, time.time() - 5 * 3600)
+        self.follow()
+        self.assertEqual(len(reads()), 1)  # five hours: not yet
+        self.store.set_looked(film, time.time() - 7 * 3600)
+        self.follow()
+        self.assertEqual(len(reads()), 2)  # seven hours: asked again
+        self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta', [film_episode()])})
+        self.store.set_looked(film, time.time() - 7 * 3600)
+        self.follow()
+        self.assertEqual(self.store.counts(film)[2], 1)  # the copy came
+        self.store.set_looked(film, time.time() - 7 * 3600)
+        before = len(reads())
+        self.follow()
+        self.assertEqual(len(reads()), before)  # with a copy it is a day apart again, not six hours
+
     def test_a_site_that_cannot_be_read_says_why_keeps_what_is_known_and_the_others_go_on(self):
         film = self.track('movie', 4, 'Delta', when=6.0)
         self.registry.add('one', {'Echo': ECHO_PAGE, 'Delta': FILM_PAGE},
