@@ -328,6 +328,44 @@ class TestWatching(StoreCase):
         self.assertEqual((self.store.episode(self.URL, 'c')['season'], self.store.episode(self.URL, 'c')['episode']), (None, None))
 
 
+class TestEpisodesNotPublicYet(StoreCase):
+    """A YouTube podcast whose author adds an episode hidden first: it has no title in the listing and mpv cannot play it."""
+    URL = 'https://www.youtube.com/playlist?list=PL1'
+
+    def read(self, *entries):
+        def entry(ident, day, title):
+            data = {'_type': 'url', 'ie_key': 'Youtube', 'id': ident, 'url': f'https://www.youtube.com/watch?v={ident}',
+                    'upload_date': f'202601{day:02d}'}
+            return dict(data, title=title) if title else data
+        listing = {'_type': 'playlist', 'title': 'Show', 'entries': [entry(*e) for e in entries]}
+        with mock.patch('flux_tray.ytdlp._dump', return_value=listing):
+            read = rt.read_podcast(self.URL)
+        return self.store.merge(self.URL, read['title'], read['episodes'])
+
+    def test_it_is_not_stored_and_is_new_when_it_has_its_title(self):
+        self.read(('a', 1, 'Older'), ('b', 2, None))
+        self.assertEqual(self.store.counts(self.URL), (1, 0, 1))
+        self.assertEqual([e['id'] for e in self.store.next_unwatched(self.URL, 5)], ['a'])
+        new = self.read(('a', 1, 'Older'), ('b', 2, 'Newer'))
+        self.assertEqual([e['id'] for e in new], ['b'])
+        self.assertEqual(self.store.counts(self.URL), (2, 1, 2))
+        self.assertEqual(self.store.next_unwatched(self.URL, 1)[0]['title'], 'Newer')
+
+    def test_a_podcast_with_nothing_public_yet_lists_no_episode_and_the_first_public_one_is_new(self):
+        self.read(('a', 1, None))
+        self.assertEqual(self.store.counts(self.URL), (0, 0, 0))
+        self.assertEqual([e['id'] for e in self.read(('a', 1, 'First'))], ['a'])
+
+    def test_one_stored_with_its_id_as_the_title_before_goes_out_of_sight_and_comes_back_with_its_title(self):
+        self.store.merge(self.URL, 'Show', [episode('a', '2026-01-01', title='Older')])
+        self.store.merge(self.URL, 'Show', [episode('b', '2026-01-02', title='b'), episode('a', '2026-01-01', title='Older')])
+        self.assertEqual([e['id'] for e in self.store.next_unwatched(self.URL, 5)], ['b', 'a'])
+        self.assertEqual(self.read(('a', 1, 'Older'), ('b', 2, None)), [])
+        self.assertEqual([e['id'] for e in self.store.next_unwatched(self.URL, 5)], ['a'])
+        self.assertEqual(self.read(('a', 1, 'Older'), ('b', 2, 'Newer')), [])  # it was announced when it was first seen
+        self.assertEqual([e['title'] for e in self.store.next_unwatched(self.URL, 5)], ['Newer', 'Older'])
+
+
 class TestSkipping(StoreCase):
     URL = 'https://example.com/pod.xml'
 

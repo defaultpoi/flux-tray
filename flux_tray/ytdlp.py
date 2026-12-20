@@ -94,7 +94,10 @@ def _date(entry):
 
 
 def _episode(entry):
-    """An episode from one entry of a listing, None for one that cannot be downloaded."""
+    """An episode from one entry of a listing, None for one that cannot be downloaded or played: private, deleted, live,
+    upcoming, behind a login or a payment, and (on YouTube) one the listing gives no title, or only its own id as the title:
+    that is a video its author has put there but not made public yet (YouTube's 'Unavailable videos are hidden'), which mpv
+    cannot play. It is left out until it has a title. An entry of another site keeps its id as the title."""
     ident = entry.get('id')
     url = entry.get('webpage_url') or entry.get('url')
     if not isinstance(ident, str) or not ident or not isinstance(url, str):
@@ -105,6 +108,8 @@ def _episode(entry):
         url = f'https://www.youtube.com/watch?v={ident}'
     title = entry.get('title') or ident
     if title.strip().lower() in _PRIVATE_TITLES or entry.get('live_status') in _UNPLAYABLE:
+        return None
+    if title.strip() in ('', ident) and is_youtube_url(url):
         return None
     if entry.get('availability') in ('private', 'needs_auth', 'subscriber_only', 'premium_only'):
         return None
@@ -324,7 +329,7 @@ def _site(entry, data):
 def list_ytdlp_tracks(url, extra_args=()):
     """(title, tracks) of a playlist, an album, a set or one song, in the order the site lists them. A track is
     {'id', 'site', 'title', 'artist', 'duration' (seconds or None), 'url'}; one that cannot be played (private,
-    deleted, live) is left out, and so is a playlist inside the listing."""
+    deleted, live, not public yet) is left out, and so is a playlist inside the listing."""
     data = _dump(url, extra_args)
     title = data.get('title') or data.get('uploader') or data.get('channel') or url
     entries = data.get('entries')

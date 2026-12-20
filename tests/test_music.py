@@ -378,6 +378,12 @@ class TestListingWithYtDlp(FakeCase):
             video('d', '[Deleted video]'), video('z', 'Kept')]})
         self.assertEqual([t['id'] for t in rt.list_ytdlp_tracks(MIX)[1]], ['a', 'z'])
 
+    def test_a_youtube_track_with_no_title_yet_is_left_out(self):
+        hidden = video('h')
+        del hidden['title']
+        self.answer(MIX, {'title': 'Mix', 'entries': [video('a'), hidden, {'id': 'v', 'url': 'https://soundcloud.com/x/v'}]})
+        self.assertEqual([(t['id'], t['title']) for t in rt.list_ytdlp_tracks(MIX)[1]], [('a', 'Video a'), ('v', 'v')])
+
     def test_one_song_is_a_playlist_of_one_and_the_site_falls_back_to_the_host(self):
         song = 'https://music.example/track/1'
         self.answer(song, {'id': 'one', 'title': 'Lone', 'webpage_url': song, 'uploader': 'Someone', 'duration': 90})

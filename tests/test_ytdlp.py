@@ -252,15 +252,35 @@ class TestListing(FakeCase):
             video('public', availability='public')])
         self.assertEqual([e['id'] for e in episodes], ['ok', 'past', 'public'])
 
+    def test_a_youtube_video_with_no_title_yet_is_left_out_until_it_has_one(self):
+        untitled = video('none')
+        del untitled['title']
+        hidden = [untitled, dict(video('null'), title=None), dict(video('blank'), title=''), dict(video('spaces'), title='  '),
+                  dict(video('same'), title='same'), {'ie_key': 'Youtube', 'id': 'bare', 'url': 'bare'}]
+        _, episodes = self.list(self.PLAYLIST, [video('ok'), *hidden])
+        self.assertEqual([e['id'] for e in episodes], ['ok'])
+        _, episodes = self.list(self.PLAYLIST, [video('ok'), *(dict(entry, title=f'Now {entry["id"]}') for entry in hidden)])
+        self.assertEqual([(e['id'], e['title']) for e in episodes],
+                         [('ok', 'Video ok'), ('none', 'Now none'), ('null', 'Now null'), ('blank', 'Now blank'),
+                          ('spaces', 'Now spaces'), ('same', 'Now same'), ('bare', 'Now bare')])
+
+    def test_an_entry_of_another_site_with_no_title_keeps_its_id_as_the_title(self):
+        _, episodes = self.list(self.PLAYLIST, [{'id': 'v1', 'url': 'https://vimeo.com/1'},
+                                                {'id': 'v2', 'url': 'https://vimeo.com/2', 'title': 'v2'}])
+        self.assertEqual([(e['id'], e['title']) for e in episodes], [('v1', 'v1'), ('v2', 'v2')])
+
+    def test_a_single_youtube_video_with_no_title_yet_is_nothing(self):
+        url = 'https://www.youtube.com/watch?v=abc'
+        self.answer(url, {'id': 'abc', 'webpage_url': url})
+        self.assertEqual(rt.list_ytdlp(url)[1], [])
+
     def test_a_video_in_two_places_is_listed_once(self):
         _, episodes = self.list(self.PLAYLIST, [video('a'), video('a', 'Again'), video('b')])
         self.assertEqual([(e['id'], e['title']) for e in episodes], [('a', 'Video a'), ('b', 'Video b')])
 
     def test_names_fall_back(self):
         self.answer(self.PLAYLIST, {'entries': [video('a', title=None)], 'uploader': 'The Uploader'})
-        entry = video('a')
-        del entry['title']
-        self.answer(self.PLAYLIST, {'entries': [entry], 'uploader': 'The Uploader'})
+        self.answer(self.PLAYLIST, {'entries': [{'id': 'a', 'url': 'https://example.com/a'}], 'uploader': 'The Uploader'})
         title, episodes = rt.list_ytdlp(self.PLAYLIST)
         self.assertEqual((title, episodes[0]['title']), ('The Uploader', 'a'))
         self.answer(self.PLAYLIST, {'entries': [], 'channel': 'The Channel'})
@@ -743,6 +763,17 @@ class FluxFakeIE(InfoExtractor):
             auto['en'] = track('refused-en')  # the server answers 429, as YouTube does for a caption it will not give
         return {'id': ident, 'title': 'Episode', 'url': f'{site}/clip.mp4', 'ext': 'mp4',
                 'subtitles': manual, 'automatic_captions': auto}
+
+
+class FluxFakeListIE(InfoExtractor):
+    """A YouTube playlist as the flat listing shows it: one video with its title, one its author has not made public yet."""
+    _VALID_URL = r'https?://127\.0\.0\.1:(?P<port>\d+)/list'
+
+    def _real_extract(self, url):
+        watch = lambda ident: f'https://www.youtube.com/watch?v={ident}'
+        return self.playlist_result([
+            self.url_result(watch('pubvid00001'), 'Youtube', 'pubvid00001', 'Public episode'),
+            self.url_result(watch('hidvid00002'), 'Youtube', 'hidvid00002')], 'flux-list', 'The Show')
 '''
 
 
@@ -781,12 +812,35 @@ class FakeYouTube:
     def episode(self, ident):
         return {'id': ident, 'title': 'Episode', 'url': f'{self.site}/video/{ident}'}
 
+    def listing(self):
+        return f'{self.site}/list'
+
     def close(self):
         self.server.shutdown()
         self.server.server_close()
 
 
 @unittest.skipUnless(shutil.which('yt-dlp'), 'yt-dlp is not installed')
+@unittest.skipUnless(shutil.which('yt-dlp'), 'yt-dlp is not installed')
+class TestHiddenEpisodesWithTheRealYtDlp(unittest.TestCase):
+    """What the real binary prints for a flat listing, read by `list_ytdlp`: a video that comes with no title is left out."""
+
+    @classmethod
+    def setUpClass(cls):
+        help_text = subprocess.run([shutil.which('yt-dlp'), '--help'], capture_output=True, text=True).stdout
+        if '--plugin-dirs' not in help_text:
+            raise unittest.SkipTest('this yt-dlp takes no --plugin-dirs')
+        cls.dir = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, cls.dir, ignore_errors=True)
+        cls.site = FakeYouTube(cls.dir)
+        cls.addClassCleanup(cls.site.close)
+
+    def test_a_video_the_listing_gives_no_title_is_not_an_episode_yet(self):
+        title, episodes = rt.list_ytdlp(self.site.listing(), ['--plugin-dirs', self.site.plugins])
+        self.assertEqual(title, 'The Show')
+        self.assertEqual([(e['id'], e['title']) for e in episodes], [('pubvid00001', 'Public episode')])
+
+
 class TestAutoGeneratedCaptionsWithTheRealYtDlp(unittest.TestCase):
     """The real binary against a local stand-in for YouTube (see FakeYouTube), asked for English and Romanian, as the
     owner's `ytdlp=--sub-langs en,ro` does."""
