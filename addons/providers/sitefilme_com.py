@@ -50,7 +50,7 @@ def find(title, year=None, imdb_id=None, kind='movie'):
     except Exception:
         return None
 
-    soup = BeautifulSoup(resp.text, 'html.parser')
+    soup = _soup(resp)
     # Find all movie links in search results
     links = soup.find_all('a', href=True)
     movie_links = [a for a in links if '/online/' in a.get('href', '')]
@@ -114,10 +114,17 @@ def _extract_cdn_base(soup: BeautifulSoup, html: str = None) -> str:
     return 'https://stf04.vip'
 
 
+def _soup(resp):
+    """The page as a soup, read from the bytes: `resp.text` takes a page whose Content-Type has no charset for Latin-1,
+    which breaks the `–` of a search result (and every Romanian letter), so a film that is there is not matched.
+    BeautifulSoup finds the charset in the page itself and takes UTF-8 where there is none."""
+    return BeautifulSoup(resp.content, 'html.parser')
+
+
 def _get_soup_and_html(url: str):
     resp = _session.get(url, timeout=30)
     resp.raise_for_status()
-    return BeautifulSoup(resp.text, 'html.parser'), resp.text
+    return _soup(resp), resp.text
 
 
 def _extract_video_id(url: str) -> str:
