@@ -69,6 +69,43 @@ class TestFindingATitleOnASite(unittest.TestCase):
             self.assertIsNone(rt.find_page(bad, SHOW))
             self.assertEqual(rt.find_page(bad + [finder('f', lambda **kw: 'http://f/x')], SHOW), ('f', 'http://f/x'))
 
+    def test_a_provider_that_fails_is_logged_once_until_it_works_again_and_again_when_the_failure_changes(self):
+        rt._find_failing.clear()
+        self.addCleanup(rt._find_failing.clear)
+        state = {'raises': OSError('connection reset')}
+
+        def find(**kw):
+            if state['raises']:
+                raise state['raises']
+            return None  # reachable, and it has no such title
+        site = finder('quiet_one', find)
+        with mock.patch.object(rt, '_log') as log:
+            for title in (SHOW, FILM, SHOW):  # three titles, one outage: one line
+                self.assertIsNone(rt.find_page([site], title))
+            self.assertEqual(len(log.call_args_list), 1)
+            self.assertIn('quiet_one', log.call_args_list[0].args[0])
+            state['raises'] = ValueError('the site changed')  # another kind of failure: said again
+            rt.find_page([site], SHOW)
+            self.assertEqual(len(log.call_args_list), 2)
+            state['raises'] = None  # it answers: said once that it works, and silence after that
+            rt.find_page([site], SHOW)
+            rt.find_page([site], FILM)
+            self.assertEqual(len(log.call_args_list), 3)
+            self.assertIn('works again', log.call_args_list[2].args[0])
+            state['raises'] = OSError('down again')  # a new outage: said again
+            rt.find_page([site], SHOW)
+            self.assertEqual(len(log.call_args_list), 4)
+
+    def test_a_provider_that_failed_and_is_a_different_one_is_logged_on_its_own(self):
+        rt._find_failing.clear()
+        self.addCleanup(rt._find_failing.clear)
+
+        def down(**kw):
+            raise OSError('down')
+        with mock.patch.object(rt, '_log') as log:
+            rt.find_page([finder('one_down', down), finder('two_down', down)], SHOW)
+            self.assertEqual(len(log.call_args_list), 2)
+
     def test_no_provider_is_none(self):
         self.assertIsNone(rt.find_page([], SHOW))
 

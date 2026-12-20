@@ -494,6 +494,8 @@ class TestWhenTheSitemapCannotBeRead(unittest.TestCase):
 
     def test_a_site_that_cannot_be_read_raises_and_the_app_logs_it_with_the_name_of_the_plugin(self):
         from facade import rt
+        rt._find_failing.clear()
+        self.addCleanup(rt._find_failing.clear)
         with self.assertRaises(OSError):
             self.find(lambda kind, page: None)
         finder = types.SimpleNamespace(name='fsonline_one', module=self.plugin)

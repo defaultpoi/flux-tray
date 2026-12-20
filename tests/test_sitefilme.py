@@ -100,6 +100,8 @@ class TestFindingAFilmOnSitefilme(unittest.TestCase):
     def test_the_app_logs_a_failed_search_with_the_name_of_the_plugin_and_goes_on(self):
         import requests
         from facade import rt
+        rt._find_failing.clear()
+        self.addCleanup(rt._find_failing.clear)
         finders = [types.SimpleNamespace(name='sitefilme_com', module=self.plugin),
                    types.SimpleNamespace(name='zz_after', module=types.SimpleNamespace(find=lambda **kw: 'https://after/x'))]
         with mock.patch.object(self.plugin._session, 'get', side_effect=requests.ConnectionError('name resolution failed')), \

@@ -44,6 +44,9 @@ def _accepts(function, name):
     return any((p.name == name and p.kind != p.POSITIONAL_ONLY) or p.kind == p.VAR_KEYWORD for p in parameters)
 
 
+_find_failing = {}  # provider name -> the kind of failure (exception class name) its `find` is in, as last logged
+
+
 def find_page(finders, title):
     """(provider name, address) of the first provider in `finders` (drivers with a `find`, see
     `Providers.finders`) that has the title, else None. `title` is {'type' ('movie' or 'tv'), 'title', 'year',
@@ -53,7 +56,7 @@ def find_page(finders, title):
     none; ties by name), and only those whose FIND_KINDS (a tuple of 'movie' and 'series', both if it declares none)
     include what is looked for. The TMDb id goes to a provider whose `find` takes `tmdb_id`, and to no other. A provider
     that fails, or answers with anything but an http(s) address, does not have it: its bug must not stop the others
-    from being asked."""
+    from being asked. A failure is logged once, until the provider answers again (`_find_failing`)."""
     kind = provider_kind(title['type'])
 
     def priority(finder):
@@ -71,8 +74,13 @@ def find_page(finders, title):
         try:
             url = finder.module.find(**arguments)
         except Exception as error:
-            _log(f'media plugin {finder.name}: find() failed: {error!r}')
+            # said once for an outage, not once for each title at every check; again when the kind of failure changes
+            if _find_failing.get(finder.name) != type(error).__name__:
+                _find_failing[finder.name] = type(error).__name__
+                _log(f'media plugin {finder.name}: find() failed: {error!r} (not said again until it works)')
             continue
+        if _find_failing.pop(finder.name, None):
+            _log(f'media plugin {finder.name}: find() works again')
         if isinstance(url, str) and _URL_RE.fullmatch(url):
             return finder.name, url
     return None
