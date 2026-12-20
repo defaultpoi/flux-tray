@@ -16,7 +16,7 @@ from .config import (
 from .constants import DEFAULT_HIGHLIGHT_WORDS, MEDIA_DB_FILE, PROVIDER_DIR
 from .db import Db, MIGRATIONS, open_db
 from .library import LIBRARY_MIGRATIONS, LibraryStore
-from .log import _log
+from .log import _log, install_excepthooks
 from .music import MUSIC_MIGRATIONS, MusicStore
 from .podcasts import PODCAST_MIGRATIONS, PodcastStore
 from .state import load_state, set_aside_old_media_files
@@ -197,6 +197,7 @@ def _install_quit_signal_handlers():
 
 
 def main():
+    install_excepthooks()
     FluxTray()
     _install_quit_signal_handlers()
     Gtk.main()

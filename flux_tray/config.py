@@ -8,7 +8,7 @@ import time
 
 from .constants import CONFIG_DIR, CONFIG_FILE, DEFAULT_HIGHLIGHT_WORDS
 from .fileutil import write_atomic
-from .log import _log
+from .log import _log, _note
 from .textutil import _fold_text
 from .windows import parse_schedule
 
@@ -672,7 +672,7 @@ def rename_media_section():
             _log(f'[media] of config.conf could not be renamed to [movies] ({type(e).__name__}); the file is as it was, '
                  'and as [media] is not read, none of its settings are in use')
             return 'failed'
-        _log('[media] of config.conf was renamed to [movies]; ' + (
+        _note('[media] of config.conf was renamed to [movies]; ' + (
             'config.conf.v1 was already there and is left as it is' if kept else 'the file as it was is config.conf.v1'))
         return 'renamed'
 

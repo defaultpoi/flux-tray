@@ -15,7 +15,7 @@ from .constants import YOUTUBE_CHECK_TIMEOUT_SECONDS
 from .state import STATE_FILE
 from .desktop import x_idle_seconds
 from .links import is_web_url
-from .log import _log
+from .log import _log, _note
 from .config import (load_twitch_qualities, load_youtube_qualities, load_twitch_names, load_youtube_names,
                      load_twitch_default_quality, load_youtube_default_quality)
 
@@ -689,7 +689,7 @@ def _stop_streamlink_on_exit():
         playing = _playing
     # If a live stream is playing (streamlink proc is alive), don't stop it
     if playing is not None and playing[0] is not None and playing[0].poll() is None:
-        _log('Live stream playing on exit: leaving mpv and streamlink running')
+        _note('Live stream playing on exit: leaving mpv and streamlink running')
         return
     _stop_mpv_event_listener()
     _stop_streamlink()

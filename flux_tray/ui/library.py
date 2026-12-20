@@ -197,7 +197,7 @@ class LibraryMixin(FollowingMixin):
                 store.set_omdb(key, read_omdb(omdb_key, imdb_id, self._omdb_quota) if imdb_id else {}, time.time())
                 changed = True
             except (TmdbError, OmdbError) as error:
-                _log(f'library: {error}')
+                _log(f'library: {row["title"]}{f" ({imdb_id})" if imdb_id else ""}: {error}')
                 break
             finally:
                 with self._library_details_lock:
@@ -409,7 +409,7 @@ class LibraryMixin(FollowingMixin):
                     self.library.set_omdb(key, read_omdb(omdb_key, row['imdb_id'], self._omdb_quota), time.time())
                     changed = True
                 except OmdbError as error:
-                    _log(f'library: {error}')
+                    _log(f'library: {row["title"]} ({row["imdb_id"]}): {error}')
         except TmdbError as error:
             _log(f'library: {error}')
         except Exception as error:

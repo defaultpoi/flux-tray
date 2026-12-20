@@ -6,7 +6,7 @@ import os
 
 from .constants import CONFIG_DIR
 from .fileutil import write_atomic
-from .log import _log
+from .log import _log, _note
 
 
 STATE_FILE = os.path.join(CONFIG_DIR, 'state.json')
@@ -47,7 +47,7 @@ def set_aside_old_media_files():
             continue
         renamed.append(name)
     if renamed:
-        _log(f'the files of the old media code were renamed to *.v1 and are not read any more: {", ".join(renamed)}')
+        _note(f'the files of the old media code were renamed to *.v1 and are not read any more: {", ".join(renamed)}')
     return renamed
 
 

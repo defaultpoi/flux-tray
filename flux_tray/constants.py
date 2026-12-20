@@ -8,6 +8,7 @@ REPO_DIR = os.path.dirname(os.path.dirname(__file__))  # flux-tray/ root
 
 
 CONFIG_FILE = os.path.join(CONFIG_DIR, 'config.conf')
+LOG_FILE = os.path.join(CONFIG_DIR, 'flux-tray.log')  # what went wrong (see log.py)
 MEDIA_DB_FILE = os.path.join(CONFIG_DIR, 'media.db')  # what the media code keeps in SQLite (see db.py)
 BROWSER_PROFILE_DIR = os.path.expanduser('~/.cache/flux-tray/browser')  # the profile of the browser window of browsercatch.py: it remembers the device between films
 

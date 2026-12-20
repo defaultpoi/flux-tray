@@ -951,6 +951,11 @@ class TestTheDetailsOfAHoveredTitle(LibraryCase):
         self.run_idle()
         self.assertEqual((self.stub.hidden, self.stub.shown), (0, []))
 
+    def test_an_omdb_that_fails_for_a_hovered_title_is_logged_with_the_title_and_its_imdb_id(self):
+        self.api = self.serving({'/3/movie/550': self.raw, '/': lambda q, h: (500, {}, {})})
+        self.ask(self.row)
+        self.assertIn('library: Fight Club (tt0137523): OMDb: HTTP 500', self.logs)
+
     def test_without_an_omdb_key_only_tmdb_is_asked(self):
         self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
         self.ask()
@@ -1201,6 +1206,7 @@ class TestTheRatingOfForeignTitles(LibraryCase):
         self.assertEqual(len(api.asked('/')), 1)
         self.assertEqual(self.listed(), ['movie:1'])
         self.assertTrue(any('OMDb: HTTP 500' in text for text in self.logs))
+        self.assertIn('library: Hit (tt2): OMDb: HTTP 500', self.logs)  # which title it was
         self.run_idle()
         self.assertEqual(self.stub.refreshed, 1)
         self.assertFalse(self.stub._library_running.locked())

@@ -190,6 +190,7 @@ Everything lives in `~/.config/flux-tray/`:
 | File | Purpose |
 |------|---------|
 | `config.conf` | feeds, mute phrases, Twitch and YouTube channels |
+| `flux-tray.log` | what went wrong, one line each with the date and time (a failed request, a plugin that did not load, a database or config problem, mpv or streamlink not starting, going offline and coming back, and any error nothing caught, with its traceback); routine messages are not in it. The same message is written at most once an hour, the part of an address after its `?` and any token are hidden, and at 256 KB the file is renamed `flux-tray.log.1` (replacing the last one) and a new one starts. `FLUX_TRAY_DEBUG=1 flux-tray` still prints everything, notes included, to the terminal |
 | `state.json` | read/unread state, the Read later list, timestamps, cached updates and live channels, the end of a running countdown (safe to delete to reset, which also forgets saved items) |
 | `media.db` | what the Media, Podcasts and Music sections keep: the library's titles and what you did with them (tracked, seen), the episodes, what is watched and downloaded and where each stopped, the podcasts' and the music's too (a SQLite file; safe to delete to start the library again, the downloaded files stay) |
 | `media.json.v1`, `media_cache.json.v1`, `metadata_cache.json.v1` | only if an earlier version left them: the old Media code's files, renamed the first time this version started and never read again (delete them when you like) |
@@ -468,6 +469,7 @@ flux_tray/
   constants.py         constants shared by several modules
   config.py            config.conf: creation, every section reader, the single writer
   state.py             state.json load/save
+  log.py               the log file (what went wrong) and the debug notes on stderr; hooks for uncaught errors
   rules.py             item ids and ages, mute rules, highlight words, tooltip details
   windows.py           day/time windows for per-channel live schedules
   schedule.py          recurring timer actions: parsing, saving, occurrence maths

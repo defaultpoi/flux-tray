@@ -8,7 +8,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 from .constants import YOUTUBE_CHECK_TIMEOUT_SECONDS
-from .log import _log
+from .log import _log, _note
 
 
 TWITCH_GQL_URL = "https://gql.twitch.tv/gql"
@@ -196,7 +196,9 @@ def check_youtube_live_channels(channels):
         any_success = True
         metadata = parsed.get('metadata') or {}
         if parsed.get('error'):
-            _log(f"YouTube {channel}: not live ({str(parsed['error'])[:160]})")
+            reason = str(parsed['error'])[:160]
+            # not being live is streamlink's normal answer ("No playable streams found"); any other error is a failed check
+            (_note if 'no playable streams' in reason.lower() else _log)(f'YouTube {channel}: not live ({reason})')
         elif parsed.get('streams') or metadata.get('title'):
             live[channel] = {
                 'title': metadata.get('title') or '',

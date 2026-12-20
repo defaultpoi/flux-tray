@@ -302,7 +302,7 @@ class TestWhatDiscoverHides(unittest.TestCase):
         self.store.set_omdb('movie:3', rated(8.5, '20,000'), now - 20 * 3600)  # a recent answer stays
         self.store.set_omdb('movie:4', rated(7.0, '1,000'), now - 30 * 3600)  # one a day old is asked again
         self.assertEqual(keys(self.store.to_rate(now)), ['movie:1', 'movie:7', 'movie:2', 'movie:5', 'movie:4'])
-        self.assertEqual(set(self.store.to_rate(now)[0]), {'key', 'type', 'tmdb_id', 'imdb_id', 'lang', 'omdb_at'})
+        self.assertEqual(set(self.store.to_rate(now)[0]), {'key', 'type', 'tmdb_id', 'imdb_id', 'title', 'lang', 'omdb_at'})
 
     def test_the_foreign_titles_of_trending_that_are_hidden_until_rated_come_first(self):
         self.trending((1, 'en', None), (2, None, None), (3, 'ko', None), (4, 'fr', None))

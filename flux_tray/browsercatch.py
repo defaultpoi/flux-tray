@@ -20,7 +20,7 @@ import threading
 import time
 
 from .constants import BROWSER_PROFILE_DIR
-from .log import _log
+from .log import _note
 
 DEFAULT_TIMEOUT = 300  # seconds the owner has to press play, from the moment the window shows the page
 POLL = 0.15  # seconds between looks at the cancel flag and the clock while the window is open
@@ -136,7 +136,7 @@ def _catch(sync_playwright, request, is_cancelled, tell, timeout, profile, headl
         with sync_playwright() as playwright:
             context = _launch(playwright, profile, headless)
             try:
-                _log('browser window: opened')
+                _note('browser window: opened')
                 context.on('response', on_response)
                 page = context.pages[0] if context.pages else context.new_page()
                 page.on('close', lambda *_: page_closed.append(True))
@@ -165,14 +165,14 @@ def _catch(sync_playwright, request, is_cancelled, tell, timeout, profile, headl
                         page_closed.append(True)  # the whole browser is gone
                     except PlaywrightTimeout:
                         pass
-                _log('browser window: stream address caught')
+                _note('browser window: stream address caught')
                 return {'url': caught['url'], 'headers': caught['headers']}
             finally:
                 try:
                     context.close()
                 except Exception:
                     pass
-                _log('browser window: closed')
+                _note('browser window: closed')
     except ValueError:
         raise
     except PlaywrightError as error:

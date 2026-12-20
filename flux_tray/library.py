@@ -623,16 +623,16 @@ class LibraryStore:
         on a hover alone) whose IMDb rating is to be asked: none kept, or one a day old. First
         the ones of trending that are in neither Romanian nor English and have no answer, which Discover hides until it has one;
         then the oldest answer first, a title in a catalog's earlier place before a later one. Dicts with `key`, `type`,
-        `tmdb_id`, `imdb_id`, `lang`, `omdb_at`."""
+        `tmdb_id`, `imdb_id`, `title`, `lang`, `omdb_at`."""
         rows = self.db.all(
-            'SELECT t.key, t.type, t.tmdb_id, t.imdb_id, t.lang, t.omdb_at, MIN(e.pos) AS pos, '
+            'SELECT t.key, t.type, t.tmdb_id, t.imdb_id, t.title, t.lang, t.omdb_at, MIN(e.pos) AS pos, '
             'MAX(e.catalog = ?) AS trending FROM lib_entries e JOIN lib_titles t ON t.key = e.key '
             'WHERE e.catalog != ? AND NOT EXISTS (SELECT 1 FROM lib_marks m WHERE m.key = e.key) GROUP BY t.key',
             (FILTERED_CATALOG, SEARCH_CATALOG))
         # (a title TMDb has no IMDb id for was answered with nothing: asked again in a week, not a day, for it costs TMDb's details too)
         due = [r for r in rows if (details_due if r['imdb_id'] is None and r['omdb_at'] is not None else rating_due)(r['omdb_at'], now)]
         due.sort(key=lambda r: (not (r['trending'] and is_foreign(r['lang']) and r['omdb_at'] is None), r['omdb_at'] or 0, r['pos'], r['key']))
-        return [{name: r[name] for name in ('key', 'type', 'tmdb_id', 'imdb_id', 'lang', 'omdb_at')} for r in due]
+        return [{name: r[name] for name in ('key', 'type', 'tmdb_id', 'imdb_id', 'title', 'lang', 'omdb_at')} for r in due]
 
     # -- what the owner did
 

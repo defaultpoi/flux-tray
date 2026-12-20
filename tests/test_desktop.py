@@ -225,6 +225,17 @@ class TestCheckYoutubeLiveChannels(unittest.TestCase):
             self.assertEqual(rt.check_youtube_live_channels(['@chan']), {})
         self.assertIn('403 Forbidden', log.call_args[0][0])
 
+    def test_a_channel_that_is_not_live_is_a_note_and_not_a_problem(self):
+        def run(cmd, capture_output, text, timeout):
+            result = mock.MagicMock()
+            result.stdout = json.dumps({'error': 'No playable streams found on this URL: https://www.youtube.com/@chan/live'})
+            return result
+        with mock.patch.object(rt.subprocess, 'run', side_effect=run), mock.patch.object(rt, '_log') as log, \
+                mock.patch.object(rt, '_note') as note:
+            self.assertEqual(rt.check_youtube_live_channels(['@chan']), {})
+        log.assert_not_called()
+        self.assertIn('not live', note.call_args[0][0])
+
     def test_unparseable_json_treated_as_this_channel_failed(self):
         def run(cmd, capture_output, text, timeout):
             result = mock.MagicMock()

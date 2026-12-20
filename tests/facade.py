@@ -8,10 +8,14 @@ returns the value from the module that defines it; setting `rt.name` (which is
 what mock.patch does) rebinds it in every module that holds it.
 """
 import ast
+import atexit
 import importlib
+import os
 import pathlib
 import pkgutil
+import shutil
 import sys
+import tempfile
 import types
 import warnings
 
@@ -166,3 +170,9 @@ class _Namespace:
 
 
 rt = _Namespace()
+
+# The suite never writes the log of the person who runs it (~/.config/flux-tray/flux-tray.log): every message that
+# `_log` is given goes to a temporary folder, which the tests of log.py replace with their own.
+_suite_log_dir = tempfile.mkdtemp(prefix='flux-tray-suite-log-')
+atexit.register(shutil.rmtree, _suite_log_dir, ignore_errors=True)
+rt.LOG_FILE = os.path.join(_suite_log_dir, 'flux-tray.log')

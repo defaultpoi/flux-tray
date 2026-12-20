@@ -1199,9 +1199,10 @@ class TestMovingMediaToMovies(TmpConfigCase):
     def setUp(self):
         super().setUp()
         self.logs = []
-        patcher = mock.patch.object(rt, '_log', side_effect=self.logs.append)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for name in ('_log', '_note'):  # what the app says, as a problem or as a note (log.py)
+            patcher = mock.patch.object(rt, name, side_effect=self.logs.append)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.backup = rt.CONFIG_FILE + '.v1'
 
     def put(self, data, path=None):
