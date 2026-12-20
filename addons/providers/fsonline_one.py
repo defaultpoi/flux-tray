@@ -229,7 +229,19 @@ def _page_is(ids, imdb_id, tmdb_id):
 
 
 def find(title, year=None, imdb_id=None, kind='movie', tmdb_id=None):
-    """The address on this site of a title, or None; it never raises. Pages are named
+    """The address on this site of a title, or None if the site has none. It raises OSError where it found none and a
+    page of the sitemap could not be read (the site is down or blocks the request): the app logs that with the name of
+    the plugin and asks the next provider; a title found on the pages that could be read is returned all the same.
+    A guessed address that cannot be read is not a failure: it is the site saying there is no such page."""
+    unreadable = []
+    found = _find(title, year, imdb_id, kind, tmdb_id, unreadable)
+    if found is None and unreadable:
+        raise OSError(f'a page of the {kind} sitemap cannot be read (page {unreadable[0]})')
+    return found
+
+
+def _find(title, year, imdb_id, kind, tmdb_id, unreadable):
+    """`find`, with the numbers of the sitemap pages that could not be read added to `unreadable`. Pages are named
     <title>-<year>-online-subtitrat, so that address is tried first (one request): a page that is
     there is the title's if it declares its IMDb id (a page that declares none, such as an error
     page that answers 200, is not it). Failing that, the sitemap pages, newest first, are searched
@@ -248,6 +260,8 @@ def find(title, year=None, imdb_id=None, kind='movie', tmdb_id=None):
     exact, near, other = [], [], []
     for page in range(1, MAX_FIND_PAGES + 1):
         urls = _sitemap_page(kind_name, page)
+        if urls is None:
+            unreadable.append(page)
         if not urls:
             break
         for url in urls:

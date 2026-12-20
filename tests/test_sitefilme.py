@@ -113,5 +113,57 @@ class TestFindingAFilmOnSitefilme(unittest.TestCase):
         self.assertIsNone(self.find('Dune', 2021))  # a 200 page without the film: None, and nothing raised
 
 
+# A film page as the owner's machine showed it on 2026-12-20: the address in the JSON-LD and in the player's settings.
+FILM_PAGE = ('<html><head><script type="application/ld+json">{"name":"Interstellar","contentUrl":"https://cdn.example/5291/5291.m3u8"}'
+             '</script></head><body><script>window.SFP={"id":"5291","hls":"https://cdn.example/5291/5291.m3u8",'
+             '"vtt":"https://cdn.example/5291/5291.vtt","title":"Interstellar - Calatorind prin univers (2014)"};</script></body></html>')
+PAGE = 'https://sitefilme.example/online/5291/'
+
+
+@unittest.skipUnless(HAVE_PLUGIN_DEPENDENCIES, 'the site plugins need requests and beautifulsoup4 (CI installs them)')
+class TestTheStreamOfAFilmOnSitefilme(unittest.TestCase):
+    def setUp(self):
+        plugin_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'addons', 'providers')
+        if plugin_path not in sys.path:
+            sys.path.insert(0, plugin_path)
+        import sitefilme_com
+        self.plugin = sitefilme_com
+
+    def resolve(self, html):
+        with mock.patch.object(self.plugin._session, 'get', return_value=response(html, 'text/html; charset=UTF-8')):
+            return self.plugin.resolve({'ref': PAGE})
+
+    def test_the_addresses_are_the_ones_the_page_writes(self):
+        found = self.resolve(FILM_PAGE)
+        self.assertEqual(found['video']['url'], 'https://cdn.example/5291/5291.m3u8')
+        self.assertEqual([sub['url'] for sub in found['subs']], ['https://cdn.example/5291/5291.vtt'])
+        self.assertEqual(found['video']['headers']['Referer'], PAGE)
+
+    def test_a_video_with_another_number_than_the_page_and_another_host_is_taken_as_the_page_writes_it(self):
+        page = FILM_PAGE.replace('cdn.example/5291/5291', 'other.example/138199/138199')
+        self.assertEqual(self.resolve(page)['video']['url'], 'https://other.example/138199/138199.m3u8')
+
+    def test_the_json_ld_alone_will_do_and_its_escaped_slashes_are_read(self):
+        page = '<html><script type="application/ld+json">{"contentUrl":"https:\\/\\/cdn.example\\/5291\\/5291.m3u8?x=1"}</script></html>'
+        found = self.resolve(page)
+        self.assertEqual(found['video']['url'], 'https://cdn.example/5291/5291.m3u8?x=1')
+        self.assertEqual(found['subs'][0]['url'], 'https://cdn.example/5291/5291.vtt?x=1')
+
+    def test_a_stream_without_a_subtitle_address_to_derive_one_from_has_no_subtitle(self):
+        found = self.resolve('<html><script>window.SFP={"id":"5291","hls":"https://cdn.example/play?id=5291","vtt":""};</script></html>')
+        self.assertEqual(found['video']['url'], 'https://cdn.example/play?id=5291')
+        self.assertEqual(found['subs'], [])
+
+    def test_a_page_that_names_no_address_gets_the_one_built_the_old_way(self):
+        found = self.resolve('<html><body>nothing</body></html>')
+        self.assertEqual(found['video']['url'], 'https://stf04.vip/5291/5291.m3u8')
+        self.assertEqual(found['subs'][0]['url'], 'https://stf04.vip/5291/5291.vtt')
+
+    def test_a_page_that_names_the_old_host_is_read_as_it_names_it(self):
+        found = self.resolve('<html>"contentUrl":"https://stf02.vip/138199/138199.m3u8"</html>')
+        self.assertEqual(found['video']['url'], 'https://stf02.vip/138199/138199.m3u8')
+        self.assertEqual(found['subs'][0]['url'], 'https://stf02.vip/138199/138199.vtt')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -4,6 +4,7 @@ import importlib.util
 import os
 import sys
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -471,6 +472,47 @@ class TestFindingATitleByItsIds(unittest.TestCase):
             self.assertEqual(self.plugin.find('The Show', year='2019', kind='series', tmdb_id=10),
                              f'{self.plugin.BASE_URL}/serial/the-show-2019-online-subtitrat/')
             self.assertIsNone(self.plugin.find('The Show', year='2019', kind='series', tmdb_id=11))
+
+
+@unittest.skipUnless(HAVE_PLUGIN_DEPENDENCIES, 'the site plugins need requests and beautifulsoup4 (CI installs them)')
+class TestWhenTheSitemapCannotBeRead(unittest.TestCase):
+    """`find` raises where it found nothing and the site could not be read, so that the app can log why."""
+
+    def setUp(self):
+        plugin_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'addons', 'providers')
+        if plugin_path not in sys.path:
+            sys.path.insert(0, plugin_path)
+        import fsonline_one
+        self.plugin = fsonline_one
+
+    FILM = 'https://fsonline.example/film/the-film-2022-online-subtitrat/'
+
+    def find(self, sitemap, **wanted):
+        with mock.patch.object(self.plugin, '_sitemap_page', side_effect=sitemap), \
+                mock.patch.object(self.plugin, '_page_ids', return_value=None):  # the guessed address: not there
+            return self.plugin.find('The Film', year='2022', **wanted)
+
+    def test_a_site_that_cannot_be_read_raises_and_the_app_logs_it_with_the_name_of_the_plugin(self):
+        from facade import rt
+        with self.assertRaises(OSError):
+            self.find(lambda kind, page: None)
+        finder = types.SimpleNamespace(name='fsonline_one', module=self.plugin)
+        with mock.patch.object(self.plugin, '_sitemap_page', return_value=None), \
+                mock.patch.object(self.plugin, '_page_ids', return_value=None), mock.patch.object(rt, '_log') as log:
+            self.assertIsNone(rt.find_page([finder], {'title': 'The Film', 'type': 'movie', 'year': 2022}))
+        self.assertIn('fsonline_one', str(log.call_args_list))
+        self.assertIn('cannot be read', str(log.call_args_list))
+
+    def test_a_title_found_on_the_pages_that_could_be_read_is_returned_all_the_same(self):
+        pages = {1: [self.FILM], 2: None}
+        self.assertEqual(self.find(lambda kind, page: pages.get(page, [])), self.FILM)
+
+    def test_a_site_that_is_read_and_has_no_such_title_gives_none_and_raises_nothing(self):
+        pages = {1: ['https://fsonline.example/film/another-2021-online-subtitrat/']}
+        self.assertIsNone(self.find(lambda kind, page: pages.get(page, [])))
+
+    def test_a_guessed_address_that_is_not_there_is_not_a_failure(self):
+        self.assertIsNone(self.find(lambda kind, page: []))  # the sitemap is read and empty; the guess gave nothing
 
 
 if __name__ == '__main__':

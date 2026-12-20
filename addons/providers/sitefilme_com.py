@@ -206,16 +206,37 @@ def list_episodes(source: str):
     return title, [{'id': source, 'title': title, 'ref': source}]
 
 
+def _media_addresses(html):
+    """(stream, subtitle) addresses a film page writes, None for what it does not. It writes them twice, in its JSON-LD
+    (`contentUrl`) and in the player's settings (`window.SFP={"hls": ..., "vtt": ...}`). The host has changed before
+    (stf02.vip, then filmm.link), so they are read from the page and not built; a subtitle address the page leaves out
+    is the stream's with `.vtt` for its end."""
+    text = html.replace('\\/', '/')
+    hls = (re.search(r'"hls"\s*:\s*"(https?://[^"\s]+)"', text)
+           or re.search(r'(https?://[^\s"\'<>\\]+?\.m3u8[^\s"\'<>\\]*)', text))
+    vtt = (re.search(r'"vtt"\s*:\s*"(https?://[^"\s]+)"', text)
+           or re.search(r'(https?://[^\s"\'<>\\]+?\.vtt[^\s"\'<>\\]*)', text))
+    hls = hls.group(1) if hls else None
+    vtt = vtt.group(1) if vtt else None
+    if hls and not vtt:
+        vtt = re.sub(r'\.m3u8(?=\?|$)', '.vtt', hls) if re.search(r'\.m3u8(?=\?|$)', hls) else None
+    return hls, vtt
+
+
 def resolve(episode: dict):
-    """The stream and subtitles of the movie, looked up when it is downloaded. The
-    subtitle address is built from the video id and may not exist: the app skips
-    a subtitle that cannot be downloaded."""
+    """The stream and subtitles of the movie, looked up when it is downloaded. The addresses are the ones the page
+    writes (`_media_addresses`); one that it does not write is built from the video id and the CDN host the page names
+    (stf<n>.vip, else stf04.vip). The subtitle address may not exist: the app skips a subtitle that cannot be downloaded."""
     page = episode.get('ref') or episode['url']  # episodes stored by the earlier version have the page in 'url'
     video_id = _extract_video_id(page)
-    _soup, html = _get_soup_and_html(page)
-    cdn_base = _extract_cdn_base(_soup, html)
+    soup, html = _get_soup_and_html(page)
     headers = {'User-Agent': USER_AGENT, 'Referer': page}
+    stream, subtitle = _media_addresses(html)
+    if not stream:
+        cdn_base = _extract_cdn_base(soup, html)
+        stream = f'{cdn_base}/{video_id}/{video_id}.m3u8'
+        subtitle = subtitle or f'{cdn_base}/{video_id}/{video_id}.vtt'
     return {
-        'video': {'url': f'{cdn_base}/{video_id}/{video_id}.m3u8', 'ext': '.ts', 'headers': headers},
-        'subs': [{'url': f'{cdn_base}/{video_id}/{video_id}.vtt', 'lang': 'ro', 'ext': '.vtt', 'headers': headers}],
+        'video': {'url': stream, 'ext': '.ts', 'headers': headers},
+        'subs': [{'url': subtitle, 'lang': 'ro', 'ext': '.vtt', 'headers': headers}] if subtitle else [],
     }
