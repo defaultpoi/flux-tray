@@ -57,32 +57,42 @@ def find(title, year=None, imdb_id=None, kind='movie'):
 
     best_url = None
     for a in movie_links:
-        link_text = a.get_text(strip=True)
         link_url = a['href']
-
-        # Extract title from link text (format: "IMDb8.4Title – Romanian (Year)YearGenre")
-        # We want to match the English title part
-        match = re.search(r'IMDb[\d.]+([^–]+)(?:–|$)', link_text)
-        if match:
-            found_title = match.group(1).strip()
-        else:
-            # Fallback: use the whole text before year
-            found_title = re.sub(r'\s*\d{4}\s*$', '', link_text).strip()
-
-        found_norm = _norm_title(found_title)
-        if found_norm == wanted_norm:
-            # If year is specified, try to verify
+        names, found_year = _result_names(a)
+        if wanted_norm in {_norm_title(name) for name in names}:
             if year:
-                year_match = re.search(r'\((\d{4})\)', link_text)
-                if year_match and year_match.group(1) == str(year):
+                if found_year == str(year):
                     return link_url
-                # If no year in link or doesn't match, still consider it if it's the only match
-                if not year_match:
+                # If the link has no year, still consider it if it's the only match
+                if not found_year:
                     best_url = link_url
             else:
                 return link_url
 
     return best_url
+
+
+def _names(text):
+    """The names a result may go by: all of "A - B - C", then "A - B", then "A" (the English title comes first, the
+    Romanian one after a dash, and an English title can have a dash in it)."""
+    parts = re.split(r'\s+[-–—]\s+', text.strip())
+    return [' - '.join(parts[:i]) for i in range(len(parts), 0, -1)]
+
+
+def _result_names(a):
+    """(the names of a search result link, its year or ''). The card reads, in 2026-12: a star rating ("★ 8.7"), a quality
+    ("720p"), "English title - Romanian title (Year)", then "Year · genres"; before, "IMDb8.4English title – Romanian
+    title (Year)Year" and the genre. The string with the year in parentheses is taken whole where the card has one
+    element for it, and read from the text of the whole link where it has not."""
+    for node in a.stripped_strings:
+        found = re.fullmatch(r'(.+?)\s*\((\d{4})\)', node)
+        if found:
+            return _names(found.group(1)), found.group(2)
+    text = a.get_text(strip=True)
+    found = re.match(r'\W*(?:IMDb)?\s*\d{1,2}\.\d(?:\d{3,4}p)?(.+?)\s*\((\d{4})\)', text)
+    if found:
+        return _names(found.group(1)), found.group(2)
+    return _names(re.sub(r'\s*\d{4}\s*$', '', text)), ''
 
 
 def _norm_title(text):

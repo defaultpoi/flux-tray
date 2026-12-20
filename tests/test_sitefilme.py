@@ -14,6 +14,21 @@ SEARCH_PAGE = ('<html><head><title>Căutare</title></head><body>'
                '<a href="/despre">Despre</a></body></html>')
 
 
+# The cards of 2026-12 (the text the owner's machine printed: "★ 8.7720pInterstellar - Calatorind prin univers (2014)2014 ·
+# Aventura · Drama"), as one element for each part and as one run of text, and a card with parts this code does not know.
+NEW_PARTS = ('<html><body><a href="/online/5291/"><span>★ 8.7</span><span>720p</span>'
+             '<h3>Interstellar - Calatorind prin univers (2014)</h3><p>2014 · Aventura · Drama</p></a>'
+             '<a href="/online/77/"><span>★ 6.1</span><span>720p</span>'
+             '<h3>Interstellar - Alt film (1999)</h3><p>1999 · Drama</p></a>'
+             '<a href="/online/9/"><span>★ 7.9</span><span>720p</span>'
+             '<h3>Star Wars: Episode IV - A New Hope - O noua speranta (1977)</h3><p>1977 · SF</p></a></body></html>')
+NEW_RUN = ('<html><body><a href="/online/5291/">★ 8.7720pInterstellar - Calatorind prin univers (2014)2014 · Aventura · Drama</a>'
+           '<a href="/online/77/">★ 6.1720pInterstellar - Alt film (1999)1999 · Drama</a>'
+           '<a href="/online/300/">★ 7.7720p300 - 300 (2006)2006 · Actiune</a></body></html>')
+NEW_UNKNOWN_PARTS = ('<html><body><a href="/online/5291/"><i>N/A</i><b>WEB-DL</b>'
+                     '<h3>Interstellar - Calatorind prin univers (2014)</h3></a></body></html>')
+
+
 def response(body, content_type):
     """A requests.Response as the library makes one from a header and bytes (so its `.text` decodes as it does for real)."""
     import requests
@@ -34,9 +49,25 @@ class TestFindingAFilmOnSitefilme(unittest.TestCase):
         import sitefilme_com
         self.plugin = sitefilme_com
 
-    def find(self, title, year, content_type):
-        with mock.patch.object(self.plugin._session, 'get', return_value=response(SEARCH_PAGE, content_type)):
+    def find(self, title, year, content_type='text/html; charset=utf-8', page=SEARCH_PAGE):
+        with mock.patch.object(self.plugin._session, 'get', return_value=response(page, content_type)):
             return self.plugin.find(title, year)
+
+    def test_a_film_is_found_on_the_cards_of_the_site_as_they_are_now(self):
+        for page in (NEW_PARTS, NEW_RUN):
+            with self.subTest(page=page[:60]):
+                self.assertEqual(self.find('Interstellar', 2014, page=page), '/online/5291/')
+                self.assertEqual(self.find('Interstellar', 1999, page=page), '/online/77/')
+                self.assertIsNone(self.find('Interstellar', 2001, page=page))  # the year is not any of theirs
+                self.assertIsNone(self.find('Dune', 2014, page=page))
+
+    def test_a_film_is_found_on_a_card_with_a_rating_and_a_quality_this_code_does_not_know(self):
+        self.assertEqual(self.find('Interstellar', 2014, page=NEW_UNKNOWN_PARTS), '/online/5291/')
+
+    def test_a_title_with_a_dash_in_it_and_one_that_starts_with_digits_are_found(self):
+        self.assertEqual(self.find('Star Wars: Episode IV - A New Hope', 1977, page=NEW_PARTS), '/online/9/')
+        self.assertEqual(self.find('300', 2006, page=NEW_RUN), '/online/300/')
+        self.assertEqual(self.find('Star Wars: Episode IV', 1977, page=NEW_PARTS), '/online/9/')  # the part before a dash
 
     def test_a_film_is_found_by_its_title_and_year(self):
         self.assertEqual(self.find('Interstellar', 2014, 'text/html; charset=utf-8'), '/online/5291/')
