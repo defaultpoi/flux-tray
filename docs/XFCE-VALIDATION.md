@@ -151,4 +151,4 @@ The owner ran four checks on their desktop and answered ✓ to each: right-click
 
 ### 2026-12-20, a YouTube episode that is not public yet (commit 0d3e66e)
 
-The owner ran the listing of their podcast's show playlist (Mindscape Podcast, 470 entries): nine entries had no title, and none of them had an `availability` or a `live_status`. The first in line was hidden by its author and did not play; it is gone from the popup since the update, and so is the row that showed it. Not reported, so not recorded: whether it has been made public since, and whether the other eight untitled entries play.
+The owner ran the listing of their podcast's show playlist (Mindscape Podcast, 470 entries): nine entries had no title, and none of them had an `availability` or a `live_status`. The first in line was hidden by its author and did not play; it is gone from the popup since the update, and so is the row that showed it. The owner then opened the nine untitled entries: the first in line is private and the other eight are deleted, so none plays. Not reported, so not recorded: whether the private one has been made public since (the owner will watch for it and say).
