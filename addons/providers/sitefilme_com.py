@@ -29,10 +29,12 @@ _session.headers.update({'User-Agent': USER_AGENT, 'Referer': BASE_URL})
 
 
 def find(title, year=None, imdb_id=None, kind='movie'):
-    """Return the sitefilme.com URL for a movie title, or None if not found.
+    """Return the sitefilme.com URL for a movie title, or None if the site has no such film.
 
     Uses the site's search function (GET ?s=title) and matches results by
     normalized title and optionally year. This plugin only supports movies.
+    A search that cannot be made (the site is down or blocks the request, or answers with an
+    error) raises: the app logs it with the plugin's name and asks the next provider.
     """
     if kind != 'movie':
         return None
@@ -41,14 +43,9 @@ def find(title, year=None, imdb_id=None, kind='movie'):
     if not wanted_norm:
         return None
 
-    try:
-        # Search the site
-        url = BASE_URL + '/'
-        params = {'s': title}
-        resp = _session.get(url, params=params, timeout=15)
-        resp.raise_for_status()
-    except Exception:
-        return None
+    # Search the site
+    resp = _session.get(BASE_URL + '/', params={'s': title}, timeout=15)
+    resp.raise_for_status()
 
     soup = _soup(resp)
     # Find all movie links in search results

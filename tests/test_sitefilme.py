@@ -3,6 +3,7 @@
 import importlib.util
 import os
 import sys
+import types
 import unittest
 from unittest import mock
 
@@ -83,6 +84,33 @@ class TestFindingAFilmOnSitefilme(unittest.TestCase):
     def test_a_page_keeps_its_romanian_letters_whatever_its_header_says(self):
         soup = self.plugin._soup(response(SEARCH_PAGE, 'text/html'))
         self.assertEqual(soup.title.get_text(), 'Căutare')
+
+
+    def test_a_search_that_cannot_be_made_raises_so_the_app_can_say_why(self):
+        import requests
+        with mock.patch.object(self.plugin._session, 'get', side_effect=requests.ConnectionError('name resolution failed')):
+            with self.assertRaises(requests.ConnectionError):
+                self.plugin.find('Dune', 2021)
+        blocked = response(SEARCH_PAGE, 'text/html')
+        blocked.status_code = 403
+        with mock.patch.object(self.plugin._session, 'get', return_value=blocked):
+            with self.assertRaises(requests.HTTPError):
+                self.plugin.find('Dune', 2021)
+
+    def test_the_app_logs_a_failed_search_with_the_name_of_the_plugin_and_goes_on(self):
+        import requests
+        from facade import rt
+        finders = [types.SimpleNamespace(name='sitefilme_com', module=self.plugin),
+                   types.SimpleNamespace(name='zz_after', module=types.SimpleNamespace(find=lambda **kw: 'https://after/x'))]
+        with mock.patch.object(self.plugin._session, 'get', side_effect=requests.ConnectionError('name resolution failed')), \
+                mock.patch.object(rt, '_log') as log:
+            self.assertEqual(rt.find_page(finders, {'title': 'Dune', 'type': 'movie', 'year': 2021}), ('zz_after', 'https://after/x'))
+        logged = ' '.join(str(call.args[0]) for call in log.call_args_list)
+        self.assertIn('sitefilme_com', logged)
+        self.assertIn('name resolution failed', logged)
+
+    def test_a_film_the_site_has_no_page_for_is_not_a_failure(self):
+        self.assertIsNone(self.find('Dune', 2021))  # a 200 page without the film: None, and nothing raised
 
 
 if __name__ == '__main__':
