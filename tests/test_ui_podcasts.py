@@ -1433,6 +1433,106 @@ class TestRemoving(TmpConfigCase):
         self.assertEqual(self.stub._consumed_podcasts(), [(POD2, 'Two')])
 
 
+class TestSkipping(PodcastCase):
+    def setUp(self):
+        super().setUp()
+        self.merge(POD, episode('a', '2026-01-01'))
+        self.merge(POD, episode('c', '2026-03-01', title='Pod: Newest'), episode('b', '2026-02-01', title='Pod: Newer'),
+                   episode('a', '2026-01-01'))
+
+    def mock_queue(self):
+        self.queue = self.stub.podcast_queue = mock.Mock()
+        return self.queue
+
+    def ids(self):
+        return [e['id'] for e in self.stub.podcasts.next_unwatched(POD, 10)]
+
+    def test_a_skipped_episode_is_not_played_and_the_podcast_goes_on_to_the_next(self):
+        self.mock_queue()
+        self.assertTrue(self.stub.skip_podcast_episode(POD, 'c'))
+        self.assertEqual(self.ids(), ['b', 'a'])
+        self.assertEqual(self.stub.podcasts.last_skipped(POD)['id'], 'c')
+        self.assertIsNone(self.stub.podcasts.last_watched(POD))
+
+    def test_what_waits_to_download_of_it_is_dropped_and_the_next_ones_are_planned_instead(self):
+        queue = self.mock_queue()
+        self.stub.skip_podcast_episode(POD, 'c')
+        queue.cancel_keys.assert_called_once_with([(POD, 'c')])
+        self.assertEqual([job.key for call in queue.enqueue.call_args_list for job in call.args[0]], [(POD, 'b'), (POD, 'a')])
+
+    def test_the_rows_are_refreshed(self):
+        self.mock_queue()
+        self.stub._refresh_podcast_rows = mock.Mock()
+        self.stub.skip_podcast_episode(POD, 'c')
+        self.stub._refresh_podcast_rows.assert_called_once_with()
+
+    def test_a_download_of_it_that_runs_is_told_to_stop_and_leaves_no_partial_file(self):
+        self.stub._plan_podcast_downloads = mock.Mock()
+        started, folder = threading.Event(), os.path.join(self.dir, 'Pod')
+
+        def download(paths, files, progress=None, cancelled=None, screen=None):
+            os.makedirs(folder, exist_ok=True)
+            with open(paths['video'] + '.part', 'wb') as part:
+                part.write(b'half')
+            started.set()
+            while not cancelled():
+                threading.Event().wait(0.01)
+            raise rt.DownloadCancelled()
+        with mock.patch.object(rt, 'download_episode', side_effect=download):
+            self.stub.podcast_queue.enqueue([self.stub._podcast_job(POD, 'c')])
+            self.assertTrue(started.wait(10))
+            self.assertTrue(self.stub.skip_podcast_episode(POD, 'c'))
+            self.settle()
+        self.assertEqual(os.listdir(folder), [])
+        self.assertIsNone(self.stub.podcast_queue.state((POD, 'c')))
+
+    def test_a_file_that_is_already_on_disk_stays(self):
+        self.mock_queue()
+        path = os.path.join(self.dir, 'c.mp3')
+        open(path, 'wb').close()
+        self.stub.podcasts.set_file(POD, 'c', path)
+        self.stub.skip_podcast_episode(POD, 'c')
+        self.assertTrue(os.path.exists(path))
+        self.assertEqual(self.stub.podcasts.episode(POD, 'c')['video'], path)
+        self.stub._trash_episode_files.assert_not_called()
+
+    def test_nothing_is_skipped_while_mpv_is_on_the_podcast(self):
+        queue = self.mock_queue()
+        rt.set_media_playing(POD, 'c')
+        self.addCleanup(rt.clear_media_playing, POD, 'c')
+        self.assertFalse(self.stub.skip_podcast_episode(POD, 'c'))
+        self.assertEqual(self.ids(), ['c', 'b', 'a'])
+        queue.cancel_keys.assert_not_called()
+
+    def test_an_episode_that_was_watched_meanwhile_is_not_skipped_over_it(self):
+        queue = self.mock_queue()
+        self.stub.podcasts.mark_watched(POD, 'c', 1.0)
+        self.assertFalse(self.stub.skip_podcast_episode(POD, 'c'))
+        self.assertEqual(self.stub.podcasts.episode(POD, 'c')['played'], 1.0)
+        queue.cancel_keys.assert_not_called()
+        queue.enqueue.assert_not_called()
+
+    def test_in_stream_mode_it_is_skipped_the_same_and_nothing_is_queued(self):
+        queue = self.mock_queue()
+        self.mode = 'stream'
+        self.assertTrue(self.stub.skip_podcast_episode(POD, 'c'))
+        self.assertEqual(self.ids(), ['b', 'a'])
+        queue.enqueue.assert_not_called()
+
+    def test_a_podcast_whose_episodes_are_all_skipped_is_finished_like_one_that_was_watched(self):
+        self.mock_queue()
+        for name in 'cba':
+            self.assertTrue(self.stub.skip_podcast_episode(POD, name))
+        self.assertEqual(self.stub._consumed_podcasts(), [(POD, 'Pod')])
+
+    def test_the_last_skipped_can_be_brought_back(self):
+        self.mock_queue()
+        self.stub.skip_podcast_episode(POD, 'c')
+        self.stub.skip_podcast_episode(POD, 'b')
+        self.assertTrue(self.stub.mark_podcast_unwatched(POD, self.stub.podcasts.last_skipped(POD)['id']))
+        self.assertEqual(self.ids(), ['b', 'a'])
+
+
 @unittest.skipIf(isinstance(rt.Gtk, mock.Mock), 'needs the real GTK bindings')
 class TestWidgets(PodcastCase):
     def setUp(self):
@@ -1503,15 +1603,15 @@ class TestWidgets(PodcastCase):
 
     def test_the_menu_of_a_podcast_with_something_left_cannot_remove_it_and_says_why(self):
         menu = self.stub._podcast_menu_content(POD, rt.Gtk.Popover())
-        buttons = [w for w in menu.get_children() if isinstance(w, rt.Gtk.Button)]
-        self.assertEqual([b.get_label() for b in buttons], ['Remove from list'])
-        self.assertFalse(buttons[0].get_sensitive())
-        self.assertEqual(buttons[0].get_tooltip_text(), '2 unwatched episodes left')
+        buttons = {b.get_label(): b for b in menu.get_children() if isinstance(b, rt.Gtk.Button)}
+        self.assertEqual(sorted(buttons), ['Remove from list', 'Skip this episode'])
+        self.assertFalse(buttons['Remove from list'].get_sensitive())
+        self.assertEqual(buttons['Remove from list'].get_tooltip_text(), '2 unwatched episodes left')
 
     def test_one_episode_left_is_said_in_the_singular(self):
         self.stub.podcasts.mark_watched(POD, 'a', 1.0)
         menu = self.stub._podcast_menu_content(POD, rt.Gtk.Popover())
-        button = [w for w in menu.get_children() if isinstance(w, rt.Gtk.Button)][0]
+        button = [w for w in menu.get_children() if isinstance(w, rt.Gtk.Button) and w.get_label() == 'Remove from list'][0]
         self.assertEqual(button.get_tooltip_text(), '1 unwatched episode left')
 
     def test_a_finished_podcast_can_be_removed_and_the_last_watched_put_back(self):
@@ -1524,6 +1624,60 @@ class TestWidgets(PodcastCase):
         self.assertIn('[podcasts]', buttons['Remove from list'].get_tooltip_text())
         self.assertEqual(buttons['Mark as not watched'].get_tooltip_text(), 'Puts "Pod: Newer" back as not watched.')
         self.assertEqual(self.texts(menu)[0], '<b>Pod</b>')
+
+    def menu_buttons(self, url=POD):
+        menu = self.stub._podcast_menu_content(url, rt.Gtk.Popover())
+        return {b.get_label(): b for b in menu.get_children() if isinstance(b, rt.Gtk.Button)}
+
+    def test_the_menu_offers_to_skip_the_episode_the_row_shows_and_says_which(self):
+        buttons = self.menu_buttons()
+        self.assertEqual(list(buttons), ['Skip this episode', 'Remove from list'])
+        self.assertTrue(buttons['Skip this episode'].get_sensitive())
+        self.assertEqual(buttons['Skip this episode'].get_tooltip_text(),
+                         'Skips "Pod: Newer": it is not played and does not come back.')
+
+    def test_the_skip_button_skips_that_episode_and_closes_the_menu(self):
+        popover = mock.Mock()
+        self.stub._plan_podcast_downloads = mock.Mock()
+        menu = self.stub._podcast_menu_content(POD, popover)
+        next(b for b in menu.get_children() if isinstance(b, rt.Gtk.Button) and b.get_label() == 'Skip this episode').clicked()
+        popover.popdown.assert_called_once_with()
+        self.assertEqual([e['id'] for e in self.stub.podcasts.next_unwatched(POD, 5)], ['a'])
+
+    def test_the_skip_button_is_greyed_while_the_podcast_plays(self):
+        rt.set_media_playing(POD, 'b')
+        self.addCleanup(rt.clear_media_playing, POD, 'b')
+        button = self.menu_buttons()['Skip this episode']
+        self.assertFalse(button.get_sensitive())
+        self.assertEqual(button.get_tooltip_text(), 'Not while this podcast plays.')
+
+    def test_a_skipped_episode_can_be_brought_back_by_the_menu_and_is_not_offered_as_not_watched(self):
+        self.stub.podcasts.mark_skipped(POD, 'b', 100.0)
+        buttons = self.menu_buttons()
+        self.assertEqual(list(buttons), ['Skip this episode', 'Remove from list', 'Bring back the last skipped'])
+        self.assertEqual(buttons['Skip this episode'].get_tooltip_text(),
+                         'Skips "Pod: Older": it is not played and does not come back.')
+        self.assertEqual(buttons['Bring back the last skipped'].get_tooltip_text(), 'Puts "Pod: Newer" back on the list.')
+        self.stub._plan_podcast_downloads = mock.Mock()
+        popover = mock.Mock()
+        menu = self.stub._podcast_menu_content(POD, popover)
+        next(b for b in menu.get_children() if isinstance(b, rt.Gtk.Button) and b.get_label() == 'Bring back the last skipped').clicked()
+        popover.popdown.assert_called_once_with()
+        self.assertEqual(self.stub.podcasts.next_unwatched(POD, 1)[0]['id'], 'b')
+
+    def test_a_podcast_with_everything_skipped_has_nothing_to_skip_and_can_be_removed(self):
+        for name in 'ab':
+            self.stub.podcasts.mark_skipped(POD, name, 100.0)
+        buttons = self.menu_buttons()
+        self.assertEqual(list(buttons), ['Remove from list', 'Bring back the last skipped'])
+        self.assertTrue(buttons['Remove from list'].get_sensitive())
+
+    def test_the_row_after_a_skip_shows_the_next_episode_and_no_last_watched(self):
+        row = self.stub.build_podcast_row(POD)
+        self.stub.podcasts.mark_skipped(POD, 'b', 100.0)
+        self.stub._update_podcast_row(row)
+        self.assertIn('Older', row.podcast_label.get_label())
+        self.assertNotIn('Last watched', row.get_tooltip_markup())
 
     def test_the_buttons_do_what_they_say(self):
         for name in 'ab':

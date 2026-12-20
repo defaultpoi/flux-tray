@@ -402,6 +402,18 @@ class PodcastsMixin:
         self._refresh_podcast_rows()
         return True
 
+    def skip_podcast_episode(self, url, episode_id):
+        """Skips an episode that is not watched: it is not played and does not come back (`PodcastStore.mark_skipped`), and the
+        row goes on to the next one. A download of it that waits is dropped and one that runs is told to stop; a file that is
+        already on disk stays. Nothing is skipped while mpv is on this podcast (the row says `playing`: what it plays is not
+        skipped from under it). True when it was skipped."""
+        if is_media_playing(url) or not self.podcasts.mark_skipped(url, episode_id, time_module.time()):
+            return False
+        self.podcast_queue.cancel_keys([(url, episode_id)])
+        self._plan_podcast_downloads()  # the next ones are kept ready instead
+        self._refresh_podcast_rows()
+        return True
+
     def _prune_watched_podcast_files(self, url):
         """With `behind` set, only that many of the most recently watched episodes of a podcast keep their files: the
         files of older watched ones go to the Trash. They stay watched, so they are not downloaded again."""
@@ -451,10 +463,15 @@ class PodcastsMixin:
         popover.popdown()
         self.mark_podcast_unwatched(url, episode_id)
 
+    def _podcast_menu_skip(self, _button, popover, url, episode_id):
+        popover.popdown()
+        self.skip_podcast_episode(url, episode_id)
+
     def _podcast_menu_content(self, url, popover):
-        """What the right-click menu of a podcast row holds: removal of this podcast when everything in it is watched (the
-        button says why when it is not), taking the last watched episode back as not watched, and, when more than one
-        podcast is finished, removal of all of those at once."""
+        """What the right-click menu of a podcast row holds: skipping the episode the row shows (greyed while the podcast plays),
+        removal of this podcast when everything in it is watched (the button says why when it is not), taking the last watched
+        episode back as not watched, bringing the last skipped one back, and, when more than one podcast is finished, removal
+        of all of those at once."""
         consumed = self._consumed_podcasts()
         unwatched, _news, listed = self.podcasts.counts(url)
         last = self.podcasts.last_watched(url)
@@ -468,6 +485,17 @@ class PodcastsMixin:
         heading.set_max_width_chars(40)
         heading.get_style_context().add_class('menu-text')  # dark text: the menu sits on a white scroller
         box.pack_start(heading, False, False, 0)
+
+        waiting = self.podcasts.next_unwatched(url, 1)
+        if waiting:
+            skip = Gtk.Button(label='Skip this episode')
+            if is_media_playing(url):
+                skip.set_sensitive(False)
+                skip.set_tooltip_text('Not while this podcast plays.')
+            else:
+                skip.set_tooltip_text(f'Skips "{waiting[0]["title"] or waiting[0]["id"]}": it is not played and does not come back.')
+                skip.connect('clicked', self._podcast_menu_skip, popover, url, waiting[0]['id'])
+            box.pack_start(skip, False, False, 0)
 
         one = Gtk.Button(label='Remove from list')
         if any(u == url for u, _n in consumed):
@@ -484,6 +512,13 @@ class PodcastsMixin:
             undo.set_tooltip_text(f'Puts "{last["title"] or last["id"]}" back as not watched.')
             undo.connect('clicked', self._podcast_menu_unwatch, popover, url, last['id'])
             box.pack_start(undo, False, False, 0)
+
+        skipped = self.podcasts.last_skipped(url)
+        if skipped:
+            back = Gtk.Button(label='Bring back the last skipped')
+            back.set_tooltip_text(f'Puts "{skipped["title"] or skipped["id"]}" back on the list.')
+            back.connect('clicked', self._podcast_menu_unwatch, popover, url, skipped['id'])
+            box.pack_start(back, False, False, 0)
 
         if len(consumed) > 1:
             names = [name for _u, name in consumed]

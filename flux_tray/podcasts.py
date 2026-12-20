@@ -233,8 +233,21 @@ class PodcastStore:
         self.db.run('UPDATE podcast_episodes SET played = ?, new = 0, resume = NULL WHERE podcast = ? AND id = ?',
                     (when, url, episode_id))
 
+    def mark_skipped(self, url, episode_id, when):
+        """Skips an episode that is not watched: it is not played, is not new any more and never comes back, as if it had been
+        watched, but it is not the one 'watched last' and `last_skipped` finds it. It is kept in `played` as the negative of the
+        time (the episodes that count as watched at the baseline keep 0.0), so the table needs no migration. True when it was
+        skipped, False for one that was watched already (it is left as it was) or that is not there."""
+        return self.db.run('UPDATE podcast_episodes SET played = ?, new = 0, resume = NULL WHERE podcast = ? AND id = ? AND played IS NULL',
+                           (-max(when, 1.0), url, episode_id)) > 0
+
+    def last_skipped(self, url):
+        """The episode that was skipped last (one the source still lists), or None."""
+        row = self.db.one('SELECT * FROM podcast_episodes WHERE podcast = ? AND gone = 0 AND played < 0 ORDER BY played LIMIT 1', (url,))
+        return _episode_of_row(row) if row else None
+
     def mark_unwatched(self, url, episode_id):
-        """Puts a watched episode back. True when it was watched."""
+        """Puts a watched or skipped episode back. True when it was either."""
         return self.db.run('UPDATE podcast_episodes SET played = NULL WHERE podcast = ? AND id = ? AND played IS NOT NULL',
                            (url, episode_id)) > 0
 
@@ -259,7 +272,8 @@ class PodcastStore:
                                                (url, except_id or ''))}
 
     def files_watched(self, url):
-        """[(episode id, {'video', 'subs'})] of the watched episodes that have files, the one watched first first."""
+        """[(episode id, {'video', 'subs'})] of the watched episodes that have files, the one watched first first (the skipped ones
+        come before the others)."""
         rows = self.db.all('SELECT id, video, subs FROM podcast_episodes WHERE podcast = ? AND played IS NOT NULL '
                            'AND video IS NOT NULL ORDER BY played, pos DESC', (url,))
         return [(r['id'], {'video': r['video'], 'subs': json.loads(r['subs'])}) for r in rows]

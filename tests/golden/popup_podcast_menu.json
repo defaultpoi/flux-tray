@@ -20,6 +20,29 @@
       "ellipsize": "none",
       "markup": false,
       "sensitive": true,
+      "text": "Skip this episode",
+      "type": "Label",
+      "visible": true,
+      "wrap": false,
+      "xalign": 0.5
+     }
+    ],
+    "classes": [
+     "text-button"
+    ],
+    "sensitive": true,
+    "text": "Skip this episode",
+    "tooltip": "Skips \"Example Podcast S01E02 Second\": it is not played and does not come back.",
+    "tooltip_markup": "Skips &quot;Example Podcast S01E02 Second&quot;: it is not played and does not come back.",
+    "type": "Button",
+    "visible": false
+   },
+   {
+    "children": [
+     {
+      "ellipsize": "none",
+      "markup": false,
+      "sensitive": true,
       "text": "Remove from list",
       "type": "Label",
       "visible": true,

@@ -328,6 +328,62 @@ class TestWatching(StoreCase):
         self.assertEqual((self.store.episode(self.URL, 'c')['season'], self.store.episode(self.URL, 'c')['episode']), (None, None))
 
 
+class TestSkipping(StoreCase):
+    URL = 'https://example.com/pod.xml'
+
+    def setUp(self):
+        super().setUp()
+        self.store.merge(self.URL, 'Pod', [episode('a', '2026-01-01')])
+        self.store.merge(self.URL, 'Pod', [episode('c', '2026-03-01'), episode('b', '2026-02-01'), episode('a', '2026-01-01')])
+
+    def test_a_skipped_episode_is_off_the_list_and_the_new_count_and_is_not_the_one_watched_last(self):
+        self.store.set_resume(self.URL, 'c', 61.5)
+        self.assertTrue(self.store.mark_skipped(self.URL, 'c', 500.0))
+        self.assertEqual(self.ids(self.store.next_unwatched(self.URL, 5)), ['b', 'a'])
+        self.assertEqual(self.store.counts(self.URL), (2, 1, 3))
+        self.assertIsNone(self.store.episode(self.URL, 'c')['resume'])
+        self.assertIsNone(self.store.last_watched(self.URL))
+        self.assertEqual(self.store.last_skipped(self.URL)['id'], 'c')
+
+    def test_the_last_skipped_is_the_one_skipped_last_not_the_newest(self):
+        self.store.mark_skipped(self.URL, 'b', 500.0)
+        self.store.mark_skipped(self.URL, 'c', 400.0)
+        self.assertEqual(self.store.last_skipped(self.URL)['id'], 'b')
+
+    def test_an_episode_that_was_watched_or_skipped_already_is_left_as_it_was(self):
+        self.store.mark_watched(self.URL, 'c', 500.0)
+        self.assertFalse(self.store.mark_skipped(self.URL, 'c', 900.0))
+        self.assertEqual(self.store.episode(self.URL, 'c')['played'], 500.0)
+        self.assertTrue(self.store.mark_skipped(self.URL, 'b', 600.0))
+        self.assertFalse(self.store.mark_skipped(self.URL, 'b', 900.0))
+        self.assertEqual(self.store.episode(self.URL, 'b')['played'], -600.0)
+        self.assertFalse(self.store.mark_skipped(self.URL, 'nope', 900.0))
+
+    def test_putting_a_skipped_episode_back_makes_it_the_next_again(self):
+        self.store.mark_skipped(self.URL, 'c', 500.0)
+        self.assertTrue(self.store.mark_unwatched(self.URL, 'c'))
+        self.assertEqual(self.ids(self.store.next_unwatched(self.URL, 1)), ['c'])
+        self.assertIsNone(self.store.last_skipped(self.URL))
+
+    def test_an_episode_that_counted_as_watched_at_the_baseline_was_not_skipped(self):
+        other = 'https://example.com/other.xml'
+        self.store.merge(other, 'Other', [episode('y', '2026-01-01'), episode('x', '2026-02-01')])
+        self.assertEqual(self.ids(self.store.next_unwatched(other, 5)), ['x'])
+        self.assertIsNone(self.store.last_skipped(other))
+
+    def test_an_episode_the_source_no_longer_lists_is_not_offered_back(self):
+        self.store.mark_skipped(self.URL, 'c', 500.0)
+        self.store.merge(self.URL, 'Pod', [episode('b', '2026-02-01'), episode('a', '2026-01-01')])
+        self.assertIsNone(self.store.last_skipped(self.URL))
+
+    def test_the_file_of_a_skipped_episode_is_pruned_before_those_of_watched_ones(self):
+        self.store.set_file(self.URL, 'c', '/files/c.mp3')
+        self.store.set_file(self.URL, 'b', '/files/b.mp3')
+        self.store.mark_watched(self.URL, 'b', 100.0)
+        self.store.mark_skipped(self.URL, 'c', 900.0)
+        self.assertEqual([i for i, _files in self.store.files_watched(self.URL)], ['c', 'b'])
+
+
 class TestFilesOfEpisodes(StoreCase):
     URL = 'https://example.com/pod.xml'
 
