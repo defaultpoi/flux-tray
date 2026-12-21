@@ -310,6 +310,104 @@ class TestFilesOnDisk(MusicCase):
         self.assertEqual(rt.playable(track('b'), {('youtube', 'a'): file}), 'https://media.example/b')
 
 
+class TestRenamingSavedSongs(MusicCase):
+    SOURCES = [(MIX, 'New Name', False, False)]
+
+    def saved(self, ident, title, folder='Old Title', ext='.webm', file=True, playlist='Old Title'):
+        """A song of the playlist MIX, saved under `playlist`, with its file (named as a song was named before) in `folder`."""
+        song = track(ident, title, duration=200)
+        self.store.save(song, playlist, 1000 + len(self.store.saved_keys()))
+        path = os.path.join(self.dir, folder, f'{title}{ext}')
+        if file:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, 'wb').write(b'x')
+            self.store.set_saved_file('youtube', ident, path)
+        return path
+
+    def read(self, *titles):
+        self.store.merge(MIX, 'Old Title', [track(chr(97 + n), title) for n, title in enumerate(titles)], 1000)
+
+    def test_it_shows_the_plan_and_touches_nothing_without_apply(self):
+        self.read('Band - Song (Official Music Video)')
+        old = self.saved('a', 'Band - Song (Official Music Video)')
+        moves = rt.rename_saved_songs(self.store, self.dir, self.SOURCES)
+        self.assertEqual(moves, [(old, os.path.join(self.dir, 'New Name', 'Band - Song.webm'))])
+        self.assertTrue(os.path.isfile(old))
+        self.assertEqual(self.store.saved_paths(), {('youtube', 'a'): old})
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'Saved.m3u')))
+        self.assertEqual(self.store.saved_song('youtube', 'a')['playlist'], 'Old Title')
+
+    def test_apply_moves_the_file_tells_the_store_removes_the_emptied_folder_and_writes_saved_m3u_again(self):
+        self.read('Warner Records Vault - Band - Song (Official Music Video)', 'Other - Tune')
+        old_a = self.saved('a', 'Warner Records Vault - Band - Song (Official Music Video)')
+        old_b = self.saved('b', 'Other - Tune')
+        moves = rt.rename_saved_songs(self.store, self.dir, self.SOURCES, apply=True)
+        new_a, new_b = (os.path.join(self.dir, 'New Name', name) for name in ('Band - Song.webm', 'Other - Tune.webm'))
+        self.assertEqual(moves, [(old_a, new_a), (old_b, new_b)])
+        self.assertTrue(os.path.isfile(new_a) and os.path.isfile(new_b))
+        self.assertFalse(os.path.exists(old_a) or os.path.exists(os.path.dirname(old_a)))
+        self.assertEqual(self.store.saved_paths(), {('youtube', 'a'): new_a, ('youtube', 'b'): new_b})
+        self.assertEqual({s['playlist'] for s in self.store.saved()}, {'New Name'})
+        self.assertEqual(open(os.path.join(self.dir, 'Saved.m3u'), encoding='utf-8').read().splitlines(),
+                         ['#EXTM3U', '#EXTINF:200,Band - Song', 'New Name/Band - Song.webm', '#EXTINF:200,Other - Tune', 'New Name/Other - Tune.webm'])
+        self.assertEqual(rt.rename_saved_songs(self.store, self.dir, self.SOURCES, apply=True), [])  # nothing is left to do
+
+    def test_a_folder_that_has_other_files_is_not_removed(self):
+        self.read('Band - Song (Official Video)')
+        old = self.saved('a', 'Band - Song (Official Video)')
+        open(os.path.join(os.path.dirname(old), 'cover.jpg'), 'wb').close()
+        rt.rename_saved_songs(self.store, self.dir, self.SOURCES, apply=True)
+        self.assertTrue(os.path.isfile(os.path.join(self.dir, 'Old Title', 'cover.jpg')))
+
+    def test_a_song_of_a_playlist_that_is_not_in_music_any_more_keeps_the_folder_its_file_is_in_and_gets_the_clean_name(self):
+        # the folder of the file, not the playlist the song was saved under: a run before this one may have moved it
+        old = self.saved('a', 'Band - Song (Official Video)', folder='Moved Folder', playlist='Gone Playlist')
+        moves = rt.rename_saved_songs(self.store, self.dir, self.SOURCES, apply=True)
+        self.assertEqual(moves, [(old, os.path.join(self.dir, 'Moved Folder', 'Band - Song.webm'))])
+        self.assertEqual(self.store.saved_song('youtube', 'a')['playlist'], 'Gone Playlist')
+
+    def test_a_name_that_another_saved_song_or_a_file_has_gets_a_number(self):
+        self.read('Band - Song (Official Video)', 'Band - Song (Official Music Video)', 'Band - Other')
+        self.saved('a', 'Band - Song (Official Video)')
+        self.saved('b', 'Band - Song (Official Music Video)')
+        self.saved('c', 'Band - Other')
+        os.makedirs(os.path.join(self.dir, 'New Name'))
+        open(os.path.join(self.dir, 'New Name', 'Band - Other.webm'), 'wb').close()  # a file of the owner's, not a saved song
+        names = [os.path.basename(new) for _old, new in rt.rename_saved_songs(self.store, self.dir, self.SOURCES, apply=True)]
+        self.assertEqual(names, ['Band - Song.webm', 'Band - Song (2).webm', 'Band - Other (2).webm'])
+
+    def test_a_file_that_is_not_there_and_one_that_is_named_right_are_left_out(self):
+        self.read('Band - Song', 'Gone - File')
+        right = self.saved('a', 'Band - Song', folder='New Name', playlist='New Name')
+        self.saved('b', 'Gone - File', file=False)
+        self.store.set_saved_file('youtube', 'b', os.path.join(self.dir, 'Old Title', 'missing.webm'))
+        self.assertEqual(rt.rename_saved_songs(self.store, self.dir, self.SOURCES, apply=True), [])
+        self.assertTrue(os.path.isfile(right))
+
+    def test_a_song_still_waiting_for_its_file_is_filed_under_the_new_folder_for_when_it_is_downloaded(self):
+        self.read('Band - Song')
+        self.saved('a', 'Band - Song', file=False)
+        self.assertEqual(rt.rename_saved_songs(self.store, self.dir, self.SOURCES, apply=True), [])
+        self.assertEqual(self.store.saved_song('youtube', 'a')['playlist'], 'New Name')
+
+    def test_the_folder_is_the_name_given_after_the_address_else_the_title_of_the_playlist(self):
+        self.read('Band - Song')
+        self.saved('a', 'Band - Song')
+        self.assertEqual(rt.saved_song_folders(self.store, self.SOURCES), {('youtube', 'a'): 'New Name'})
+        self.assertEqual(rt.saved_song_folders(self.store, [(MIX, None, False, False)]), {('youtube', 'a'): 'Old Title'})
+        self.assertEqual(rt.saved_song_folders(self.store, []), {})  # no playlist has it
+
+    def test_a_song_that_is_in_two_playlists_goes_to_the_one_it_was_saved_under_else_to_the_first(self):
+        other = 'https://www.youtube.com/playlist?list=PLother'
+        self.read('Band - Song')
+        self.store.merge(other, 'Other Title', [track('a', 'Band - Song')], 1000)
+        self.saved('a', 'Band - Song', playlist='Other Title')
+        sources = [(MIX, 'First', False, False), (other, 'Second', False, False)]
+        self.assertEqual(rt.saved_song_folders(self.store, sources), {('youtube', 'a'): 'Second'})
+        self.store.set_saved_playlist('youtube', 'a', 'Never Heard Of')
+        self.assertEqual(rt.saved_song_folders(self.store, sources), {('youtube', 'a'): 'First'})
+
+
 class TestTheNameOfASong(unittest.TestCase):
     def label(self, title, artist=''):
         return rt.track_label({'title': title, 'artist': artist})

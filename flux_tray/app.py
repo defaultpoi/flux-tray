@@ -145,17 +145,19 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin
         GLib.timeout_add_seconds(60, self._live_schedule_tick)
 
 
+# The tables of every part of the media code: the order of these tuples is the order the migrations were released in, so a
+# later part is added at the end and none is ever moved. tools/rename_saved.py opens media.db with the same list.
+MEDIA_MIGRATIONS = MIGRATIONS + PODCAST_MIGRATIONS + MUSIC_MIGRATIONS + LIBRARY_MIGRATIONS
+
+
 def _open_media_db():
-    """media.db, with the tables of every part of the media code: the order of these tuples is the order the migrations were
-    released in, so a later part is added at the end and none is ever moved. A file that cannot be opened (locked, made by
-    a later version of the app, no room on the disk) is a reason to go on without keeping anything between runs, not
-    to stay out of the tray."""
-    migrations = MIGRATIONS + PODCAST_MIGRATIONS + MUSIC_MIGRATIONS + LIBRARY_MIGRATIONS
+    """media.db. A file that cannot be opened (locked, made by a later version of the app, no room on the disk) is a reason
+    to go on without keeping anything between runs, not to stay out of the tray."""
     try:
-        return open_db(MEDIA_DB_FILE, migrations)
+        return open_db(MEDIA_DB_FILE, MEDIA_MIGRATIONS)
     except Exception as error:
         _log(f'media.db could not be opened ({error!r}); what the media code keeps is not saved this time')
-        return Db(':memory:', migrations)
+        return Db(':memory:', MEDIA_MIGRATIONS)
 
 
 socket.setdefaulttimeout(15)  # avoid feed fetches hanging indefinitely on slow/broken servers

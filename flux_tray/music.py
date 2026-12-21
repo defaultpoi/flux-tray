@@ -10,6 +10,7 @@ the downloads, `audio.py` plays it.
 
 import os
 import re
+import shutil
 import urllib.parse
 
 from .fileutil import write_atomic
@@ -346,6 +347,10 @@ class MusicStore:
     def set_saved_file(self, site, track_id, path):
         self.db.run('UPDATE music_saved SET path = ? WHERE site = ? AND id = ?', (path, site, track_id))
 
+    def set_saved_playlist(self, site, track_id, title):
+        """The playlist a saved song is filed under: the folder its file goes to, now and when it is downloaded again."""
+        self.db.run('UPDATE music_saved SET playlist = ? WHERE site = ? AND id = ?', (title, site, track_id))
+
     def saved_song(self, site, track_id):
         row = self.db.one('SELECT * FROM music_saved WHERE site = ? AND id = ?', (site, track_id))
         return dict(row) if row else None
@@ -410,6 +415,72 @@ def write_saved_m3u(root, songs):
     target = os.path.join(root, SAVED_M3U)
     write_atomic(target, lambda f: f.write('\n'.join(lines) + '\n'))
     return target
+
+
+def saved_song_folders(store, sources):
+    """{(site, id): the name the folder of a saved song has now}, for `sources` as config.load_music_sources() gives them: the
+    name given after the address, else the title the playlist has. A song that is in several playlists goes to the one whose
+    title it was saved under, else to the first. A song that is in none (the playlist is not in [music] any more) has no entry."""
+    homes = {}
+    for source, configured, *_ in sources:
+        title = (store.info(source) or {}).get('title') or ''
+        for track in store.tracks(source):
+            homes.setdefault((track['site'], track['id']), []).append((configured or title or source, title))
+    folders = {}
+    for song in store.saved() + store.waiting():
+        options = homes.get((song['site'], song['id']))
+        if options:
+            folders[(song['site'], song['id'])] = next((name for name, title in options if song['playlist'] in (title, name)), options[0][0])
+    return folders
+
+
+def plan_saved_renames(root, songs, folders):
+    """[(song, old path, new path)]: where the files of the saved `songs` would be if each had been saved now, under the clean
+    name of the song (see track_label) in the folder of `folders` (see saved_song_folders), or in the folder it is in when
+    `folders` has none for it. A file that is there under that name already, and a song whose file is not there, are left out;
+    a name that another saved song or a file has gets ' (2)'."""
+    taken = [song['path'] for song in songs if song.get('path')]
+    plan = []
+    for song in songs:
+        old = song.get('path')
+        if not old or not os.path.isfile(old):
+            continue
+        folder = folders.get((song['site'], song['id'])) or os.path.basename(os.path.dirname(old))
+        others, ext, extra = [p for p in taken if p != old], os.path.splitext(old)[1], []
+        while True:
+            new = saved_basepath(root, folder, song, others + extra) + ext
+            if new == old or not os.path.exists(new):
+                break
+            extra.append(new)
+        if new != old:
+            taken[taken.index(old)] = new
+            plan.append((song, old, new))
+    return plan
+
+
+def rename_saved_songs(store, root, sources, apply=False):
+    """Gives the saved songs the file name and the folder they would get if they were saved now: the clean name of
+    the song, in the folder named after its playlist as it is named now. Returns [(old path, new path)]. With `apply` False
+    nothing is touched; with it True the files are moved, `media.db` is told, the folders that were emptied are removed
+    and `Saved.m3u` is written again. A song that is waiting for its file is filed under the new folder too."""
+    folders = saved_song_folders(store, sources)
+    plan = plan_saved_renames(root, store.saved(), folders)
+    if apply:
+        for song, old, new in plan:
+            os.makedirs(os.path.dirname(new), exist_ok=True)
+            shutil.move(old, new)
+            store.set_saved_file(song['site'], song['id'], new)
+        for song in store.saved() + store.waiting():
+            folder = folders.get((song['site'], song['id']))
+            if folder and folder != song['playlist']:
+                store.set_saved_playlist(song['site'], song['id'], folder)
+        for directory in {os.path.dirname(old) for _song, old, _new in plan}:
+            try:
+                os.rmdir(directory)  # only when nothing is left in it
+            except OSError:
+                pass
+        write_saved_m3u(root, store.saved())
+    return [(old, new) for _song, old, new in plan]
 
 
 def downloaded_song(base):

@@ -8,11 +8,21 @@
 Python: FLUX_PYTHON, else .venv/bin/python when it exists (tools/check.sh makes it), else python3; xvfb-run is used when it exists.
 """
 import argparse
+import glob
 import hashlib
 import os
 import shutil
 import subprocess
 import sys
+
+
+def drop_bytecode(path):
+    """Deletes the cached bytecode of a source file, whichever Python made it. Python takes cached bytecode for the file's
+    when the file has the same size and the same modification second, which a break of the same length that is put back
+    within the second has: the next run would then use the broken code (or the original's, for the break)."""
+    folder, name = os.path.split(path)
+    for cached in glob.glob(os.path.join(folder, '__pycache__', os.path.splitext(name)[0] + '.*.pyc')):
+        os.remove(cached)
 
 
 def main():
@@ -39,12 +49,16 @@ def main():
     if shutil.which('xvfb-run'):
         command = ['xvfb-run', '-a', *command]
     try:
+        drop_bytecode(path)  # not the original's bytecode for the broken file
         with open(path, 'w', encoding='utf-8') as f:
             f.write(original.replace(args.old, args.new) if args.all else original.replace(args.old, args.new, 1))
-        result = subprocess.run(command, cwd=os.path.join(root, 'tests'), capture_output=True, text=True)
+        # no new bytecode either: the broken file's would be taken for the original's when it is put back in the same second
+        result = subprocess.run(command, cwd=os.path.join(root, 'tests'), capture_output=True, text=True,
+                                env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'})
     finally:
         with open(path, 'w', encoding='utf-8') as f:
             f.write(original)
+        drop_bytecode(path)
     if hashlib.sha256(open(path, 'rb').read()).hexdigest() != before:
         print('WARNING: the file was not restored exactly: check git diff')
         return 2

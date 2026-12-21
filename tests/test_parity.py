@@ -12,7 +12,7 @@ import unittest
 
 TESTS = pathlib.Path(__file__).resolve().parent
 DOCS = TESTS.parent / 'docs'
-NOT_FEATURES = {'test_parity', 'test_facade'}  # about the tests themselves
+NOT_FEATURES = {'test_parity', 'test_facade', 'test_mutate'}  # about the tests themselves
 
 
 def test_classes():
