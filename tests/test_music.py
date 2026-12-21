@@ -310,6 +310,68 @@ class TestFilesOnDisk(MusicCase):
         self.assertEqual(rt.playable(track('b'), {('youtube', 'a'): file}), 'https://media.example/b')
 
 
+class TestTheNameOfASong(unittest.TestCase):
+    def label(self, title, artist=''):
+        return rt.track_label({'title': title, 'artist': artist})
+
+    def test_the_titles_of_the_owners_saved_songs_lose_what_the_video_adds(self):
+        for title, name in (
+                ('Radiohead - Creep', 'Radiohead - Creep'),
+                ("4 Non Blondes - What's Up (Official Music Video)", "4 Non Blondes - What's Up"),
+                ('Nirvana - Smells Like Teen Spirit (Official Music Video)', 'Nirvana - Smells Like Teen Spirit'),
+                ("Coolio - Gangsta's Paradise (feat. L.V.) [Official 4K Music Video]", "Coolio - Gangsta's Paradise (feat. L.V.)"),
+                ('Fugees - Killing Me Softly With His Song (Official Video)', 'Fugees - Killing Me Softly With His Song'),
+                ('Warner Records Vault - Metallica - Nothing Else Matters (Official Music Video)', 'Metallica - Nothing Else Matters'),
+                ("No Doubt - Don't Speak (Official 4K Music Video)", "No Doubt - Don't Speak")):
+            with self.subTest(title):
+                self.assertEqual(self.label(title), name)
+
+    def test_a_group_that_says_which_recording_it_is_stays(self):
+        for title in ('Band - Song (feat. Guest)', 'Band - Song (Live)', 'Band - Song (Remastered 2011)', 'Band - Song [Acoustic]',
+                      'Band - Song (Live Music Video)'):
+            with self.subTest(title):
+                self.assertEqual(self.label(title), title)
+
+    def test_the_groups_at_the_end_go_one_by_one_and_only_at_the_end(self):
+        self.assertEqual(self.label('Band - Song (Official Video) [HD]'), 'Band - Song')
+        self.assertEqual(self.label('Band - Song (Live) [Official Video] (HD)'), 'Band - Song (Live)')
+        self.assertEqual(self.label('Band - Song [Official Lyric Video]'), 'Band - Song')
+        self.assertEqual(self.label('Band - Song (Official Video) Remix'), 'Band - Song (Official Video) Remix')
+
+    def test_a_title_of_nothing_but_noise_stays_as_it_is(self):
+        self.assertEqual(self.label('(Official Video)'), '(Official Video)')
+        self.assertEqual(self.label('Song ()'), 'Song ()')
+
+    def test_the_publisher_goes_from_a_title_of_exactly_three_parts(self):
+        self.assertEqual(self.label('Warner Records Vault - Metallica - Nothing Else Matters'), 'Metallica - Nothing Else Matters')
+        self.assertEqual(self.label('Metallica - Nothing Else Matters'), 'Metallica - Nothing Else Matters')
+        self.assertEqual(self.label('A - B - C - D'), 'A - B - C - D')
+        self.assertEqual(self.label('Just a title'), 'Just a title')
+
+    def test_the_artist_a_track_names_is_never_taken_for_the_publisher(self):
+        self.assertEqual(self.label('Band - Song - Live at X', 'Band'), 'Band - Song - Live at X')
+        self.assertEqual(self.label('Warner Records Vault - Metallica - Nothing Else Matters', 'Metallica'), 'Metallica - Nothing Else Matters')
+
+    def test_without_an_artist_the_first_of_three_parts_is_the_publisher_even_when_it_is_not(self):
+        # the plain rule: the owner's titles have the publisher first; a guard on the uploader's name is the better one (BACKLOG)
+        self.assertEqual(self.label('Band - Song - Live at X'), 'Song - Live at X')
+
+    def test_only_a_plain_dash_divides_a_title(self):
+        self.assertEqual(self.label('Artist \u2013 Title (Official Video)'), 'Artist \u2013 Title')
+        self.assertEqual(self.label('Artist | Title | More'), 'Artist | Title | More')
+
+    def test_the_clean_name_is_the_file_name_and_the_line_of_saved_m3u_while_a_file_that_is_there_keeps_its_name(self):
+        song = track('a', 'Warner Records Vault - Band - Song (Official Music Video)', duration=215)
+        self.assertEqual(rt.saved_basepath('/music', 'My Mix', song), os.path.join('/music', 'My Mix', 'Band - Song'))
+        with tempfile.TemporaryDirectory() as root:
+            old = os.path.join(root, 'My Mix', 'Warner Records Vault - Band - Song (Official Music Video).webm')
+            os.makedirs(os.path.dirname(old))
+            open(old, 'wb').close()
+            rt.write_saved_m3u(root, [{**song, 'path': old}])
+            lines = open(os.path.join(root, 'Saved.m3u'), encoding='utf-8').read().splitlines()
+        self.assertEqual(lines, ['#EXTM3U', '#EXTINF:215,Band - Song', 'My Mix/Warner Records Vault - Band - Song (Official Music Video).webm'])
+
+
 class TestTheTrayTooltip(unittest.TestCase):
     def now(self, **values):
         status = {'title': 'Song b', 'path': 'https://media.example/b', 'position': 3.0, 'duration': 200.0, 'index': 1, 'count': 3,

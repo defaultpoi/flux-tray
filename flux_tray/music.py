@@ -121,9 +121,38 @@ def split_artist_title(title, artist=''):
     return artist, title
 
 
+# The words of a bracket group at the end of a video's title that say what the video is, not what the song is.
+VIDEO_NOISE_WORDS = frozenset({'official', 'video', 'music', 'audio', 'lyrics', 'lyric', 'visualizer', 'visualiser',
+                               'hd', 'hq', '4k', '1080p', '720p'})
+_TRAILING_GROUP = re.compile(r'\s*[(\[]([^()\[\]]*)[)\]]\s*$')
+
+
+def clean_song_title(title):
+    """The name of a song without what a video's title adds to it: the `(Official Music Video)` or `[Official 4K Video]` at
+    its end (a bracket group of nothing but VIDEO_NOISE_WORDS; `(feat. X)`, `(Live)` and `(Remastered 2011)` stay, they say
+    which recording it is), and, in `Publisher - Singer - Title`, the publisher: a title of exactly three parts divided by
+    ` - ` loses the first. (When the track names its artist, track_label puts it in front again, so nothing is lost.) A title
+    that would be left empty stays as it is."""
+    title = (title or '').strip()
+    kept = title
+    while True:
+        found = _TRAILING_GROUP.search(kept)
+        words = re.split(r'[\s,/&+-]+', found.group(1).lower()) if found else []
+        if not found or not any(words) or not all(w in VIDEO_NOISE_WORDS for w in words if w):
+            break
+        kept = kept[:found.start()].rstrip()
+    if not kept:
+        return title
+    parts = [part.strip() for part in kept.split(' - ')]
+    if len(parts) == 3 and all(parts):
+        kept = ' - '.join(parts[1:])
+    return kept
+
+
 def track_label(track):
-    """'Artist - Title', or the title alone."""
-    artist, title = split_artist_title(track.get('title'), track.get('artist'))
+    """'Artist - Title', or the title alone; the name of the song is cleaned (see clean_song_title). The one place that says what a
+    song is called: the rows, the tooltip, the player's title, `Saved.m3u` and the name of a saved file all come from here."""
+    artist, title = split_artist_title(clean_song_title(track.get('title')), track.get('artist'))
     return f'{artist} - {title}' if artist else title
 
 

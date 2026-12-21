@@ -525,6 +525,13 @@ class TestSavingSongs(MusicUiCase):
         self.assertEqual(self.stub._saved_state(track('a')), 'ready')
         self.assertEqual(self.stub.music_tray_tip().splitlines()[-1], '\u2665 saved')
 
+    def test_a_song_with_a_messy_title_is_saved_under_its_clean_name(self):
+        self.read(tracks=[track('a', 'Warner Records Vault - Band - Song (Official Music Video)')])
+        self.heart('a')
+        base = os.path.join(self.dir, 'My Mix', 'Band - Song')
+        self.assertEqual(self.downloads, [('https://media.example/a', base, ['--x'])])
+        self.assertEqual(open(os.path.join(self.dir, 'Saved.m3u')).read().splitlines(), ['#EXTM3U', '#EXTINF:-1,Band - Song', 'My Mix/Band - Song.opus'])
+
     def test_the_heart_of_a_saved_song_takes_it_off_the_list_sends_the_file_to_the_trash_and_rewrites_saved_m3u(self):
         self.heart('a')
         self.heart('b')
