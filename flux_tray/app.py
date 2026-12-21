@@ -117,7 +117,7 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin
 
         self.status_icon = Gtk.StatusIcon()
         self.status_icon.connect('activate', self.toggle_popup)
-        self.status_icon.connect('popup-menu', self.toggle_popup)
+        self.status_icon.connect('popup-menu', self.on_tray_right_click)
         self.update_icon()
 
         GLib.timeout_add_seconds(1, self.initial_check)

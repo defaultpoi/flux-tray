@@ -310,6 +310,56 @@ class TestFilesOnDisk(MusicCase):
         self.assertEqual(rt.playable(track('b'), {('youtube', 'a'): file}), 'https://media.example/b')
 
 
+class TestTheTrayTooltip(unittest.TestCase):
+    def now(self, **values):
+        status = {'title': 'Song b', 'path': 'https://media.example/b', 'position': 3.0, 'duration': 200.0, 'index': 1, 'count': 3,
+                  'idle': False, 'paused': False}
+        status.update(values)
+        return status
+
+    def test_it_names_the_song_says_where_it_is_and_what_a_right_click_does(self):
+        self.assertEqual(rt.playing_tip(track('b', 'Song b', 'Band', duration=215), 'My Mix', self.now()),
+                         '\u266a Band - Song b\nMy Mix \u00b7 2 of 3 \u00b7 3:35\n\u2661 right-click to save')
+
+    def test_a_paused_song_says_so_and_a_playlist_of_one_has_no_place_in_it(self):
+        tip = rt.playing_tip(track('b'), 'My Mix', self.now(paused=True, index=0, count=1))
+        self.assertEqual(tip.splitlines()[1], 'My Mix \u00b7 3:20 \u00b7 paused')
+
+    def test_a_song_the_playlist_does_not_have_is_named_by_the_player_and_has_no_heart_line(self):
+        self.assertEqual(rt.playing_tip(None, 'Radio One', self.now(title='Band - Live', index=0, count=1, duration=None)),
+                         '\u266a Band - Live\nRadio One')
+        self.assertEqual(rt.playing_tip(None, 'Radio One', self.now(title='Radio One', index=0, count=1, duration=None)), '\u266a Radio One')
+        self.assertEqual(rt.playing_tip(None, 'Mix', self.now(title=None)), '')
+
+    def test_a_song_that_cannot_be_saved_has_no_heart_line(self):
+        self.assertEqual(len(rt.playing_tip(track('b', site='local'), 'Albums', self.now(), can_save=False).splitlines()), 2)
+
+    def test_the_heart_line_follows_the_saving(self):
+        self.assertEqual(rt.tray_heart_line(None), '\u2661 right-click to save')
+        self.assertEqual(rt.tray_heart_line('ready'), '\u2665 saved')
+        self.assertEqual(rt.tray_heart_line('waiting'), '\u2665\u2026 waiting to be saved')
+        self.assertEqual(rt.tray_heart_line('waiting', {'state': 'queued'}), '\u2665\u2026 waiting to be saved')
+        self.assertEqual(rt.tray_heart_line('waiting', {'state': 'downloading', 'percent': 41}), '\u2665\u2026 saving 41%')
+        self.assertIn('right-click to try again', rt.tray_heart_line('waiting', {'state': 'failed', 'error': 'HTTP 403'}))
+
+    def test_the_song_that_plays_is_found_by_its_address_or_by_its_file(self):
+        tracks = [track('a'), track('b')]
+        self.assertEqual(rt.find_playing_track(tracks, {}, 'https://media.example/b')['id'], 'b')
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'Song a.opus')
+            open(path, 'wb').close()
+            self.assertEqual(rt.find_playing_track(tracks, {('youtube', 'a'): path}, path)['id'], 'a')
+            self.assertIsNone(rt.find_playing_track(tracks, {('youtube', 'a'): path + '.gone'}, path))
+        self.assertIsNone(rt.find_playing_track(tracks, {}, None))
+        self.assertIsNone(rt.find_playing_track(tracks, {}, 'https://elsewhere.example/x'))
+
+    def test_a_file_on_this_computer_and_a_radio_have_no_heart(self):
+        self.assertTrue(rt.track_can_be_saved(track('a')))
+        self.assertFalse(rt.track_can_be_saved(track('a', site='local')))
+        self.assertFalse(rt.track_can_be_saved(track('a', site='stream')))
+        self.assertFalse(rt.track_can_be_saved(track('a', site='')))
+
+
 class TestWhatARowSays(unittest.TestCase):
     def test_a_playlist_that_was_read_says_how_many_songs_it_has(self):
         self.assertEqual(rt.playlist_row_view('Mix', 'Mix (site)', 3, 'ytdlp'), ('Mix', '3 songs', '', 'idle'))

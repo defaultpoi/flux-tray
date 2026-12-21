@@ -41,6 +41,8 @@ class Stub:
         self.init_music(rt.MusicStore(db))
         self.popup = mock.MagicMock()
         self.note_request_failure = mock.Mock()
+        self.update_tray_tooltip = mock.Mock()
+        self.toggle_popup = mock.Mock()
 
 
 for _name, _value in vars(rt.MusicMixin).items():
@@ -314,6 +316,47 @@ class TestPlaying(MusicUiCase):
         self.stub.on_music_play_clicked(MIX)
         ui_music.audio.quit_player.assert_called_once_with()
 
+    def test_the_tray_tooltip_names_the_song_that_plays_and_where_it_is(self):
+        self.sources = [(MIX, 'My Mix', False, False)]
+        self.read(tracks=[track('a'), track('b', 'Song b', 'Band', duration=215), track('c')])
+        self.assertEqual(self.stub.music_tray_tip(), '')  # nothing plays
+        self.stub._music_started = MIX
+        self.stub._music_now = self.now()
+        self.assertEqual(self.stub.music_tray_tip(), '\u266a Band - Song b\nMy Mix \u00b7 2 of 3 \u00b7 3:35\n\u2661 right-click to save')
+        self.stub._music_now = self.now(paused=True)
+        self.assertIn('paused', self.stub.music_tray_tip().splitlines()[1])
+        self.stub._music_now = self.now(idle=True, path=None)  # the player is idle: nothing plays
+        self.assertEqual(self.stub.music_tray_tip(), '')
+
+    def test_the_tray_tooltip_has_no_heart_line_for_a_radio_or_a_file_and_uses_the_players_title_for_a_radio(self):
+        self.sources = [(RADIO, 'Radio One', False, False), (ALBUMS, 'Albums', False, False)]
+        self.read(RADIO, [track('r', site='stream')])
+        self.read(ALBUMS, [track('x', 'Tune', 'Player', site='local')])
+        self.stub._music_started = RADIO
+        self.stub._music_now = self.now(title='Band - Live', path='https://media.example/r', index=0, count=1, duration=None)
+        self.assertEqual(self.stub.music_tray_tip(), '\u266a Band - Live\nRadio One')
+        self.stub._music_started = ALBUMS
+        self.stub._music_now = self.now(path='https://media.example/x', index=0, count=1)
+        self.assertEqual(self.stub.music_tray_tip(), '\u266a Player - Tune\nAlbums \u00b7 3:20')
+
+    def test_the_song_is_looked_up_once_for_as_long_as_it_plays(self):
+        self.read()
+        self.stub._music_started = MIX
+        self.stub._music_now = self.now()
+        with mock.patch.object(self.store, 'tracks', wraps=self.store.tracks) as tracks:
+            for _ in range(3):
+                self.stub.music_tray_tip()
+            self.assertEqual(tracks.call_count, 1)
+            self.stub._music_now = self.now(path='https://media.example/c')
+            self.stub.music_tray_tip()
+            self.assertEqual(tracks.call_count, 2)
+
+    def test_every_look_at_the_player_refreshes_the_tray_tooltip(self):
+        self.stub._on_music_status(self.now())
+        self.stub.update_tray_tooltip.assert_called_once_with()
+        self.stub._on_music_status(None)
+        self.assertEqual(self.stub.update_tray_tooltip.call_count, 2)
+
     def test_the_play_button_of_another_playlist_plays_it_not_stops(self):
         self.sources = [(MIX, None, False, False), (ALBUMS, None, False, False)]
         self.read(ALBUMS, [track('x', site='local')])
@@ -405,6 +448,82 @@ class TestSavingSongs(MusicUiCase):
         self.heart('a')
         self.assertEqual(self.stub._saved_state(track('a')), 'ready')
         self.assertEqual(self.store.saved_keys(), {('youtube', 'a')})
+
+    def playing(self, track_id='a', **values):
+        self.stub._music_started = MIX
+        self.stub._music_now = {'title': f'Song {track_id}', 'path': f'https://media.example/{track_id}', 'position': 3.0, 'duration': 200.0,
+                                'index': 0, 'count': 3, 'idle': False, 'paused': False, **values}
+
+    def right_click(self):
+        self.stub.on_tray_right_click()
+        self.wait_for_queue()
+
+    def test_a_right_click_on_the_tray_icon_saves_the_song_that_plays_and_leaves_the_popup_shut(self):
+        self.playing('a')
+        self.right_click()
+        base = os.path.join(self.dir, 'My Mix', 'Song a')
+        self.assertEqual(self.store.saved_paths(), {('youtube', 'a'): base + '.opus'})
+        self.assertEqual(self.store.saved_song('youtube', 'a')['playlist'], 'My Mix')
+        self.stub.toggle_popup.assert_not_called()
+
+    def test_a_right_click_saves_a_paused_song_too(self):
+        self.playing('b', paused=True)
+        self.right_click()
+        self.assertEqual(self.store.saved_keys(), {('youtube', 'b')})
+
+    def test_a_right_click_opens_the_popup_when_nothing_plays(self):
+        self.right_click()
+        self.stub.toggle_popup.assert_called_once_with()
+        self.assertEqual(self.store.saved_keys(), set())
+        self.playing('a', idle=True, path=None)  # a player that is idle plays nothing
+        self.right_click()
+        self.assertEqual(self.stub.toggle_popup.call_count, 2)
+        self.assertEqual(self.store.saved_keys(), set())
+
+    def test_a_right_click_opens_the_popup_for_a_radio_or_a_file_which_have_no_heart(self):
+        self.sources = [(RADIO, 'Radio', False, False), (ALBUMS, 'Albums', False, False)]
+        self.read(RADIO, [track('r', site='stream')])
+        self.read(ALBUMS, [track('x', site='local')])
+        for source, ident in ((RADIO, 'r'), (ALBUMS, 'x')):
+            self.stub._music_started = source
+            self.stub._music_now = {'title': 'x', 'path': f'https://media.example/{ident}', 'position': 1.0, 'duration': None, 'index': 0,
+                                    'count': 1, 'idle': False, 'paused': False}
+            self.right_click()
+        self.assertEqual(self.stub.toggle_popup.call_count, 2)
+        self.assertEqual(self.store.saved_keys(), set())
+        self.download.assert_not_called()
+
+    def test_a_right_click_never_takes_a_saved_song_off_the_list_it_opens_the_popup(self):
+        self.heart('a')
+        path = self.store.saved_paths()[('youtube', 'a')]
+        self.playing('a')
+        self.right_click()
+        self.playing(self.store.saved()[0]['id'], path=path)  # the player has the file of the saved song
+        self.right_click()
+        self.assertEqual(self.stub.toggle_popup.call_count, 2)
+        self.assertEqual(self.store.saved_keys(), {('youtube', 'a')})
+        self.move_to_trash.assert_not_called()
+        self.assertEqual(self.download.call_count, 1)
+
+    def test_a_right_click_does_not_queue_a_song_that_is_already_on_its_way(self):
+        self.store.save(track('a'), 'My Mix', time.time())  # on the list, its file not there, nothing failed
+        self.playing('a')
+        self.right_click()
+        self.stub.toggle_popup.assert_called_once_with()
+        self.download.assert_not_called()
+
+    def test_a_right_click_tries_again_when_saving_the_song_failed(self):
+        self.download.side_effect = ValueError('HTTP 403')
+        self.playing('a')
+        self.right_click()
+        self.assertEqual(self.stub.music_queue.state(('music', 'youtube', 'a'))['state'], 'failed')
+        self.assertIn('right-click to try again', self.stub.music_tray_tip())
+        self.download.side_effect = lambda url, base, *a, **k: (os.makedirs(os.path.dirname(base), exist_ok=True),
+                                                                 open(base + '.opus', 'wb').write(b'x'), base + '.opus')[2]
+        self.right_click()
+        self.stub.toggle_popup.assert_not_called()
+        self.assertEqual(self.stub._saved_state(track('a')), 'ready')
+        self.assertEqual(self.stub.music_tray_tip().splitlines()[-1], '\u2665 saved')
 
     def test_the_heart_of_a_saved_song_takes_it_off_the_list_sends_the_file_to_the_trash_and_rewrites_saved_m3u(self):
         self.heart('a')

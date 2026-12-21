@@ -53,9 +53,27 @@ def temp_icon_layout(size, text_width, text_height):
 
 
 class IconMixin:
+    _tray_tooltip_text = None  # the text the tray icon's tooltip has now
+
     def update_icon(self):
         count = self.total_badge_count()
         self.status_icon.set_from_pixbuf(self.render_icon(count))
+        self._tray_tooltip_text = self.tray_tooltip(count)
+        self.status_icon.set_tooltip_text(self._tray_tooltip_text)
+        return False
+
+    def update_tray_tooltip(self):
+        """Sets the tooltip alone, when the text changed: the song that plays came or went, the icon is not drawn again."""
+        icon = getattr(self, 'status_icon', None)
+        if icon is None:
+            return
+        text = self.tray_tooltip(self.total_badge_count())
+        if text != self._tray_tooltip_text:
+            self._tray_tooltip_text = text
+            icon.set_tooltip_text(text)
+
+    def tray_tooltip(self, count):
+        """The first of a scheduled action, an alert, the weather or the unread count, with the song that plays above it."""
         if self.schedule_warning:
             tooltip = (f"{self.schedule_warning['action']} in {self.schedule_warning['left']} s "
                        "\u2014 open the popup to cancel or snooze")
@@ -69,8 +87,8 @@ class IconMixin:
             tooltip = f"{count} unread"
         else:
             tooltip = "No unread items"
-        self.status_icon.set_tooltip_text(tooltip)
-        return False
+        song = self.music_tray_tip()
+        return f"{song}\n{tooltip}" if song else tooltip
 
     def total_badge_count(self):
         # Live channels intentionally excluded — they show in the popup list

@@ -15,8 +15,8 @@ from ..dlqueue import DownloadJob, DownloadQueue
 from ..log import _log
 from ..mediafiles import partial_files
 from ..music import (
-    SAVED, SAVED_NAME, downloaded_song, needs_network, playable, playlist_row_view, read_playlist, saved_basepath, music_source_kind,
-    track_label, track_row_view, write_saved_m3u,
+    SAVED, SAVED_NAME, downloaded_song, find_playing_track, needs_network, playable, playing_tip, playlist_row_view, read_playlist,
+    saved_basepath, music_source_kind, track_can_be_saved, track_label, track_row_view, write_saved_m3u,
 )
 from ..network import run_when_online
 from ..ytdlp import download_ytdlp_audio
@@ -41,6 +41,7 @@ class MusicMixin:
         self._music_expanded = set()  # the playlists whose tracks are shown
         self._music_started = None  # the source of the playlist that was started last
         self._music_now = None  # what mpv said it plays at the last look: audio.player_status(), or None
+        self._music_track_cache = None  # ((source, path), track, name) of the song that plays: found once per song
         self._music_poll = None  # the GLib source that asks mpv what it plays, while something is playing
         self._music_idle_since = None  # since when the player has been idle
         self._music_asking = False  # a thread is asking mpv right now
@@ -142,17 +143,65 @@ class MusicMixin:
         track = self.music.track(source, track_id)
         if track is None:
             return
-        site, ident = track['site'], track['id']
-        song = self.music.saved_song(site, ident)
+        song = self.music.saved_song(track['site'], track['id'])
         if song and song['path']:
-            self.music.unsave(site, ident)
+            self.music.unsave(track['site'], track['id'])
             threading.Thread(target=self._remove_saved_file, args=(song['path'],), daemon=True).start()
-        elif song:
-            self.music_queue.enqueue([self._music_job(site, ident)], front=True)
         else:
-            self.music.save(track, self._music_name(source) if source != SAVED else '', time_module.time())
-            self.music_queue.enqueue([self._music_job(site, ident)], front=True)
+            self._keep_song(source, track, song)
         self._rebuild_music()
+
+    def _keep_song(self, source, track, song):
+        """Queues the download of a song: puts it on the list first when `song` (its entry there) is None."""
+        if song is None:
+            self.music.save(track, self._music_name(source) if source != SAVED else '', time_module.time())
+        self.music_queue.enqueue([self._music_job(track['site'], track['id'])], front=True)
+
+    def on_tray_right_click(self, *_args):
+        """A right click on the tray icon: saves the song that plays; with nothing to save it does what a click does."""
+        if self.save_playing_song():
+            return
+        self.toggle_popup()
+
+    def save_playing_song(self):
+        """Saves the song that plays or is paused, or tries again when saving it failed; never takes a song off the list.
+        False when there is nothing to do: no song, a radio or a file on this computer, a song that is saved or on its way."""
+        source, track, _name = self._music_current()
+        if track is None or not track_can_be_saved(track):
+            return False
+        song = self.music.saved_song(track['site'], track['id'])
+        failed = (self.music_queue.state(('music', track['site'], track['id'])) or {}).get('state') == 'failed'
+        if song is not None and (song['path'] or not failed):
+            return False
+        self._keep_song(source, track, song)
+        self._rebuild_music()
+        self._refresh_music_rows()
+        return True
+
+    def _music_current(self):
+        """(source, track, name of the source) of the song the player has now, track None when it is not one of the
+        playlist's; (None, None, '') when nothing plays. Found once per song: asking for it is a query and a config read."""
+        source = self._music_playing_source()
+        if source is None:
+            return None, None, ''
+        key = (source, self._music_now['path'])
+        if self._music_track_cache is None or self._music_track_cache[0] != key:
+            track = find_playing_track(self.music.tracks(source), self.music.saved_paths(), key[1])
+            self._music_track_cache = (key, track, self._music_name(source))
+        return source, self._music_track_cache[1], self._music_track_cache[2]
+
+    def music_tray_tip(self):
+        """The lines the tray tooltip begins with while a song plays or is paused; '' when none does."""
+        source, track, name = self._music_current()
+        if source is None:
+            return ''
+        if track is not None and track['site'] == 'stream':
+            track = None  # a radio: the player's title is what plays
+        saved = status = None
+        if track is not None:
+            saved = self._saved_state(track)
+            status = self.music_queue.state(('music', track['site'], track['id']))
+        return playing_tip(track, name, self._music_now, saved, status, track is not None and track_can_be_saved(track))
 
     def _remove_saved_file(self, path):
         root = load_music_settings()['path']
@@ -413,7 +462,7 @@ class MusicMixin:
         if track is None:
             return
         saved_paths = self.music.saved_paths()
-        can_save = track.get('site') not in ('local', 'stream', '')  # a file on this computer and a radio are not saved
+        can_save = track_can_be_saved(track)
         label, length, heart, hint, color = track_row_view(
             track, saved=self._saved_state(track), status=self.music_queue.state(('music', track['site'], track['id'])),
             playing=self._music_playing_source() == source and self._music_track_playing(track, saved_paths), can_save=can_save)
@@ -427,6 +476,7 @@ class MusicMixin:
 
     def _refresh_music_rows(self):
         """Updates the rows in place (a playing track, a percent): rebuilding the list would close what the person has open."""
+        self.update_tray_tooltip()  # the song that plays is in the tray's tooltip
         accordion = getattr(self, '_music_accordion', None)
         if self.popup and accordion is not None and getattr(accordion, 'listbox', None) is not None:
             for row in accordion.listbox.get_children():

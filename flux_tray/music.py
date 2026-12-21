@@ -445,3 +445,54 @@ def track_row_view(track, saved=None, status=None, playing=False, can_save=True)
     else:
         heart, hint = '\u2661', 'Click the heart to save this song'
     return label, length, heart, hint, 'playing' if playing else 'idle'
+
+
+def track_can_be_saved(track):
+    """Whether a song has a heart: a file on this computer and a radio are not saved."""
+    return track.get('site') not in ('local', 'stream', '')
+
+
+def find_playing_track(tracks, saved_paths, path):
+    """The track of `tracks` that the player has at `path` (the file of the song when it is saved, else its address), or None."""
+    if not path:
+        return None
+    return next((t for t in tracks if path in (t['url'], playable(t, saved_paths))), None)
+
+
+def tray_heart_line(saved, status=None):
+    """The last line of the tray's tooltip: what a right click does to the song that plays, or how its saving goes. `saved`
+    and `status` are those of track_row_view."""
+    state = (status or {}).get('state')
+    if saved == 'ready':
+        return '\u2665 saved'
+    if saved == 'waiting' and state == 'downloading':
+        return f"\u2665\u2026 saving {status.get('percent', 0)}%"
+    if saved == 'waiting' and state == 'failed':
+        return '\u2665! saving failed, right-click to try again'
+    if saved == 'waiting':
+        return '\u2665\u2026 waiting to be saved'
+    return '\u2661 right-click to save'
+
+
+def playing_tip(track, source_name, now, saved=None, status=None, can_save=True):
+    """The lines the tray icon's tooltip begins with while a song plays or is paused: `\u266a Artist - Title`, then the
+    playlist, the place in it and the length, then the heart line. `now` is audio.player_status(); `track` is None for what
+    is not one of the playlist's songs (a radio), and the player's own title is used then. '' when there is no name."""
+    label = track_label(track) if track else (now.get('title') or '').strip()
+    if not label:
+        return ''
+    where = [source_name] if source_name and source_name != label else []
+    index, count = now.get('index'), now.get('count')
+    if isinstance(index, int) and isinstance(count, int) and count > 1 and 0 <= index < count:
+        where.append(f'{index + 1} of {count}')
+    length = track_length_text((track or {}).get('duration') or now.get('duration'))
+    if length:
+        where.append(length)
+    if now.get('paused'):
+        where.append('paused')
+    lines = [f'\u266a {label}']
+    if where:
+        lines.append(' \u00b7 '.join(where))
+    if track and can_save:
+        lines.append(tray_heart_line(saved, status))
+    return '\n'.join(lines)

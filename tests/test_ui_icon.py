@@ -52,7 +52,9 @@ class FakeContext:
 class TestTrayTooltipOfAlerts(unittest.TestCase):
     class Stub:
         update_icon = rt.FluxTray.update_icon
+        tray_tooltip = rt.FluxTray.tray_tooltip
         has_active_alerts = rt.FluxTray.has_active_alerts
+        music_tray_tip = lambda self: ''
         schedule_warning = None
 
         def __init__(self, alerts):
@@ -72,6 +74,60 @@ class TestTrayTooltipOfAlerts(unittest.TestCase):
         stub = self.Stub([{'hazard': 'Wind'}])
         stub.update_icon()
         stub.status_icon.set_tooltip_text.assert_called_once_with('\u26a0 Wind warning')
+
+
+class TestTrayTooltipWithMusic(unittest.TestCase):
+    class Stub:
+        update_icon = rt.FluxTray.update_icon
+        update_tray_tooltip = rt.FluxTray.update_tray_tooltip
+        tray_tooltip = rt.FluxTray.tray_tooltip
+        _tray_tooltip_text = None
+        schedule_warning = None
+        weather_data = None
+        song = ''
+
+        def __init__(self):
+            self.status_icon = mock.Mock()
+            self.render_icon = mock.Mock(return_value=None)
+            self.count = 0
+
+        total_badge_count = lambda self: self.count
+        has_active_alerts = lambda self: False
+        has_pkg_update = lambda self: False
+        music_tray_tip = lambda self: self.song
+        _should_show_weather_icon = lambda self, count: False
+
+    def test_the_song_that_plays_is_above_the_usual_text_and_the_text_is_alone_when_nothing_plays(self):
+        stub = self.Stub()
+        stub.count = 3
+        stub.update_icon()
+        stub.status_icon.set_tooltip_text.assert_called_with('3 unread')
+        stub.song = '\u266a Band - Song\nMy Mix \u00b7 2 of 3'
+        stub.update_icon()
+        stub.status_icon.set_tooltip_text.assert_called_with('\u266a Band - Song\nMy Mix \u00b7 2 of 3\n3 unread')
+
+    def test_a_warning_about_a_scheduled_action_is_still_there_below_the_song(self):
+        stub = self.Stub()
+        stub.schedule_warning = {'action': 'Suspend', 'left': 30}
+        stub.song = '\u266a Band - Song'
+        stub.update_icon()
+        stub.status_icon.set_tooltip_text.assert_called_once_with(
+            '\u266a Band - Song\nSuspend in 30 s \u2014 open the popup to cancel or snooze')
+
+    def test_a_new_song_sets_the_tooltip_alone_and_the_same_text_is_not_set_again(self):
+        stub = self.Stub()
+        stub.update_icon()
+        stub.update_tray_tooltip()
+        stub.status_icon.set_tooltip_text.assert_called_once_with('No unread items')
+        stub.song = '\u266a Band - Song'
+        stub.update_tray_tooltip()
+        stub.update_tray_tooltip()
+        self.assertEqual(stub.status_icon.set_tooltip_text.call_args_list[1].args, ('\u266a Band - Song\nNo unread items',))
+        self.assertEqual(stub.status_icon.set_tooltip_text.call_count, 2)
+        stub.song = ''  # the music stopped
+        stub.update_tray_tooltip()
+        stub.status_icon.set_tooltip_text.assert_called_with('No unread items')
+        stub.render_icon.assert_called_once()  # the icon was drawn by update_icon only
 
 
 class TestAlertIconText(unittest.TestCase):
