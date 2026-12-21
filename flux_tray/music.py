@@ -131,9 +131,7 @@ _TRAILING_GROUP = re.compile(r'\s*[(\[]([^()\[\]]*)[)\]]\s*$')
 def clean_song_title(title):
     """The name of a song without what a video's title adds to it: the `(Official Music Video)` or `[Official 4K Video]` at
     its end (a bracket group of nothing but VIDEO_NOISE_WORDS; `(feat. X)`, `(Live)` and `(Remastered 2011)` stay, they say
-    which recording it is), and, in `Publisher - Singer - Title`, the publisher: a title of exactly three parts divided by
-    ` - ` loses the first. (When the track names its artist, track_label puts it in front again, so nothing is lost.) A title
-    that would be left empty stays as it is."""
+    which recording it is). A title that would be left empty stays as it is."""
     title = (title or '').strip()
     kept = title
     while True:
@@ -142,18 +140,31 @@ def clean_song_title(title):
         if not found or not any(words) or not all(w in VIDEO_NOISE_WORDS for w in words if w):
             break
         kept = kept[:found.start()].rstrip()
-    if not kept:
-        return title
-    parts = [part.strip() for part in kept.split(' - ')]
-    if len(parts) == 3 and all(parts):
-        kept = ' - '.join(parts[1:])
-    return kept
+    return kept or title
+
+
+# What follows the dash of `Song - Live at Wembley` or `Song - 2011 Remastered Version`: a note on the recording, not a title.
+_VERSION_NOTE = re.compile(r"\b(?:remaster(?:ed)?|live|version|mix|edit|remix|mono|stereo|demo|acoustic|instrumental|unplugged|"
+                           r"session|reprise|bonus|deluxe|single|radio)\b", re.I)
+
+
+def _title_names_its_singer(title):
+    """Whether `title` is `Singer - Title`: for a video of a list yt-dlp has no artist and the app takes the channel, which for
+    a label, a VEVO channel or a fan is not the singer (`Warner Records Vault` in front of `Metallica - Nothing Else Matters`).
+    Not so when what is after the dash is a note on the recording (`Song - Live at Wembley` of the artist `Band`)."""
+    head, sep, tail = title.partition(' - ')
+    return bool(sep and head.strip() and tail.strip() and not _VERSION_NOTE.search(tail))
 
 
 def track_label(track):
-    """'Artist - Title', or the title alone; the name of the song is cleaned (see clean_song_title). The one place that says what a
-    song is called: the rows, the tooltip, the player's title, `Saved.m3u` and the name of a saved file all come from here."""
-    artist, title = split_artist_title(clean_song_title(track.get('title')), track.get('artist'))
+    """'Artist - Title', or the title alone; the name of the song is cleaned (see clean_song_title) and the channel that is not
+    the singer is left out (see _title_names_its_singer; not for a file on this computer, whose artist was read from its name).
+    The one place that says what a song is called: the rows, the tooltip, the player's title, `Saved.m3u` and the name of a
+    saved file all come from here."""
+    title, artist = clean_song_title(track.get('title')), (track.get('artist') or '').strip()
+    if artist and track.get('site') != 'local' and _title_names_its_singer(title):
+        artist = ''
+    artist, title = split_artist_title(title, artist)
     return f'{artist} - {title}' if artist else title
 
 

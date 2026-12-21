@@ -31,11 +31,11 @@ class TestRenameSavedTool(unittest.TestCase):
         self.tool = load_tool()
         db = rt.open_db(self.db_path, rt.MEDIA_MIGRATIONS)
         store = rt.MusicStore(db)
-        song = {'id': 'a', 'site': 'youtube', 'title': 'Warner Records Vault - Band - Song (Official Music Video)', 'artist': '',
+        song = {'id': 'a', 'site': 'youtube', 'title': 'Band - Song (Official Music Video)', 'artist': 'Warner Records Vault',
                 'duration': 200.0, 'url': 'https://media.example/a'}
         store.merge(MIX, 'Old Title', [song], 1000)
         store.save(song, 'Old Title', 1000)
-        self.old = os.path.join(self.music, 'Old Title', f"{song['title']}.webm")
+        self.old = os.path.join(self.music, 'Old Title', 'Warner Records Vault - Band - Song (Official Music Video).webm')
         os.makedirs(os.path.dirname(self.old))
         open(self.old, 'wb').write(b'x')
         store.set_saved_file('youtube', 'a', self.old)

@@ -526,7 +526,7 @@ class TestSavingSongs(MusicUiCase):
         self.assertEqual(self.stub.music_tray_tip().splitlines()[-1], '\u2665 saved')
 
     def test_a_song_with_a_messy_title_is_saved_under_its_clean_name(self):
-        self.read(tracks=[track('a', 'Warner Records Vault - Band - Song (Official Music Video)')])
+        self.read(tracks=[{**track('a', 'Band - Song (Official Music Video)'), 'artist': 'Warner Records Vault'}])
         self.heart('a')
         base = os.path.join(self.dir, 'My Mix', 'Band - Song')
         self.assertEqual(self.downloads, [('https://media.example/a', base, ['--x'])])

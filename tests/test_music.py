@@ -338,8 +338,8 @@ class TestRenamingSavedSongs(MusicCase):
         self.assertEqual(self.store.saved_song('youtube', 'a')['playlist'], 'Old Title')
 
     def test_apply_moves_the_file_tells_the_store_removes_the_emptied_folder_and_writes_saved_m3u_again(self):
-        self.read('Warner Records Vault - Band - Song (Official Music Video)', 'Other - Tune')
-        old_a = self.saved('a', 'Warner Records Vault - Band - Song (Official Music Video)')
+        self.read('Band - Song (Official Music Video)', 'Other - Tune')
+        old_a = self.saved('a', 'Band - Song (Official Music Video)')
         old_b = self.saved('b', 'Other - Tune')
         moves = rt.rename_saved_songs(self.store, self.dir, self.SOURCES, apply=True)
         new_a, new_b = (os.path.join(self.dir, 'New Name', name) for name in ('Band - Song.webm', 'Other - Tune.webm'))
@@ -409,8 +409,8 @@ class TestRenamingSavedSongs(MusicCase):
 
 
 class TestTheNameOfASong(unittest.TestCase):
-    def label(self, title, artist=''):
-        return rt.track_label({'title': title, 'artist': artist})
+    def label(self, title, artist='', site='youtube'):
+        return rt.track_label({'title': title, 'artist': artist, 'site': site})
 
     def test_the_titles_of_the_owners_saved_songs_lose_what_the_video_adds(self):
         for title, name in (
@@ -419,10 +419,11 @@ class TestTheNameOfASong(unittest.TestCase):
                 ('Nirvana - Smells Like Teen Spirit (Official Music Video)', 'Nirvana - Smells Like Teen Spirit'),
                 ("Coolio - Gangsta's Paradise (feat. L.V.) [Official 4K Music Video]", "Coolio - Gangsta's Paradise (feat. L.V.)"),
                 ('Fugees - Killing Me Softly With His Song (Official Video)', 'Fugees - Killing Me Softly With His Song'),
-                ('Warner Records Vault - Metallica - Nothing Else Matters (Official Music Video)', 'Metallica - Nothing Else Matters'),
+                ('Metallica - Nothing Else Matters (Official Music Video)', 'Metallica - Nothing Else Matters'),
                 ("No Doubt - Don't Speak (Official 4K Music Video)", "No Doubt - Don't Speak")):
             with self.subTest(title):
-                self.assertEqual(self.label(title), name)
+                self.assertEqual(self.label(title), name)  # the title alone, as a list gives it
+                self.assertEqual(self.label(title, title.split(' - ')[0]), name)  # with the channel, which is the singer's
 
     def test_a_group_that_says_which_recording_it_is_stays(self):
         for title in ('Band - Song (feat. Guest)', 'Band - Song (Live)', 'Band - Song (Remastered 2011)', 'Band - Song [Acoustic]',
@@ -440,26 +441,40 @@ class TestTheNameOfASong(unittest.TestCase):
         self.assertEqual(self.label('(Official Video)'), '(Official Video)')
         self.assertEqual(self.label('Song ()'), 'Song ()')
 
-    def test_the_publisher_goes_from_a_title_of_exactly_three_parts(self):
-        self.assertEqual(self.label('Warner Records Vault - Metallica - Nothing Else Matters'), 'Metallica - Nothing Else Matters')
-        self.assertEqual(self.label('Metallica - Nothing Else Matters'), 'Metallica - Nothing Else Matters')
+    def test_a_channel_that_is_not_the_singer_is_not_put_in_front_of_a_title_that_names_the_singer(self):
+        # yt-dlp has no artist for a video of a list: the app takes the channel, and a label, a VEVO channel or a
+        # fan's channel is in front of `Artist - Title` (the owner's `Warner Records Vault - Metallica - Nothing Else Matters`)
+        self.assertEqual(self.label('Metallica - Nothing Else Matters (Official Music Video)', 'Warner Records Vault'),
+                         'Metallica - Nothing Else Matters')
+        self.assertEqual(self.label('Nirvana - Smells Like Teen Spirit (Official Music Video)', 'NirvanaVEVO'),
+                         'Nirvana - Smells Like Teen Spirit')
+        self.assertEqual(self.label('Guns N\' Roses - Welcome To The Jungle', 'Guns N\u2019 Roses'), 'Guns N\' Roses - Welcome To The Jungle')
+
+    def test_the_artist_stays_in_front_of_a_title_that_has_no_singer_in_it(self):
+        self.assertEqual(self.label('Creep', 'Radiohead'), 'Radiohead - Creep')
+        self.assertEqual(self.label('Creep (Official Video)', 'Radiohead'), 'Radiohead - Creep')
+        self.assertEqual(self.label('Radiohead - Creep', 'Radiohead'), 'Radiohead - Creep')  # not said twice
+
+    def test_the_artist_stays_when_the_dash_of_the_title_is_the_titles_own(self):
+        self.assertEqual(self.label('Wish You Were Here - 2011 Remastered Version', 'Pink Floyd'), 'Pink Floyd - Wish You Were Here - 2011 Remastered Version')
+        self.assertEqual(self.label('Song - Live at Wembley', 'Band'), 'Band - Song - Live at Wembley')
+        self.assertEqual(self.label('Song - Radio Edit', 'Band'), 'Band - Song - Radio Edit')
+
+    def test_a_file_on_this_computer_keeps_the_artist_it_was_read_with(self):
+        # read_local split `Artist - Title - Something` at the first dash: the title that is kept has the dash in it
+        self.assertEqual(self.label('Title - Something Else', 'Artist', site='local'), 'Artist - Title - Something Else')
+
+    def test_a_title_of_three_parts_is_left_alone(self):
+        self.assertEqual(self.label('A - B - C'), 'A - B - C')
+        self.assertEqual(self.label('Band - Song - Live at X'), 'Band - Song - Live at X')
         self.assertEqual(self.label('A - B - C - D'), 'A - B - C - D')
-        self.assertEqual(self.label('Just a title'), 'Just a title')
-
-    def test_the_artist_a_track_names_is_never_taken_for_the_publisher(self):
-        self.assertEqual(self.label('Band - Song - Live at X', 'Band'), 'Band - Song - Live at X')
-        self.assertEqual(self.label('Warner Records Vault - Metallica - Nothing Else Matters', 'Metallica'), 'Metallica - Nothing Else Matters')
-
-    def test_without_an_artist_the_first_of_three_parts_is_the_publisher_even_when_it_is_not(self):
-        # the plain rule: the owner's titles have the publisher first; a guard on the uploader's name is the better one (BACKLOG)
-        self.assertEqual(self.label('Band - Song - Live at X'), 'Song - Live at X')
 
     def test_only_a_plain_dash_divides_a_title(self):
         self.assertEqual(self.label('Artist \u2013 Title (Official Video)'), 'Artist \u2013 Title')
         self.assertEqual(self.label('Artist | Title | More'), 'Artist | Title | More')
 
     def test_the_clean_name_is_the_file_name_and_the_line_of_saved_m3u_while_a_file_that_is_there_keeps_its_name(self):
-        song = track('a', 'Warner Records Vault - Band - Song (Official Music Video)', duration=215)
+        song = {**track('a', 'Band - Song (Official Music Video)', duration=215), 'artist': 'Warner Records Vault'}
         self.assertEqual(rt.saved_basepath('/music', 'My Mix', song), os.path.join('/music', 'My Mix', 'Band - Song'))
         with tempfile.TemporaryDirectory() as root:
             old = os.path.join(root, 'My Mix', 'Warner Records Vault - Band - Song (Official Music Video).webm')
