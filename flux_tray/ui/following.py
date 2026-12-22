@@ -128,8 +128,26 @@ class FollowingMixin:
                     self.note_request_failure()
             else:
                 self.library_errors.pop(key, None)
+        self._find_favourite_films(wanted - {item['key'] for item in items})
         GLib.idle_add(self._refresh_library_rows, True)
         self._plan_library_downloads()
+
+    def _find_favourite_films(self, keys):
+        """Looks up on the sites each of these favourite films (not tracked: they are in Seen) that nothing is kept of, so
+        that it can be downloaded."""
+        store = self.library
+        for key in sorted(keys):
+            title = store.title(key)
+            if not title or title['type'] != 'movie' or store.episodes(key):
+                continue
+            try:
+                self._replay_find(key, title)
+            except Exception as error:  # asked again at the next check
+                _log(f'library: {title["title"]}: {describe_media_error(error)}')
+                if not isinstance(error, (NoProvider, ValueError)):
+                    self.note_request_failure()
+            if not store.is_favourite(key):  # the heart came off meanwhile
+                store.forget(key)
 
     def _follow_title(self, item, token, interval):
         """What one pass does for one tracked title. Returns how many episodes are new."""
@@ -202,17 +220,43 @@ class FollowingMixin:
         return bool(episode['video']) and os.path.exists(episode['video'])
 
     def _plan_library_downloads(self):
-        """Queues the next episode to watch of every favourite that is tracked, that a site lists and that is not on disk,
-        counted from the one that is playing when there is one. Nothing else is downloaded: the rest is streamed."""
-        jobs, favourites = [], self.library.favourite_keys()
-        for key in self.library.watch_keys():
-            if key not in favourites:
-                continue
-            for episode in self.library.next_unwatched(key, 1, playing_media_episode(key)):
-                if not self._library_file_ready(episode) and (key, episode['id']) not in self._library_by_hand:
-                    jobs.append(self._library_job(key, episode['id']))
+        """Queues what of the favourites is not on disk: a film's file, watched or not, in Watch or in Seen; a tracked
+        show's next episode to watch, counted from the one that is playing when there is one. The tracked ones come first.
+        Nothing else is downloaded: the rest is streamed."""
+        store, jobs = self.library, []
+        favourites = store.favourite_keys()
+        tracked = [key for key in store.watch_keys() if key in favourites]
+        for key in tracked + sorted(favourites.difference(tracked)):
+            if (store.title(key) or {}).get('type') == 'movie':
+                wanted = store.episodes(key)[:1]
+            else:
+                wanted = store.next_unwatched(key, 1, playing_media_episode(key)) if key in tracked else []
+            jobs += [self._library_job(key, episode['id']) for episode in wanted
+                     if not self._library_file_ready(episode) and (key, episode['id']) not in self._library_by_hand]
         if jobs:
             self.library_queue.enqueue(jobs)
+
+    def _drop_library_downloads(self, key):
+        """The heart came off: what is queued or running for the title stops, what an unfinished download left is removed
+        and the saved files go to the Trash."""
+        store = self.library
+        self.library_queue.cancel_group(key)
+        self._library_forget_by_hand(key)
+        name, names = self._library_names(key)
+        root = load_media_settings()['path']
+        for episode in store.episodes(key):
+            self._remove_partial_files(episode_basepath(root, name, episode, store.taken_paths(key, episode['id']), names=names))
+        gone = [episode_id for episode_id, files in store.files_of(key) if self._trash_episode_files(files)]
+        if gone:
+            store.clear_files(key, gone)
+
+    @staticmethod
+    def _remove_partial_files(base):
+        for path in partial_files(base):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
 
     def _library_job(self, key, episode_id):
         return DownloadJob((key, episode_id), lambda control: self._download_library_episode(key, episode_id, control), key)
@@ -227,7 +271,7 @@ class FollowingMixin:
         file behind when it was cancelled (a failed one keeps them, so the next try carries on)."""
         store = self.library
         episode = store.episode(key, episode_id)
-        if episode is None:
+        if episode is None or self._library_file_ready(episode):  # (queued again while a stopped run of it still finished)
             return
         name, names = self._library_names(key)
         root, taken = load_media_settings()['path'], store.taken_paths(key, episode_id)
@@ -244,14 +288,12 @@ class FollowingMixin:
                                                          screen=media_target_size()))
         except Exception as error:
             if isinstance(error, DownloadCancelled) or control.cancelled():
-                for path in partial_files(base):
-                    try:
-                        os.remove(path)
-                    except OSError:
-                        pass
+                self._remove_partial_files(base)
             raise
         self._library_by_hand.discard((key, episode_id))
         store.set_file(key, episode_id, saved['video'], saved['subs'])
+        if not store.is_favourite(key) and self._trash_episode_files(saved):  # the heart came off as the last of it arrived
+            store.clear_files(key, [episode_id])
 
     def _library_files_from_browser(self, key, episode_id, request, control):
         """What a provider's browser request comes to: a window opens on its player and the owner presses play (docs/
@@ -282,10 +324,6 @@ class FollowingMixin:
     def _library_forget_by_hand(self, key):
         """A title that is not tracked any more has no episode that waits for a click."""
         self._library_by_hand.difference_update([entry for entry in tuple(self._library_by_hand) if entry[0] == key])  # (in place: a download thread may add)
-
-    def _library_downloading(self, key):
-        return any(k[0] == key and status.get('state') in ('queued', 'downloading')
-                   for k, status in self.library_queue.states().items())
 
     # ---- playing and remembering --------------------------------------------------
 
@@ -589,8 +627,9 @@ class FollowingMixin:
         """A click on a favourite film's row in Seen (docs/FAVOURITES-PLAN.md, F2): the film is played from where it comes
         from, as a stream, not from a file. The work is in a thread (`_replay`); the row says `Looking…` while it goes on
         and one sentence if it fails. False, and nothing done, when the film is being looked for already."""
-        if key in self._library_replaying:
-            return False
+        if key in self._library_replaying or any(k[0] == key and status.get('browser')
+                                                 for k, status in self.library_queue.states().items()):
+            return False  # (its download has a browser window up: a click must not open a second one)
         self._library_replaying.add(key)
         self._replay_say(key, REPLAY_LOOKING)
         threading.Thread(target=self._replay_thread, args=(key,), daemon=True).start()
@@ -893,7 +932,8 @@ class FollowingMixin:
         title = store.title(key)
         playing = playing_media_episode(key)  # what is playing is what the row says, not the next one nobody has watched
         episode = (store.episode(key, playing) if playing else None) or next(iter(store.next_unwatched(key, 1)), None)
-        state = self.library_queue.state((key, episode['id'])) if episode else None
+        # (no download is told for a title that is not a favourite: one that was stopped may still be winding down)
+        state = self.library_queue.state((key, episode['id'])) if episode and store.is_favourite(key) else None
         if state and state.get('state') == 'failed' and (key, episode['id']) in self._library_by_hand:
             state['by_hand'] = True  # not retried by the next check: the row says a click does it
         return watch_row_view(

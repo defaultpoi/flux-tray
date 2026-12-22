@@ -266,25 +266,35 @@ class LibraryMixin(FollowingMixin):
 
     def library_stop(self, key):
         """Stop tracking: the title goes to Seen, as a title the old stack stopped tracking did. What it was downloading
-        is stopped; the files and the episodes it has stay, for when it is tracked again."""
+        is stopped, unless it is a favourite film (saved in Seen too); the files and the episodes it has stay, for when it
+        is tracked again."""
         self.library.mark(key, 'seen', time.time())
-        self.library_queue.cancel_group(key)
-        self._library_forget_by_hand(key)
+        title = self.library.title(key)
+        if not (self.library.is_favourite(key) and title and title['type'] == 'movie'):
+            self.library_queue.cancel_group(key)
+            self._library_forget_by_hand(key)
 
     def library_set_favourite(self, key, on):
-        """The heart of a film (Watch and Seen): a favourite, or not any more. Taking the heart off a film that is in Seen and
-        has no file leaves nothing of it but the mark: what was kept for replaying it goes (left, the film tracked again
-        would be in neither Watch nor Track, its one episode being watched). A film that has files, or is not in Seen, loses
-        the heart and nothing else."""
+        """The heart of a film (Watch and Seen). On: it is downloaded, from now on (a film nothing is kept of is looked for
+        on the sites first). Off: the download stops and its files go to the Trash; a watched film in Seen then leaves
+        nothing but the mark, so what was kept for replaying it goes too (left, the film tracked again would be in neither
+        Watch nor Track, its one episode being watched)."""
         store = self.library
         if on:
-            return store.set_favourite(key, time.time())
-        store.clear_favourite(key)
-        marked = store.mark_of(key)
-        if marked and marked['state'] == 'seen' and not store.files_of(key) and not self._library_downloading(key):
-            unwatched, _new, listed = store.counts(key)
-            if listed and not unwatched:
-                store.forget(key)
+            if not store.set_favourite(key, time.time()):
+                return False
+            self._plan_library_downloads()
+            if not store.episodes(key):
+                self.start_library_follow()
+        else:
+            store.clear_favourite(key)
+            self._drop_library_downloads(key)
+            marked = store.mark_of(key)
+            if marked and marked['state'] == 'seen' and not store.files_of(key):
+                unwatched, _new, listed = store.counts(key)
+                if listed and not unwatched:
+                    store.forget(key)
+        GLib.idle_add(self._refresh_library_rows)
         return True
 
     # ---- keeping the rows in line ---------------------------------------------------
@@ -984,12 +994,12 @@ class LibraryAccordion:
     @staticmethod
     def _show_heart(button, favourite):
         button.set_label('\u2665' if favourite else '\u2661')
-        button.set_tooltip_text('A favourite: click to take the heart off' if favourite else 'Click to make this film a favourite')
+        button.set_tooltip_text('A favourite: click to take the heart off and move its file to the Trash' if favourite
+                                else 'Click to make this film a favourite and download it')
 
     def _on_heart_clicked(self, button, key):
-        """Turns the heart: a favourite is a flag on the film, so nothing else about it changes (a favourite that is taken off
-        a film in Seen with no file goes with what was kept to replay it, see `library_set_favourite`). Seen's list of
-        favourites is made again at once, because a film leaves it."""
+        """Turns the heart (see `library_set_favourite`). Seen's list of favourites is made again at once, because a film
+        leaves it."""
         favourite = not self.parent.library.is_favourite(key)
         self.parent.library_set_favourite(key, favourite)
         self._show_heart(button, self.parent.library.is_favourite(key))

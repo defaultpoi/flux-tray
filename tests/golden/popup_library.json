@@ -2564,7 +2564,7 @@
                    ],
                    "sensitive": true,
                    "text": "♡",
-                   "tooltip": "Click to make this film a favourite",
+                   "tooltip": "Click to make this film a favourite and download it",
                    "type": "Button",
                    "visible": true
                   }
@@ -3748,7 +3748,7 @@
                    ],
                    "sensitive": true,
                    "text": "♡",
-                   "tooltip": "Click to make this film a favourite",
+                   "tooltip": "Click to make this film a favourite and download it",
                    "type": "Button",
                    "visible": true
                   }

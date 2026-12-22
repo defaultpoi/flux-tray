@@ -572,6 +572,7 @@ class TestTheWatchAndTrackTabs(LibraryCase):
         self.assertEqual(show.get_child().popover_data, {'type': 'library', 'key': 'tv:5'})
 
     def test_a_row_that_is_downloading_shows_the_percent_in_place_without_being_made_again(self):
+        self.db.run("INSERT INTO lib_favourites (key, added) VALUES ('tv:5', 1.0)")  # (only a favourite is told of a download)
         self.accordion.refresh()
         film, show = self.watch_rows()
         with mock.patch.object(self.stub.library_queue, 'state', side_effect=lambda key: {'state': 'downloading', 'percent': 42}
@@ -2002,7 +2003,7 @@ class TestFavouriteFilmsInThePopup(LibraryCase):
         self.assertTrue(self.store.is_favourite('movie:1'))
         self.assertEqual(self.heart_of(row), '\u2665')
         self.assertEqual(self.store.mark_of('movie:1')['state'], 'seen')
-        self.stub.start_library_follow.assert_not_called()
+        self.stub.start_library_follow.assert_called_once_with()  # nothing is kept of it: the sites are asked, to download it
         self.assertEqual(self.seen_titles(), ['Alpha', 'Foxtrot', 'Mike', 'Zulu'])
 
     def test_a_click_on_the_row_of_a_favourite_replays_the_film_and_one_on_any_other_row_tracks_the_film(self):
@@ -2203,16 +2204,12 @@ class TestTakingTheHeartOffAFilmInSeen(LibraryCase):
         self.store.mark('movie:4', 'track', 6.0)
         self.assertEqual(self.store.track_count(), 1)  # in Track, where a film no site has yet is
 
-    def test_a_film_with_a_file_keeps_it_all_for_when_it_is_tracked_again(self):
+    def test_a_file_that_could_not_be_trashed_keeps_it_all(self):
         self.store.set_file('movie:4', self.episode, '/films/delta.mp4')
-        self.stub.library_set_favourite('movie:4', False)
+        with mock.patch.object(self.stub, '_trash_episode_files', return_value=False):
+            self.stub.library_set_favourite('movie:4', False)
         self.assertFalse(self.store.is_favourite('movie:4'))
         self.assertEqual((self.store.counts('movie:4')[2], self.store.page_title('movie:4')), (1, 'Delta'))
-
-    def test_a_film_that_is_being_downloaded_keeps_its_episode(self):
-        with mock.patch.object(self.stub, '_library_downloading', return_value=True):
-            self.stub.library_set_favourite('movie:4', False)
-        self.assertEqual(self.store.counts('movie:4')[2], 1)
 
     def test_a_film_that_is_not_watched_keeps_its_episode(self):
         self.store.mark_unwatched('movie:4', self.episode)

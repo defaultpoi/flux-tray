@@ -938,6 +938,83 @@ class TestFilms(FollowingCase):
         self.assertEqual(self.store.mark_of(show)['state'], 'track')
 
 
+class TestTheHeartOfAFilm(FollowingCase):
+    """docs/FAVOURITE-SAVE-PLAN.md, S2: the heart downloads the film at the click; taking it off stops that and trashes it."""
+
+    def setUp(self):
+        super().setUp()
+        self.site = FileSite({'/d.mp4': b'the film'})
+        self.addCleanup(self.site.close)
+        self.film = self.track('movie', 4, 'Delta')
+        self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta', [film_episode()])},
+                          resolve=lambda e: {'video': {'url': self.site.base + '/d.mp4', 'ext': '.mp4'}, 'subs': []})
+        with mock.patch.object(self.stub, '_plan_library_downloads'):
+            self.follow()
+        self.stub._trash_episode_files = mock.Mock(side_effect=self.trash)
+        self.path = os.path.join(self.dir, 'Delta', 'Delta - Delta.mp4')
+
+    def trash(self, files):
+        if os.path.exists(files['video']):
+            os.remove(files['video'])
+        return True
+
+    def heart(self, on):
+        self.stub.library_set_favourite(self.film, on)
+        self.settle()
+
+    def video(self):
+        return self.store.episode(self.film, FILM_PAGE)['video']
+
+    def test_the_click_downloads_it_and_a_second_takes_the_file_away(self):
+        self.heart(True)
+        self.assertEqual(self.video(), self.path)
+        self.assertTrue(os.path.exists(self.path))
+        self.heart(False)
+        self.assertIsNone(self.video())
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_the_heart_taken_off_stops_the_job_drops_the_partial_file_and_forgets_the_browser_window(self):
+        os.makedirs(os.path.dirname(self.path))
+        open(self.path + '.part', 'wb').close()
+        self.favourite(self.film)
+        self.stub._library_by_hand.add((self.film, FILM_PAGE))
+        with mock.patch.object(self.stub.library_queue, 'cancel_group') as cancel:
+            self.stub.library_set_favourite(self.film, False)
+        cancel.assert_called_once_with(self.film)
+        self.assertFalse(os.path.exists(self.path + '.part'))
+        self.assertEqual(self.stub._library_by_hand, set())
+
+    def test_a_download_that_ends_after_the_heart_came_off_leaves_no_file(self):
+        self.stub.library_queue.enqueue([self.stub._library_job(self.film, FILM_PAGE)])  # (no heart: as one that just lost it)
+        self.settle()
+        self.assertIsNone(self.video())
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_a_favourite_in_seen_with_nothing_kept_is_found_and_downloaded_by_the_check(self):
+        self.favourite(self.film)
+        self.store.mark(self.film, 'seen', 9.0)
+        self.store.forget(self.film)
+        self.follow()
+        self.settle()
+        self.assertEqual(self.video(), self.path)
+
+    def test_stopping_to_track_a_favourite_film_keeps_its_download(self):
+        self.favourite(self.film)
+        with mock.patch.object(self.stub.library_queue, 'cancel_group') as cancel:
+            self.stub.library_stop(self.film)
+        cancel.assert_not_called()
+
+    def test_a_replay_does_not_open_a_second_browser_window(self):
+        with mock.patch.object(self.stub.library_queue, 'states', return_value={(self.film, FILM_PAGE): {'browser': 'waiting'}}):
+            self.assertFalse(self.stub.replay_favourite(self.film))
+
+    def test_the_row_of_a_film_that_is_no_favourite_says_nothing_of_a_job_that_is_winding_down(self):
+        with mock.patch.object(self.stub.library_queue, 'state', return_value={'state': 'downloading', 'percent': 42}):
+            self.assertEqual(self.stub.library_row_view(self.film, (1, 0, 1))[2], 'stream')
+            self.favourite(self.film)
+            self.assertEqual(self.stub.library_row_view(self.film, (1, 0, 1))[2], '42%')
+
+
 class TestReplayingAFavourite(FollowingCase):
     """docs/FAVOURITES-PLAN.md, F2: a favourite film in Seen is played again from its site, as a stream, from what is kept of its
     way there. `play_stream` and the version pick are mocks here (their real runs are in test_playback and test_hls)."""
