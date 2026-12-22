@@ -1347,7 +1347,7 @@ class TestWhatThePopupAsks(LibraryCase):
 
     def test_the_app_has_the_library_in_its_bases_and_its_tables_in_the_file(self):
         self.assertTrue(issubclass(rt.FluxTray, rt.LibraryMixin))
-        self.assertEqual(len(rt.LIBRARY_MIGRATIONS), 5)  # titles and marks, what following keeps, the language, the favourites, no grace
+        self.assertEqual(len(rt.LIBRARY_MIGRATIONS), 6)  # titles and marks, what following keeps, the language, the favourites, no grace, the watched time
         self.assertTrue(all(name in rt.LIBRARY_MIGRATIONS[0] for name in ('lib_titles', 'lib_marks', 'lib_queue')))
         self.assertTrue(all(name in rt.LIBRARY_MIGRATIONS[1] for name in ('lib_follow', 'lib_episodes')))
         self.assertIn('lang', rt.LIBRARY_MIGRATIONS[2])
@@ -2163,6 +2163,30 @@ class TestFavouriteFilmsInThePopup(LibraryCase):
         self.choose_hearts()
         self.accordion._seen_view_buttons['all'].set_active(True)
         self.assertEqual((self.seen_titles(), self.accordion.seen_count.get_text()), (['Alpha', 'Foxtrot', 'Mike', 'Zulu'], ''))
+
+    def test_last_watched_puts_a_replayed_favourite_first_and_is_kept(self):
+        self.store.set_favourite('movie:6', self.now)
+        self.store.note_play('movie:6', self.now)
+        self.store.set_favourite('movie:1', self.now)
+        self.store.note_play('movie:1', self.now - 100)
+        self.accordion._seen_sort_buttons['watched'].set_active(True)
+        self.assertEqual(self.seen_titles(), ['Zulu', 'Alpha', 'Foxtrot', 'Mike'])
+        again = rt.LibraryAccordion(self.stub)
+        again.build()
+        self.assertTrue(again._seen_sort_buttons['watched'].get_active())
+        self.accordion._seen_sort_buttons['az'].set_active(True)
+        self.assertEqual(self.seen_titles(), ['Alpha', 'Foxtrot', 'Mike', 'Zulu'])
+
+    def test_the_order_switch_is_not_shown_with_the_favourites(self):
+        switch = self.accordion._seen_sort_switch
+        self.assertEqual([b.get_label() for b in self.accordion._seen_sort_buttons.values()], ['A\u2013Z', 'Last watched'])
+        self.accordion.seen_page.show_all()
+        self.assertTrue(switch.get_visible())
+        self.choose_hearts()
+        self.accordion.seen_page.show_all()  # (the popup does this: it must not bring the switch back)
+        self.assertFalse(switch.get_visible())
+        self.accordion._seen_view_buttons['all'].set_active(True)
+        self.assertTrue(switch.get_visible())
 
     def test_with_no_favourite_the_list_says_so(self):
         self.choose_hearts()

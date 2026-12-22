@@ -123,6 +123,13 @@ LIBRARY_MIGRATIONS = (
         AND title NOT IN (SELECT key FROM lib_favourites);
     DELETE FROM lib_follow WHERE remove_at IS NOT NULL AND key NOT IN (SELECT key FROM lib_favourites);
     """,
+    # When a title was last watched, for Seen's order (FAVOURITE-SAVE-PLAN, S4). A tracked title gets what its episodes
+    # say; one that is in Seen already has no time.
+    """
+    ALTER TABLE lib_marks ADD COLUMN watched REAL;
+    UPDATE lib_marks SET watched = (SELECT MAX(played) FROM lib_episodes e WHERE e.title = lib_marks.key AND e.played > 0)
+        WHERE state = 'track';
+    """,
 )
 
 CATALOG_MAX_AGE = 6 * 3600  # a catalog is read again when it is older than this (seconds)
@@ -291,6 +298,7 @@ def discover_item(row, genres, today):
 
 FIND_KINDS = (('all', 'All'), ('movie', 'Movies'), ('series', 'Series'))
 SEEN_VIEWS = (('all', 'All'), ('favourites', '\u2665'))  # the switch above Seen: every title, or the favourite films
+SEEN_SORTS = (('az', 'A\u2013Z'), ('watched', 'Last watched'))  # the order of Seen's All
 FIND_STARS = (6, 7, 7.5, 8)  # the minimums of stars the Find filter offers
 FIND_SORTS = (('chart', 'Chart order'), ('stars', 'Stars ↓'))  # the order of Find's list: the catalog's own, or the most stars first
 
@@ -660,12 +668,15 @@ class LibraryStore:
         row = self.db.one('SELECT state, start_season, start_episode FROM lib_marks WHERE key = ?', (key,))
         return None if row is None else {'state': row['state'], 'start': _start_of(row)}
 
-    def marked(self, state):
-        """The titles marked `state`: `track` the one marked last first, `seen` in alphabetical order. Rows with `start`."""
-        rows = self.db.all(f'SELECT {_ROW_COLUMNS}, m.start_season, m.start_episode, m.changed FROM lib_marks m '
+    def marked(self, state, last_watched=False):
+        """The titles marked `state`: `track` the one marked last first, `seen` in alphabetical order, or with
+        `last_watched` the one watched last first and then those with no such time, alphabetically. Rows with `start`."""
+        rows = self.db.all(f'SELECT {_ROW_COLUMNS}, m.start_season, m.start_episode, m.changed, m.watched FROM lib_marks m '
                            'JOIN lib_titles t ON t.key = m.key WHERE m.state = ? ORDER BY m.changed DESC, t.key', (state,))
         if state == 'seen':
             rows = sorted(rows, key=lambda r: (alphabetical(r['title']), r['year'], r['key']))
+        if last_watched:  # (a stable sort: equal times and no time keep the order they had)
+            rows = sorted(rows, key=lambda r: (r['watched'] is None, -(r['watched'] or 0)))
         return rows
 
     def marked_count(self, state):
@@ -708,7 +719,11 @@ class LibraryStore:
 
     def note_play(self, key, when):
         """A favourite was played (a replay started): when, and one more time. False for a title that is not a favourite."""
-        return self.db.run('UPDATE lib_favourites SET last_played = ?, plays = plays + 1 WHERE key = ?', (when, key)) > 0
+        with self.db.transaction():
+            if not self.db.run('UPDATE lib_favourites SET last_played = ?, plays = plays + 1 WHERE key = ?', (when, key)):
+                return False
+            self.db.run('UPDATE lib_marks SET watched = ? WHERE key = ?', (when, key))
+        return True
 
     # -- the queue list
 
@@ -890,14 +905,24 @@ class LibraryStore:
         row = self.db.one('SELECT * FROM lib_episodes WHERE title = ? AND played > 0 ORDER BY played DESC LIMIT 1', (key,))
         return _lib_episode(row) if row else None
 
-    def mark_watched(self, key, episode_id, when):
-        self.db.run('UPDATE lib_episodes SET played = ?, new = 0, resume = NULL WHERE title = ? AND id = ?',
-                    (when, key, episode_id))
+    def mark_watched(self, key, episode_id, when, viewed=True):
+        """An episode is watched. `viewed=False`: it is only kept as such, nobody watched it now (no `watched` time)."""
+        with self.db.transaction():
+            self.db.run('UPDATE lib_episodes SET played = ?, new = 0, resume = NULL WHERE title = ? AND id = ?',
+                        (when, key, episode_id))
+            if viewed:
+                self.db.run('UPDATE lib_marks SET watched = ? WHERE key = ?', (when, key))
 
     def mark_unwatched(self, key, episode_id):
-        """Puts a watched episode back. True when it was watched."""
-        return self.db.run('UPDATE lib_episodes SET played = NULL WHERE title = ? AND id = ? AND played IS NOT NULL',
-                           (key, episode_id)) > 0
+        """Puts a watched episode back. True when it was watched. The title was last watched when the latest of the
+        other episodes was."""
+        with self.db.transaction():
+            if not self.db.run('UPDATE lib_episodes SET played = NULL WHERE title = ? AND id = ? AND played IS NOT NULL',
+                               (key, episode_id)):
+                return False
+            self.db.run('UPDATE lib_marks SET watched = (SELECT MAX(played) FROM lib_episodes WHERE title = ? AND played > 0) '
+                        'WHERE key = ?', (key, key))
+        return True
 
     def set_resume(self, key, episode_id, seconds):
         """Where playback of an episode stopped; None forgets it."""

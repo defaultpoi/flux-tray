@@ -11,7 +11,7 @@ import time
 from ..config import leftover_media_settings, load_catalog_sources, load_media_settings, omdb_daily_limit, queue_list_id, tmdb_key
 from ..gi_env import Gdk, GLib, Gtk, Pango
 from ..library import (
-    FIND_KINDS, FIND_SORTS, FIND_STARS, GENRES_MAX_AGE, OMDB_PASS_MAX, SEARCH_CATALOG, SEEN_VIEWS, TMDB_ATTRIBUTION, FindFilter,
+    FIND_KINDS, FIND_SORTS, FIND_STARS, GENRES_MAX_AGE, OMDB_PASS_MAX, SEARCH_CATALOG, SEEN_SORTS, SEEN_VIEWS, TMDB_ATTRIBUTION, FindFilter,
     catalog_due,
     check_start, details_due, details_stale, discover_item, favourite_line, find_genres, hover_meta, is_kind, omdb_limit_notice,
     omdb_reserve, queue_snapshot, search_notice, start_label, today,
@@ -453,7 +453,8 @@ class LibraryAccordion:
     built: a popup that is built with it closed asks the store for counts only. Above Find's list is a bar: a switch of
     the kind (All, Movies, Series) and a Filter button (a genre, a minimum of stars); what they say is the app's
     `find_filter`, and the counts of the tab and the header stay the whole list's. Above Seen's list is a switch, All or the
-    favourite films (`\u2665`), kept by the app as `seen_view`; the films of Watch and of Seen
+    favourite films (`\u2665`), kept by the app as `seen_view`; beside it, while All is listed, its order, A\u2013Z or
+    Last watched, kept as `seen_sort`; the films of Watch and of Seen
     and the shows of Watch and of Track have a heart that makes them favourites."""
 
     def __init__(self, parent):
@@ -466,6 +467,8 @@ class LibraryAccordion:
             parent.track_kind = 'all'
         if not hasattr(parent, 'seen_view'):
             parent.seen_view = 'all'
+        if not hasattr(parent, 'seen_sort'):
+            parent.seen_sort = 'az'
         self.revealer = None
         self.notebook = None
         self.header_button = None
@@ -478,6 +481,8 @@ class LibraryAccordion:
         self.track_count = None
         self.seen_page = None  # the bar and the scroller of Seen
         self._seen_view_buttons = {}
+        self._seen_sort_buttons = {}
+        self._seen_sort_switch = None
         self.seen_count = None
         self.dismissed_scroller = None
         self.track_scroller = None
@@ -904,7 +909,7 @@ class LibraryAccordion:
         self._update_tab_counts()
 
     def _refresh_dismissed_tab(self):
-        """Seen: every title in alphabetical order, or, with the heart of the switch, the favourite films, the one replayed
+        """Seen: every title in alphabetical order or the one watched last first (`seen_sort`), or, with the heart of the switch, the favourite films, the one replayed
         least recently first, each saying how often and when it was played. A film has a heart."""
         self._clear_listbox(self.dismissed_listbox)
         store = self.parent.library
@@ -922,7 +927,7 @@ class LibraryAccordion:
                 self.dismissed_listbox.add(self._notice_row('No favourite film is in Seen yet: click the \u2661 of a film.'))
         else:
             shown = total
-            for data in store.marked('seen'):
+            for data in store.marked('seen', last_watched=self.parent.seen_sort == 'watched'):
                 self.dismissed_listbox.add(self._seen_row(data))
         self.dismissed_listbox.show_all()
         self._update_seen_bar(shown, total)
@@ -960,10 +965,17 @@ class LibraryAccordion:
         return row
 
     def _build_seen_bar(self):
-        """The bar above Seen's list: the switch All | \u2665 and, while it narrows the list, `1 of 3`."""
+        """The bar above Seen's list: the switch All | \u2665, the order of All, and while the first narrows the list
+        `1 of 3`. The list of favourites has its own order, so it shows no order switch."""
         bar = self._new_list_bar()
         switch, self._seen_view_buttons = self._build_kind_switch(self.parent.seen_view, self._on_seen_view_toggled, SEEN_VIEWS)
         bar.pack_start(switch, False, False, 0)
+        order, self._seen_sort_buttons = self._build_kind_switch(self.parent.seen_sort, self._on_seen_sort_toggled, SEEN_SORTS)
+        order.show_all()  # then left alone by the popup's show_all: it is hidden while the favourites are listed
+        order.set_no_show_all(True)
+        order.set_visible(self.parent.seen_view == 'all')
+        self._seen_sort_switch = order
+        bar.pack_start(order, False, False, 0)
         self.seen_count = Gtk.Label()
         self.seen_count.set_xalign(1)
         self.seen_count.set_hexpand(True)
@@ -974,6 +986,12 @@ class LibraryAccordion:
     def _on_seen_view_toggled(self, button, view):
         if button.get_active() and self.parent.seen_view != view:
             self.parent.seen_view = view
+            self._seen_sort_switch.set_visible(view == 'all')
+            self._refresh_dismissed_tab()
+
+    def _on_seen_sort_toggled(self, button, sort):
+        if button.get_active() and self.parent.seen_sort != sort:
+            self.parent.seen_sort = sort
             self._refresh_dismissed_tab()
 
     def _update_seen_bar(self, shown, total):

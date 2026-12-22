@@ -457,6 +457,23 @@ class TestFavouriteFilms(unittest.TestCase):
             self.assertEqual([len(store.episodes(f'movie:{n}')) for n in (1, 2, 3)], [0, 1, 1])
             self.assertEqual(store.files_of('movie:2')[0][1]['video'], '/f.mp4')
 
+    def test_a_library_made_before_the_watched_time_takes_it_from_the_episodes_of_what_is_tracked(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'media.db')
+            old = rt.Db(path, rt.MIGRATIONS + rt.LIBRARY_MIGRATIONS[:5])
+            for n, state in ((1, 'track'), (2, 'seen'), (3, 'track')):
+                key = f'tv:{n}'
+                old.run("INSERT INTO lib_titles (key, type, tmdb_id, title, first_seen) VALUES (?, 'tv', ?, 'S', 1.0)", (key, n))
+                old.run('INSERT INTO lib_marks (key, state, changed) VALUES (?, ?, 2.0)', (key, state))
+                for ident, played in (('a', 7.0), ('b', 9.0)):
+                    old.run("INSERT INTO lib_episodes (title, id, pos, data, played) VALUES (?, ?, 0, '{}', ?)",
+                            (key, ident, played if n != 3 else None))
+            old.close()
+            db = rt.Db(path, rt.MIGRATIONS + rt.LIBRARY_MIGRATIONS)
+            self.addCleanup(db.close)
+            self.assertEqual([tuple(r) for r in db.all('SELECT key, watched FROM lib_marks ORDER BY key')],
+                             [('tv:1', 9.0), ('tv:2', None), ('tv:3', None)])
+
     def test_a_library_made_before_the_favourites_gets_the_table_and_keeps_what_it_had(self):
         migrations = rt.MIGRATIONS + rt.LIBRARY_MIGRATIONS
         with tempfile.TemporaryDirectory() as folder:
@@ -520,6 +537,16 @@ class TestWhatTheOwnerDid(unittest.TestCase):
         for key in ('movie:20', 'movie:21'):
             self.store.mark(key, 'seen', 1.0)
         self.assertEqual([r['title'] for r in self.store.marked('seen')], ['Éva', 'Eve'])  # as eva before eve
+
+    def test_seen_by_last_watched_is_newest_first_then_the_rest_alphabetically(self):
+        self.store.upsert_titles([make_title('movie', n, name) for n, name in ((30, 'Zed'), (31, 'Bee'), (32, 'Old'), (33, 'Ant'))], 1.0)
+        for n, when in ((30, 50.0), (31, 90.0), (32, None), (33, None)):
+            self.store.mark(f'movie:{n}', 'track', 1.0)
+            if when:
+                self.store.mark_watched(f'movie:{n}', 'e', when)
+            self.store.mark(f'movie:{n}', 'seen', 2.0)  # a later mark keeps the time
+        self.assertEqual([r['title'] for r in self.store.marked('seen', last_watched=True)], ['Bee', 'Zed', 'Ant', 'Old'])
+        self.assertEqual([r['title'] for r in self.store.marked('seen')], ['Ant', 'Bee', 'Old', 'Zed'])
 
     def test_marking_again_changes_the_state_and_a_start_only_means_something_for_track(self):
         self.store.mark('tv:3', 'track', 1.0, (2, 5))
@@ -1109,6 +1136,25 @@ class TestTheEpisodesOfATrackedShow(unittest.TestCase):
         self.assertTrue(store.mark_unwatched('tv:1', ident))
         self.assertFalse(store.mark_unwatched('tv:1', ident))
         self.assertEqual(store.counts('tv:1')[0], 1)
+
+    def test_the_time_a_title_was_last_watched_follows_what_is_watched_and_taken_back(self):
+        store = new_store(self)
+        store.upsert_titles([make_title('tv', 1, 'S')], 1.0)
+        store.mark('tv:1', 'track', 1.0)
+        store.merge_episodes('tv:1', [{'id': i, 'name': i, 'season': 1, 'episode': n, 'date': '', 'data': {}}
+                                      for n, i in enumerate(('a', 'b'), 1)])
+
+        def watched():
+            return store.db.value("SELECT watched FROM lib_marks WHERE key = 'tv:1'")
+        store.mark_watched('tv:1', 'a', 5.0)
+        store.mark_watched('tv:1', 'b', 8.0)
+        self.assertEqual(watched(), 8.0)
+        store.mark_unwatched('tv:1', 'b')
+        self.assertEqual(watched(), 5.0)
+        store.mark_unwatched('tv:1', 'a')
+        self.assertIsNone(watched())
+        store.mark_watched('tv:1', 'a', 6.0, viewed=False)
+        self.assertIsNone(watched())
 
     def test_the_files_an_episode_has(self):
         store = tracked_show(self)

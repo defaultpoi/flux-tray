@@ -1416,6 +1416,62 @@
               "visible": true
              },
              {
+              "children": [
+               {
+                "active": true,
+                "children": [
+                 {
+                  "ellipsize": "none",
+                  "markup": false,
+                  "sensitive": true,
+                  "text": "A–Z",
+                  "type": "Label",
+                  "visible": true,
+                  "wrap": false,
+                  "xalign": 0.5
+                 }
+                ],
+                "classes": [
+                 "radio",
+                 "text-button"
+                ],
+                "sensitive": true,
+                "text": "A–Z",
+                "type": "RadioButton",
+                "visible": true
+               },
+               {
+                "active": false,
+                "children": [
+                 {
+                  "ellipsize": "none",
+                  "markup": false,
+                  "sensitive": true,
+                  "text": "Last watched",
+                  "type": "Label",
+                  "visible": true,
+                  "wrap": false,
+                  "xalign": 0.5
+                 }
+                ],
+                "classes": [
+                 "radio",
+                 "text-button"
+                ],
+                "sensitive": true,
+                "text": "Last watched",
+                "type": "RadioButton",
+                "visible": true
+               }
+              ],
+              "classes": [
+               "linked"
+              ],
+              "sensitive": true,
+              "type": "Box",
+              "visible": true
+             },
+             {
               "classes": [
                "menu-text"
               ],

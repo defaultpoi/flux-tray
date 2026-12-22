@@ -766,7 +766,7 @@ class FollowingMixin:
         episode = next(iter(store.episodes(key)), None)
         if episode is None:
             raise NoProvider(f'{provider} lists nothing to play for this film.')
-        store.mark_watched(key, episode['id'], now)
+        store.mark_watched(key, episode['id'], now, viewed=False)
         return store.episode(key, episode['id'])
 
     # ---- watch now: a title of Find is played from its site, and nothing is kept --------------

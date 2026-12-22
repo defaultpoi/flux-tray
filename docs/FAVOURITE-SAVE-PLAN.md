@@ -1,6 +1,6 @@
 # Plan: everything streams, favourites are saved
 
-Written 2026-12-22 against commit `9dad4ea`. S1 and S2 built the same day, S3 on 2026-12-23. Section 2 is settled.
+Written 2026-12-22 against commit `9dad4ea`. S1 and S2 built the same day, S3 and S4 on 2026-12-23. Section 2 is settled.
 A fresh chat builds it, one stage per commit ([AGENTS.md](../AGENTS.md)).
 
 ## 1. What the owner asked (2026-12-22)
@@ -53,3 +53,7 @@ watched through, the last episode of a show, a favourite's replay. It is a new c
 migration), because `changed` is also set by a right click in Find and by *Stop tracking*, and a show's episodes are forgotten
 when it stops being tracked. Titles with no such time (never watched, or in Seen before this) follow, alphabetically. The `♥`
 list keeps its own order (least recently replayed first) and shows no sort switch.
+
+Built with those defaults. A film or episode counted as watched sets the time; *Mark as not watched* goes back to the latest of
+the others. The migration gives tracked titles the time their episodes say. What a replay keeps as watched for a film found again
+is not a time it was watched.
