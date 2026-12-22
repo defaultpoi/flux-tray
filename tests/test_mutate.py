@@ -66,3 +66,12 @@ class TestMutateLeavesNoBytecode(unittest.TestCase):
             self.assertNotIn('CAUGHT', result.stdout)
         with open(self.source) as f:
             self.assertEqual(f.read(), "VALUE = 'abc'\n")
+
+    def test_a_break_that_is_not_python_is_refused_and_never_written(self):
+        env = {**os.environ, 'FLUX_PYTHON': sys.executable}
+        before = os.stat(self.source).st_mtime_ns
+        result = subprocess.run([sys.executable, str(MUTATE), self.source, '--old', "'abc'", '--new', "'abc", '--test', 'test_probe'],
+                                cwd=self.dir, capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('not valid Python', result.stdout)
+        self.assertEqual(os.stat(self.source).st_mtime_ns, before)

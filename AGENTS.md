@@ -30,7 +30,7 @@ A task is a line from the owner: a bug or a feature. Answer a question before do
 - **Scope.** Do what was asked. Do not rewrite working code for style (the first modular attempt was rewritten from scratch and lost half its features).
   A problem you find on the way goes into BACKLOG.md as `[found]`, not into the diff. If a feature is already in [docs/FEATURES.md](docs/FEATURES.md), extend it.
 - **A change is done** when CONTRIBUTING.md's rules hold and: `tools/check.sh` is green; every fix or feature has a test that fails on the old code, proved with
-  `python3 tools/mutate.py FILE --old 'exact text' --new 'broken text' --test test_x.TestY` (it prints CAUGHT or NOT CAUGHT and restores the file; it exits 2 when the test fails with nothing broken);
+  `python3 tools/mutate.py FILE --old 'exact text' --new 'broken text' --test test_x.TestY` (it prints CAUGHT or NOT CAUGHT and restores the file; it exits 2 when the test fails with nothing broken, or the break is not valid Python);
   anything that starts a process, opens a socket, draws or touches media was also run for real (WORKFLOW.md); README says what the owner sees, FEATURES.md has the row,
   BACKLOG.md has what you closed and what you found.
 - **Where the evidence goes.** What you ran and saw goes in the commit message body, not in a document. `docs/STATUS.md` changes only when what is verified or what is known to be unverified changes.

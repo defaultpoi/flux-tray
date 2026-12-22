@@ -5,7 +5,8 @@
 
 `old` must occur exactly once in FILE (or pass --all to break every occurrence). Exit 0 when the tests FAILED
 (the break was caught), 1 when they passed (it was not), 2 when it could not be tried: the tests are run on the unbroken
-file first, and one that fails there, or a name that is no test, proves nothing by failing again.
+file first, and one that fails there, or a name that is no test, proves nothing by failing again; neither does a break that
+leaves a Python file that does not compile.
 Python: FLUX_PYTHON, else .venv/bin/python when it exists (tools/check.sh makes it), else python3; xvfb-run is used when it exists.
 """
 import argparse
@@ -49,6 +50,13 @@ def main():
     command = [python, '-W', 'ignore', '-m', 'unittest', *args.test]
     if shutil.which('xvfb-run'):
         command = ['xvfb-run', '-a', *command]
+    broken = original.replace(args.old, args.new) if args.all else original.replace(args.old, args.new, 1)
+    if path.endswith('.py') or 'python' in original.partition('\n')[0]:  # compiled by the Python that runs the tests
+        compiled = subprocess.run([python, '-c', 'import sys; compile(sys.stdin.buffer.read(), sys.argv[1], "exec")', args.file],
+                                  input=broken.encode(), capture_output=True)
+        if compiled.returncode != 0:
+            print(f'cannot try: the broken file is not valid Python:\n{compiled.stderr.decode(errors="replace").strip()[-2000:]}')
+            return 2
 
     def run_tests():  # no new bytecode: the broken file's would be taken for the original's when it is put back in the same second
         return subprocess.run(command, cwd=os.path.join(root, 'tests'), capture_output=True, text=True,
@@ -61,7 +69,7 @@ def main():
     try:
         drop_bytecode(path)  # not the original's bytecode for the broken file
         with open(path, 'w', encoding='utf-8') as f:
-            f.write(original.replace(args.old, args.new) if args.all else original.replace(args.old, args.new, 1))
+            f.write(broken)
         result = run_tests()
     finally:
         with open(path, 'w', encoding='utf-8') as f:
