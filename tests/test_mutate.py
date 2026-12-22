@@ -56,3 +56,13 @@ class TestMutateLeavesNoBytecode(unittest.TestCase):
                 seconds = int.from_bytes(f.read(12)[8:12], 'little')
             os.utime(self.source, (seconds, seconds))
         self.assertEqual(self.unittest_probe().returncode, 0, 'the next run took the broken file for the original')
+
+    def test_a_test_that_does_not_exist_or_fails_already_proves_nothing(self):
+        env = {**os.environ, 'FLUX_PYTHON': sys.executable}
+        for name, new in (('test_probe.TestNotThere', "'abd'"), ('test_missing', "'abd'")):
+            result = subprocess.run([sys.executable, str(MUTATE), self.source, '--old', "'abc'", '--new', new, '--test', name],
+                                    cwd=self.dir, capture_output=True, text=True, env=env)
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertNotIn('CAUGHT', result.stdout)
+        with open(self.source) as f:
+            self.assertEqual(f.read(), "VALUE = 'abc'\n")

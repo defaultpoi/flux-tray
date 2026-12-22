@@ -4,7 +4,8 @@
   mutate.py FILE --old 'exact text' --new 'broken text' --test test_x.TestY [--test ...] [--all]
 
 `old` must occur exactly once in FILE (or pass --all to break every occurrence). Exit 0 when the tests FAILED
-(the break was caught), 1 when they passed (it was not), 2 when it could not be tried.
+(the break was caught), 1 when they passed (it was not), 2 when it could not be tried: the tests are run on the unbroken
+file first, and one that fails there, or a name that is no test, proves nothing by failing again.
 Python: FLUX_PYTHON, else .venv/bin/python when it exists (tools/check.sh makes it), else python3; xvfb-run is used when it exists.
 """
 import argparse
@@ -48,13 +49,20 @@ def main():
     command = [python, '-W', 'ignore', '-m', 'unittest', *args.test]
     if shutil.which('xvfb-run'):
         command = ['xvfb-run', '-a', *command]
+
+    def run_tests():  # no new bytecode: the broken file's would be taken for the original's when it is put back in the same second
+        return subprocess.run(command, cwd=os.path.join(root, 'tests'), capture_output=True, text=True,
+                              env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'})
+
+    unbroken = run_tests()
+    if unbroken.returncode != 0:
+        print(f'cannot try: the tests fail with nothing broken:\n{(unbroken.stderr + unbroken.stdout).strip()[-2000:]}')
+        return 2
     try:
         drop_bytecode(path)  # not the original's bytecode for the broken file
         with open(path, 'w', encoding='utf-8') as f:
             f.write(original.replace(args.old, args.new) if args.all else original.replace(args.old, args.new, 1))
-        # no new bytecode either: the broken file's would be taken for the original's when it is put back in the same second
-        result = subprocess.run(command, cwd=os.path.join(root, 'tests'), capture_output=True, text=True,
-                                env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'})
+        result = run_tests()
     finally:
         with open(path, 'w', encoding='utf-8') as f:
             f.write(original)
