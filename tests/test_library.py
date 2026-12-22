@@ -427,11 +427,30 @@ class TestFavouriteFilms(unittest.TestCase):
         self.store.db.run("DELETE FROM lib_titles WHERE key = 'movie:1'")
         self.assertFalse(self.store.is_favourite('movie:1'))
 
+    def test_a_film_that_was_waiting_to_be_removed_goes_to_seen_when_the_grace_goes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'media.db')
+            old = rt.Db(path, rt.MIGRATIONS + rt.LIBRARY_MIGRATIONS[:4])
+            for n, remove_at in ((1, 500.0), (2, 500.0), (3, None)):  # 1 waits, 2 waits and is a favourite, 3 does not wait
+                key = f'movie:{n}'
+                old.run("INSERT INTO lib_titles (key, type, tmdb_id, title, first_seen) VALUES (?, 'movie', ?, 'F', 1.0)", (key, n))
+                old.run("INSERT INTO lib_marks (key, state, changed) VALUES (?, 'track', 2.0)", (key,))
+                old.run("INSERT INTO lib_follow (key, page, remove_at) VALUES (?, 'https://site.example/f', ?)", (key, remove_at))
+                old.run("INSERT INTO lib_episodes (title, id, pos, data, played, video) VALUES (?, 'e', 0, '{}', 3.0, '/f.mp4')", (key,))
+            old.run("INSERT INTO lib_favourites (key, added) VALUES ('movie:2', 4.0)")
+            old.close()
+            db = rt.Db(path, rt.MIGRATIONS + rt.LIBRARY_MIGRATIONS)
+            self.addCleanup(db.close)
+            store = rt.LibraryStore(db)
+            self.assertEqual([store.mark_of(f'movie:{n}')['state'] for n in (1, 2, 3)], ['seen', 'seen', 'track'])
+            self.assertEqual([len(store.episodes(f'movie:{n}')) for n in (1, 2, 3)], [0, 1, 1])
+            self.assertEqual(store.files_of('movie:2')[0][1]['video'], '/f.mp4')
+
     def test_a_library_made_before_the_favourites_gets_the_table_and_keeps_what_it_had(self):
         migrations = rt.MIGRATIONS + rt.LIBRARY_MIGRATIONS
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, 'media.db')
-            old = rt.Db(path, migrations[:-1])
+            old = rt.Db(path, rt.MIGRATIONS + rt.LIBRARY_MIGRATIONS[:3])
             old.run("INSERT INTO lib_titles (key, type, tmdb_id, title, first_seen) VALUES ('movie:1', 'movie', 1, 'Old', 1.0)")
             old.run("INSERT INTO lib_marks (key, state, changed) VALUES ('movie:1', 'seen', 2.0)")
             self.assertIsNone(old.one("SELECT name FROM sqlite_master WHERE name = 'lib_favourites'"))
@@ -1136,14 +1155,6 @@ class TestWhatIsKeptOfFollowingATitle(unittest.TestCase):
         store.set_follow('tv:1', {'imdb_id': 'tt2', 'status': '', 'next_air': '', 'seasons': []}, 2.0)
         self.assertEqual(store.title('tv:1')['imdb_id'], 'tt1')
 
-    def test_the_following_of_a_film_that_was_watched_is_to_be_removed_at_a_time_and_can_be_put_back(self):
-        store = tracked_show(self)
-        store.set_looked('tv:1', 1.0)
-        store.set_remove_at('tv:1', 500.0)
-        self.assertEqual(store.following()[0]['remove_at'], 500.0)
-        store.set_remove_at('tv:1', None)
-        self.assertIsNone(store.following()[0]['remove_at'])
-
     def test_the_watch_tab_has_the_tracked_titles_a_site_lists_episodes_for_the_one_marked_last_first(self):
         store = tracked_show(self)
         store.upsert_titles([make_title('movie', 2, 'A Film'), make_title('tv', 3, 'Another')], 1.0)
@@ -1196,13 +1207,6 @@ class TestWhatTheTabsCount(unittest.TestCase):
         self.assertEqual(store.page_title('tv:1'), 'The Show (online)')
         self.assertEqual(store.page_title('tv:404'), '')
 
-    def test_when_a_film_goes_is_kept_even_for_a_title_nothing_was_asked_about(self):
-        store = tracked_show(self)
-        self.assertIsNone(store.remove_at('tv:1'))
-        store.set_remove_at('tv:1', 99.0)
-        self.assertEqual(store.remove_at('tv:1'), 99.0)
-        store.set_remove_at('tv:1', None)
-        self.assertIsNone(store.remove_at('tv:1'))
 
 
 class TestWhatTheSearchBoxKeeps(unittest.TestCase):

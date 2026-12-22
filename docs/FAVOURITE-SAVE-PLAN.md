@@ -1,6 +1,6 @@
 # Plan: everything streams, favourites are saved
 
-Written 2026-12-22 against commit `9dad4ea`. Not built. Section 2 is settled.
+Written 2026-12-22 against commit `9dad4ea`. S1 built the same day. Section 2 is settled.
 A fresh chat builds it, one stage per commit ([AGENTS.md](../AGENTS.md)).
 
 ## 1. What the owner asked (2026-12-22)
@@ -36,6 +36,11 @@ a mixed playlist (file, then stream) in a real mpv.
 
 **S2. Films.** The heart starts and stops the download (1, 8). The Watch row says what `watch_row_view` said in
 save mode for a favourite, `stream` for the rest.
+
+Left by S1: the row already tells a download or a file from a stream, with no `mode` and no favourite flag. The heart does not
+call `_plan_library_downloads` or stop a job yet. A favourite watched through before its file came keeps its queued job only until
+a restart (nothing plans it again: 8). A browser window that was not used is not tried again until a restart, since a click now
+streams: heart off and on should clear `_library_by_hand`.
 
 **S3. Series.** `set_favourite` takes shows; hearts in Watch and Track; the plan keeps one episode (3 to 5);
 `favourites()` and Seen's `♥` list stay films only. `lib_favourites` needs no migration: it holds a title key.

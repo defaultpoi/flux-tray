@@ -19,12 +19,5 @@ class TestDescribeError(unittest.TestCase):
         self.assertEqual(len(rt.describe_media_error(ValueError('x' * 1000))), 300)
 
 
-class TestDurationText(unittest.TestCase):
-    def test_the_largest_sensible_unit(self):
-        for seconds, text in ((20, '1 min'), (45 * 60, '45 min'), (59 * 60, '59 min'), (60 * 60, '1 h'), (90 * 60, '2 h'),
-                              (23 * 3600, '23 h'), (47 * 3600, '47 h'), (48 * 3600, '2 days'), (5 * 86400 + 3600, '5 days')):
-            self.assertEqual(rt.duration_text(seconds), text, seconds)
-
-
 if __name__ == '__main__':
     unittest.main()

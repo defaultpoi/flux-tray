@@ -14,11 +14,11 @@ from ..desktop import move_to_trash, primary_monitor_size
 from ..dlqueue import DownloadJob, DownloadQueue
 from ..fileutil import remove_empty_dirs
 from ..gi_env import Gdk, GLib, Gtk, Pango
-from ..hls import DownloadCancelled, is_hls, variant_to_play
+from ..hls import DownloadCancelled, variant_to_play
 from ..library import follow_due, is_released, look_due, preview_episode, today
 from ..links import is_web_url
 from ..log import _log
-from ..mediafiles import PLAY_PARTIAL_MIN_BYTES, clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files, resolve_files
+from ..mediafiles import clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files, resolve_files
 from ..playback import (
     clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, mpv_append_stream, mpv_playlist, mpv_remove_entry,
     play_media_file, play_stream, playing_media_episode, resume_point, set_media_playing,
@@ -28,7 +28,7 @@ from ..screen import media_target_size, remember_screen_size
 from ..streamwindow import StreamSession, plan_window
 from ..tmdb import TmdbError, read_follow
 from ..watching import is_listed_in_watch, watch_row_view
-from .rows import describe_media_error, duration_text
+from .rows import describe_media_error
 
 
 REPLAY_LOOKING = 'Looking\u2026'  # what the row of a favourite says while its film is being found
@@ -61,7 +61,7 @@ class FollowingMixin:
         self._library_by_hand = set()  # (title key, episode id) whose browser window was not used: only a click tries it again
         self.library_replays = {}  # title key -> what the row of a favourite in Seen says of its replay (see `replay_favourite`)
         self._library_replaying = set()  # the favourites whose replay is going on: a click on one of them is ignored
-        self.library_streams = {}  # title key -> (stage, sentence) what the row of a title in Watch says of the click that plays it from its site (mode=stream, see `_stream_title`)
+        self.library_streams = {}  # title key -> (stage, sentence) what the row of a title in Watch says of the click that plays it from its site (see `_stream_title`)
         self._library_streaming = set()  # the titles of Watch whose episode is being got from the site: a click on one of them is ignored
         self.library_watch_now = {}  # title key -> what the row of a title in Find says of its watch now (see `watch_now`)
         self._library_watching_now = set()  # the titles of Find being looked for: a middle click on one of them is ignored
@@ -115,7 +115,8 @@ class FollowingMixin:
         self.media_registry.refresh()  # picks up plugins that were added or edited
         token, interval = tmdb_key(), load_media_settings()['interval']
         items = self.library.following()
-        for key in {k[0] for k in self.library_queue.states()} - {item['key'] for item in items}:
+        wanted = {item['key'] for item in items} | self.library.favourite_keys()  # (a favourite watched before its file came still gets it)
+        for key in {k[0] for k in self.library_queue.states()} - wanted:
             self.library_queue.cancel_group(key)  # no longer tracked (it left the queue list, say): nothing more of it is fetched
         for item in items:
             key = item['key']
@@ -127,7 +128,6 @@ class FollowingMixin:
                     self.note_request_failure()
             else:
                 self.library_errors.pop(key, None)
-        self.remove_due_films()
         GLib.idle_add(self._refresh_library_rows, True)
         self._plan_library_downloads()
 
@@ -201,27 +201,14 @@ class FollowingMixin:
     def _library_file_ready(episode):
         return bool(episode['video']) and os.path.exists(episode['video'])
 
-    @staticmethod
-    def _library_file_size(path):
-        try:
-            return os.path.getsize(path)
-        except OSError:
-            return 0
-
     def _plan_library_downloads(self):
-        """Queues the next `ahead` episodes to watch of every title a site lists that are not on disk, counted from the one
-        that is playing when there is one: the episodes before it that were left unwatched (mpv's next skips one) are behind.
-        In mode=stream nothing is planned and what waits in the queue is dropped; the download that runs finishes."""
-        settings = load_media_settings()
-        if settings['mode'] == 'stream':
-            self.library_queue.drop_waiting()
-            return
-        ahead = settings['ahead']
-        if ahead <= 0:
-            return
-        jobs = []
+        """Queues the next episode to watch of every favourite that is tracked, that a site lists and that is not on disk,
+        counted from the one that is playing when there is one. Nothing else is downloaded: the rest is streamed."""
+        jobs, favourites = [], self.library.favourite_keys()
         for key in self.library.watch_keys():
-            for episode in self.library.next_unwatched(key, ahead, playing_media_episode(key)):
+            if key not in favourites:
+                continue
+            for episode in self.library.next_unwatched(key, 1, playing_media_episode(key)):
                 if not self._library_file_ready(episode) and (key, episode['id']) not in self._library_by_hand:
                     jobs.append(self._library_job(key, episode['id']))
         if jobs:
@@ -253,16 +240,7 @@ class FollowingMixin:
                 kind, found = normalize_resolution(driver.resolve(episode) if driver.resolve else resolve_files(episode))
                 files = self._library_files_from_browser(key, episode_id, found, control) if kind == 'browser' else found
                 paths = episode_paths(root, name, episode, files, taken, names=names)
-                progress = control.progress
-                if is_hls(files['video']['url']) and paths['video'].lower().endswith(('.ts', '.mkv')):
-                    control.set(part=paths['video'] + '.part')  # the partial file plays while it grows
-
-                    def with_length(done, total):
-                        if total:
-                            control.set(length=total)  # seconds, for HLS
-                        control.progress(done, total)
-                    progress = with_length
-                saved = normalize_saved(download_episode(paths, files, progress=progress, cancelled=control.cancelled,
+                saved = normalize_saved(download_episode(paths, files, progress=control.progress, cancelled=control.cancelled,
                                                          screen=media_target_size()))
         except Exception as error:
             if isinstance(error, DownloadCancelled) or control.cancelled():
@@ -274,8 +252,6 @@ class FollowingMixin:
             raise
         self._library_by_hand.discard((key, episode_id))
         store.set_file(key, episode_id, saved['video'], saved['subs'])
-        if is_media_playing(key) and load_media_settings()['mode'] != 'stream':  # mpv is on this title: the new episode joins its playlist (not a stream's: the file would be played)
-            mpv_append_playlist(saved['video'], self._library_play_title(key, episode), stop_at_end=True)
 
     def _library_files_from_browser(self, key, episode_id, request, control):
         """What a provider's browser request comes to: a window opens on its player and the owner presses play (docs/
@@ -321,9 +297,8 @@ class FollowingMixin:
         return f'{name} \u00b7 {parts}'.strip(' \u00b7') if parts else name  # a film is its name only
 
     def on_library_row_clicked(self, key):
-        """Plays a title's next episode to watch (with the downloaded ones behind it as a playlist, for a show), from where
-        it stopped; or, when it is not on disk, plays what has been downloaded of it so far if mpv can use that, else starts
-        downloading it at the front of the queue. In mode=stream it is played from its site instead (`_stream_title`)."""
+        """Plays a title's next episode to watch, from where it stopped: its file when it is on disk, else from its site
+        (`_stream_title`). Either way mpv's playlist gets the window of the episodes after it (`_stream_window_pass`)."""
         store = self.library
         waiting = store.next_unwatched(key, 1)
         if not waiting:
@@ -331,45 +306,37 @@ class FollowingMixin:
                 self.start_library_follow()  # never read, and failing: this is the retry
             return
         episode = waiting[0]
-        if load_media_settings()['mode'] == 'stream':
-            self._stream_title(key, episode)
+        if self._library_file_ready(episode):
+            if self.popup:
+                self.popup.hide()
+            self._play_library_file(key, episode)
             return
-        path, length, ready = episode['video'], None, self._library_file_ready(episode)
-        if not ready:
-            state = self.library_queue.state((key, episode['id']))
-            part = (state or {}).get('part')
-            if state and state['state'] == 'downloading' and part and self._library_file_size(part) >= PLAY_PARTIAL_MIN_BYTES:
-                path, length = part, state.get('length')
-            else:
-                if not state or state['state'] == 'failed':
-                    self._library_by_hand.discard((key, episode['id']))  # (a click is what a window waits for)
-                    self.library_queue.enqueue([self._library_job(key, episode['id'])], front=True)
-                return
-        playlist = []
-        if store.title(key)['type'] == 'tv':
-            playlist = [(e['video'], self._library_play_title(key, e)) for e in store.next_unwatched(key, 100)
-                        if self._library_file_ready(e)]
-        if self.popup:
-            self.popup.hide()
+        state = self.library_queue.state((key, episode['id']))
+        if not (state and state.get('browser')):  # its download has a browser window up: a click must not open a second one
+            self._stream_title(key, episode)
+
+    def _play_library_file(self, key, episode):
+        """Plays an episode's file, followed as a stream is: `session` knows it by its path."""
+        session = self._library_session = StreamSession(key)  # whatever is started after this one is not followed by it
         episode_id, stopped, start = episode['id'], {}, episode['resume']
-        track = ready or bool(length)
-        session = self._library_session = object()  # whatever is started after this one is not followed by it
-        if playlist:
-            set_media_playing(key, episode_id)
-        play_media_file(path, self._library_play_title(key, episode), total_seconds=length, start=start,
-                        on_stopped=stopped.update, sleep_seconds=load_media_settings()['sleep'],
-                        on_finished=(lambda percent, remaining: GLib.idle_add(self._on_library_played, key, episode_id, percent,
-                                                                              remaining, dict(stopped), start)) if track else None,
-                        follow=(lambda new_path: self._follow_library_playback(key, session, new_path)) if track and playlist else None,
-                        stop_at_end=True)  # an episode that ends is not followed by the next one: that is for next to do
-        for later, title in playlist[1:]:  # the first is playing; next goes on to the others
-            mpv_append_playlist(later, title, stop_at_end=True)
+        session.add(episode['video'], episode_id)
+        self.library_streams.pop(key, None)
+        set_media_playing(key, episode_id)
+        if not play_media_file(episode['video'], self._library_play_title(key, episode), start=start, on_stopped=stopped.update,
+                               sleep_seconds=load_media_settings()['sleep'],
+                               on_finished=lambda percent, remaining: GLib.idle_add(
+                                   self._on_library_played, key, episode_id, percent, remaining, dict(stopped), start, session),
+                               follow=lambda new_path: self._follow_library_playback(key, session, new_path),
+                               stop_at_end=True):  # an episode that ends is not followed by the next one: that is for next to do
+            clear_media_playing(key, episode_id)
+            return
+        self._stream_window_start(session)
 
     def _on_library_played(self, key, episode_id, percent, remaining, info=None, start=None, session=None):
         """Playback of an episode ended. `info` says where it stopped and how much of it was played (seeking over parts is
-        not playing); `start` is where it carried on from, all of which counts as seen. Watched through: marked, and a film is
-        set to be removed. Otherwise the place is remembered for the next time. `session` is the one of a stream (mode=stream),
-        which knows which episode each address that mpv went on to was."""
+        not playing); `start` is where it carried on from, all of which counts as seen. Watched through: marked, and a film
+        goes to Seen. Otherwise the place is remembered for the next time. `session` is the one of the click that played it,
+        which knows which episode each address or file that mpv went on to was."""
         info = info or {}
         played, duration = info.get('played'), info.get('duration')
         fraction = (played + (start or 0.0)) / duration if isinstance(played, (int, float)) and duration else None
@@ -377,45 +344,33 @@ class FollowingMixin:
             self.mark_library_watched(key, episode_id)
             title = self.library.title(key)
             if title and title['type'] == 'movie':
-                self.schedule_film_removal(key)
+                self._library_film_watched(key)
         elif info.get('position') is not None:  # nothing seen means nothing to change
             self.library.set_resume(key, episode_id, resume_point(info['position'], watched=False))
         clear_media_playing(key, episode_id)  # only if mpv has not gone on to another episode, which keeps its own mark
         GLib.idle_add(self._refresh_library_rows)
         return False
 
-    def _library_left_for_a_later(self, key, episode_id, went_on_to, session=None):
+    def _library_left_for_a_later(self, key, episode_id, went_on_to, session):
         """True when mpv was taken from this episode to a later one of the same title (next was pressed, whatever of it was
         seen): that counts as watching it. Going back to an earlier one, or to a file of another title, does not. The entry
-        mpv went on to is a file of the title, or, for a stream, an address of its `session`."""
-        if not went_on_to:
+        mpv went on to is an address or a file of the `session`."""
+        if not went_on_to or session is None:
             return False
-        episodes = self.library.episodes(key)
-        ids = [e['id'] for e in episodes]
-        later = session.episode_of(went_on_to) if session is not None else next((e['id'] for e in episodes if e['video'] == went_on_to), None)
+        ids = [e['id'] for e in self.library.episodes(key)]
+        later = session.episode_of(went_on_to)
         return later is not None and episode_id in ids and ids.index(later) > ids.index(episode_id)
 
     def _follow_library_playback(self, key, session, new_path):
-        """Called by the watcher (a thread) when mpv went on by itself, through its playlist, to `new_path`. If that is a
-        downloaded episode of this title that was not watched, and nothing was started after the click that made `session`, it
-        is watched like the first. Returns what the watcher needs for that, or None for a file that is not ours."""
+        """Called by the watcher (a thread) when mpv went on by itself, through its playlist, to `new_path`. Nothing that was
+        started after the click that made `session` is followed by it; the rest is `_follow_stream_playback`."""
         if session is not self._library_session:
             return None
-        if isinstance(session, StreamSession):
-            return self._follow_stream_playback(session, new_path)
-        found = next((e['id'] for e in self.library.next_unwatched(key, 10000) if e['video'] == new_path), None)
-        if found is None:
-            return None
-        set_media_playing(key, found)  # a download that finishes now is appended to this playlist
-        GLib.idle_add(self._library_moved_on)
-        stopped = {}
-        return {'on_stopped': stopped.update,
-                'on_finished': lambda percent, remaining: GLib.idle_add(self._on_library_played, key, found, percent, remaining,
-                                                                       dict(stopped), None)}
+        return self._follow_stream_playback(session, new_path)
 
     def _library_moved_on(self, session=None):
-        """mpv went on to another episode of a title by itself: the row says that one, and the downloads are counted from it. For
-        a stream (`session`, mode=stream) nothing is downloaded, and the window of its playlist is made again."""
+        """mpv went on to another episode of a title by itself: the row says that one, the downloads are counted from it, and
+        the window of the session's playlist is made again."""
         self._plan_library_downloads()
         self._refresh_library_rows()
         if session is not None:
@@ -429,19 +384,17 @@ class FollowingMixin:
         threading.Thread(target=self._prune_library_files, args=(key,), daemon=True).start()
 
     def mark_library_unwatched(self, key, episode_id):
-        """Puts a watched episode back as not watched (it was counted by mistake, say the person fell asleep), and stops a
-        film's removal. True when it was watched."""
+        """Puts a watched episode back as not watched (it was counted by mistake, say the person fell asleep). True when it
+        was watched."""
         if not self.library.mark_unwatched(key, episode_id):
             return False
-        self.library.set_remove_at(key, None)
         self._plan_library_downloads()  # its file may have gone to the Trash with `behind`
         self._refresh_library_rows()
         return True
 
     def _prune_library_files(self, key):
         """With `behind` set, only that many of the most recently watched episodes of a show keep their files: the files of
-        older watched ones go to the Trash. They stay watched, so they are not downloaded again. A film is removed another
-        way."""
+        older watched ones go to the Trash. They stay watched, so they are not downloaded again. A film keeps its file."""
         behind, title = load_media_settings()['behind'], self.library.title(key)
         if behind is None or not title or title['type'] == 'movie':
             return
@@ -452,10 +405,10 @@ class FollowingMixin:
             self.library.clear_files(key, gone)
             GLib.idle_add(self._refresh_library_rows)
 
-    # ---- mode=stream: a title of Watch is played from its site -------------------------------
+    # ---- a title of Watch with no file is played from its site -------------------------------
 
     def _stream_title(self, key, episode):
-        """A click on a row of Watch in mode=stream (docs/STREAM-PLAN.md, M2): the episode to watch is looked up on its
+        """A click on a row of Watch whose episode has no file (docs/STREAM-PLAN.md, M2): it is looked up on its
         provider and played from its site, from where it stopped. The work is in a thread (`_stream_thread`); the row says
         `Looking\u2026` while it goes on (or what the browser window is at) and `failed`, with one sentence in its hover, if it
         fails. False, and nothing done, when this title's episode is being got already."""
@@ -524,7 +477,7 @@ class FollowingMixin:
             clear_media_playing(key, episode_id)
         return said
 
-    # ---- mode=stream: the window of the playlist, `ahead` after the playing episode and `behind` before it ----------------
+    # ---- the window of the playlist, `ahead` after the playing episode and `behind` before it ----------------
 
     def _follow_stream_playback(self, session, new_path):
         """Called by the watcher (a thread) when mpv went on, or back, to the entry at `new_path`. An entry of the session that
@@ -570,13 +523,13 @@ class FollowingMixin:
 
     def _stream_window_pass(self, session):
         """One look at mpv's playlist (docs/STREAM-PLAN.md, fork 6): the entries before the playing one beyond the `behind`
-        nearest to it are removed (none when `behind` is not set), then the next episodes to watch are looked up on their
-        provider and appended, one at a time, until `ahead` entries follow the playing one. Nothing is appended after a
+        nearest to it are removed (none when `behind` is not set), then the next episodes to watch are appended, one at a
+        time (the file of one that is on disk, else what its provider gives), until `ahead` entries follow the playing one. Nothing is appended after a
         *previous* (there are enough ahead) and nothing ahead is removed. Does nothing when the click that made `session` is
-        not the latest, when mpv plays something that is not the session's, or when the mode is not stream any more."""
+        not the latest or when mpv plays something that is not the session's."""
         settings = load_media_settings()
         ahead, behind = settings['ahead'], settings['behind']
-        if session is not self._library_session or settings['mode'] != 'stream' or (ahead <= 0 and behind is None):
+        if session is not self._library_session or (ahead <= 0 and behind is None):
             return
         entries = mpv_playlist()
         plan = plan_window(entries, session.addresses, ahead, behind) if entries is not None else None
@@ -596,27 +549,36 @@ class FollowingMixin:
             missing -= bool(appended)
 
     def _stream_append(self, session, episode):
-        """Looks one episode up on its provider and appends it to mpv's playlist, with its title, headers and subtitles. True
-        when it was appended; False when it was left out (the provider failed or asks for a browser window, which must not open
-        while another episode plays; the next one takes its place in the count; the log has the kind of error and no address),
-        None when mpv would not take it, is not on an entry of the session any more, or another click has taken over meanwhile."""
-        try:
-            kind, found = self._replay_resolve(episode)
-            if kind == 'browser' or not is_web_url(found['video']['url']):
+        """Appends one episode to mpv's playlist under its title: its file when it is on disk, else what its provider gives,
+        with its headers and subtitles. True when it was appended; False when it was left out (the provider failed or asks for
+        a browser window, which must not open while another episode plays; the next one takes its place in the count; the log
+        has the kind of error and no address), None when mpv would not take it, is not on an entry of the session any more, or
+        another click has taken over meanwhile."""
+        saved = episode['video'] if self._library_file_ready(episode) else None
+        address, headers, found = saved, None, None
+        if not saved:
+            try:
+                kind, found = self._replay_resolve(episode)
+                if kind == 'browser' or not is_web_url(found['video']['url']):
+                    session.skipped.add(episode['id'])
+                    _log('library: an episode that needs a browser window or has no web address is left out of the stream playlist')
+                    return False
+                headers = found['video'].get('headers')
+                address = variant_to_play(found['video']['url'], headers, media_target_size())
+            except Exception as error:
                 session.skipped.add(episode['id'])
-                _log('library: an episode that needs a browser window or has no web address is left out of the stream playlist')
+                _log(f'library: an episode could not be put in the stream playlist: {type(error).__name__}')
                 return False
-            headers = found['video'].get('headers')
-            address = variant_to_play(found['video']['url'], headers, media_target_size())
-        except Exception as error:
-            session.skipped.add(episode['id'])
-            _log(f'library: an episode could not be put in the stream playlist: {type(error).__name__}')
-            return False
         entries = mpv_playlist()  # looked up and asked for again: the site took seconds, and mpv may have changed in them
         if session is not self._library_session or entries is None or plan_window(entries, session.addresses, 0, None) is None:
             return None  # an mpv that is gone, or on something else, or on nothing (its stream failed): appending to one that is idle would start the entry
         session.add(address, episode['id'])  # before mpv has it, as for the first one: the watcher is quick
-        if not mpv_append_stream(address, self._library_play_title(session.key, episode), headers=headers, subs=found['subs']):
+        title = self._library_play_title(session.key, episode)
+        if saved:
+            taken = mpv_append_playlist(saved, title, stop_at_end=True)
+        else:
+            taken = mpv_append_stream(address, title, headers=headers, subs=found['subs'])
+        if not taken:
             session.forget(address)
             return None
         return True
@@ -850,59 +812,17 @@ class FollowingMixin:
         parts = ' '.join(p for p in (episode_label(episode), '' if shown.lower() == name.lower() else shown) if p)
         return f'{name} \u00b7 {parts}' if parts else name
 
-    # ---- a film that was watched is removed ----------------------------------------
+    # ---- a film that was watched goes to Seen ----------------------------------------
 
-    def _trash_library_files(self, key):
-        """Moves every file of a title to the Trash and forgets them. True when all went."""
-        everything = self.library.files_of(key)
-        gone = [episode_id for episode_id, files in everything if self._trash_episode_files(files)]
-        if gone:
-            self.library.clear_files(key, gone)
-        return len(gone) == len(everything)
-
-    def schedule_film_removal(self, key):
-        """A film was watched through: it is to be removed, with its file, after the grace period (right away with none), so
-        that a film that was slept through can be put back."""
-        grace = load_media_settings()['grace']
-        self.library.set_remove_at(key, time.time() + grace)
-        if grace <= 0:
-            self.remove_due_films()
-        else:
-            self._refresh_library_rows()
-
-    def remove_due_films(self):
-        """Removes the films whose grace period is over: the file to the Trash, what is known of it forgotten, the title to
-        Seen. A film that is not watched through any more, or whose file cannot go to the Trash, is left (and tried again in
-        an hour). Returns the keys removed."""
-        now, removed = time.time(), []
-        for item in self.library.following():
-            if item['type'] != 'movie' or item['remove_at'] is None or item['remove_at'] > now:
-                continue
-            counts = self.library.counts(item['key'])
-            if not counts[2] or counts[0]:
-                continue
-            if self._remove_film(item['key']):
-                removed.append(item['key'])
-            else:
-                self.library.set_remove_at(item['key'], now + 3600)
-        if removed:
-            GLib.idle_add(self._refresh_library_rows, True)
-        return removed
-
-    def _remove_film(self, key):
-        """The file to the Trash, the downloads of the title stopped, its episodes forgotten, the title to Seen. A favourite
-        keeps its page, its provider and its episode (the way to replay it from the site; the file paths went with the
-        file), and no removal is pending any more. False (and nothing forgotten) when a file could not go to the Trash."""
-        self.library_queue.cancel_group(key, wait=5)
-        if not self._trash_library_files(key):
-            return False
-        if self.library.is_favourite(key):
-            self.library.set_remove_at(key, None)
-        else:
+    def _library_film_watched(self, key):
+        """A film was watched through: it goes to Seen at once. A favourite keeps its page, its episode and its file; of
+        any other what was kept to follow it is forgotten (a file it has stays where it is)."""
+        if not self.library.is_favourite(key):
+            self.library_queue.cancel_group(key)
             self.library.forget(key)
         self.library.mark(key, 'seen', time.time())
         self.library_errors.pop(key, None)
-        return True
+        GLib.idle_add(self._refresh_library_rows, True)
 
     # ---- the clicks of Track ---------------------------------------------------------
 
@@ -917,14 +837,6 @@ class FollowingMixin:
 
     # ---- the menu of a Watch row --------------------------------------------------------
 
-    def _library_menu_remove(self, _button, popover, key):
-        popover.popdown()
-        threading.Thread(target=self._remove_film_now, args=(key,), daemon=True).start()
-
-    def _remove_film_now(self, key):
-        if self._remove_film(key):
-            GLib.idle_add(self._refresh_library_rows, True)
-
     def _library_menu_stop(self, _button, popover, key):
         popover.popdown()
         self.library_stop(key)
@@ -935,12 +847,11 @@ class FollowingMixin:
         self.mark_library_unwatched(key, episode_id)
 
     def _library_menu_content(self, key, popover):
-        """What the right-click menu of a Watch row holds: taking the last watched episode back as not watched (for a film
-        waiting to be removed: "I didn't finish it"), for a film its removal with its file, and stopping tracking."""
+        """What the right-click menu of a Watch row holds: taking the last watched episode back as not watched, and stopping
+        tracking."""
         store = self.library
         title = store.title(key)
-        unwatched, _news, listed = store.counts(key)
-        last, pending = store.last_watched(key), store.remove_at(key)
+        last = store.last_watched(key)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         for margin in ('start', 'end', 'top', 'bottom'):
             getattr(box, f'set_margin_{margin}')(4)
@@ -952,21 +863,12 @@ class FollowingMixin:
         heading.get_style_context().add_class('menu-text')  # dark text: the menu sits on a white scroller
         box.pack_start(heading, False, False, 0)
         if last:
-            undo = Gtk.Button(label="I didn't finish it" if pending is not None else 'Mark as not watched')
+            undo = Gtk.Button(label='Mark as not watched')
             name, names = self._library_names(key)
             shown = ' '.join(p for p in (episode_label(last), clean_title(last.get('title'), (name, *names))) if p) or last['id']
-            undo.set_tooltip_text(f'Puts "{shown}" back as not watched' + ('; the movie is not removed.' if pending is not None else '.'))
+            undo.set_tooltip_text(f'Puts "{shown}" back as not watched.')
             undo.connect('clicked', self._library_menu_unwatch, popover, key, last['id'])
             box.pack_start(undo, False, False, 0)
-        if title['type'] == 'movie':
-            remove = Gtk.Button(label='Remove movie and its file')
-            if listed and not unwatched:
-                remove.set_tooltip_text('Moves this movie\'s file to the Trash and puts the movie in Seen.')
-                remove.connect('clicked', self._library_menu_remove, popover, key)
-            else:
-                remove.set_sensitive(False)
-                remove.set_tooltip_text('This movie has not been watched yet')
-            box.pack_start(remove, False, False, 0)
         stop = Gtk.Button(label='Stop tracking')
         stop.set_tooltip_text('Puts the title in Seen. Downloaded files stay on disk.')
         stop.connect('clicked', self._library_menu_stop, popover, key)
@@ -980,30 +882,23 @@ class FollowingMixin:
     # ---- what the Watch tab shows ---------------------------------------------------------
 
     def library_watch_keys(self, counts=None):
-        """The titles the Watch tab lists, in its order: the one tracked last first, those with something that can be
-        watched now before those still being downloaded."""
+        """The titles the Watch tab lists, in its order: the one tracked last first."""
         counts = self.library.watch_counts() if counts is None else counts
         busy = {k[0] for k, status in self.library_queue.states().items() if status.get('state') in ('queued', 'downloading')}
-        keys = [key for key in self.library.watch_keys()
-                if is_listed_in_watch(counts.get(key, (0, 0, 0)), self.library.remove_at(key) is not None, key in busy)]
-        if load_media_settings()['mode'] == 'stream':
-            return keys  # nothing is ready first: nothing is downloaded
-        ready = {key for key in keys if any(self._library_file_ready(e) for e in self.library.next_unwatched(key, 1))}
-        return sorted(keys, key=lambda key: key not in ready)  # stable: the order of `watch_keys` stays within each
+        return [key for key in self.library.watch_keys() if is_listed_in_watch(counts.get(key, (0, 0, 0)), key in busy)]
 
     def library_row_view(self, key, counts):
         """(name, text, stats, tooltip, colour) of a title's row in Watch."""
-        store, now = self.library, time.time()
+        store = self.library
         title = store.title(key)
         playing = playing_media_episode(key)  # what is playing is what the row says, not the next one nobody has watched
         episode = (store.episode(key, playing) if playing else None) or next(iter(store.next_unwatched(key, 1)), None)
-        pending = store.remove_at(key)
         state = self.library_queue.state((key, episode['id'])) if episode else None
         if state and state.get('state') == 'failed' and (key, episode['id']) in self._library_by_hand:
             state['by_hand'] = True  # not retried by the next check: the row says a click does it
         return watch_row_view(
             title['title'], episode, counts, state,
             bool(episode) and self._library_file_ready(episode), is_media_playing(key), self.library_errors.get(key),
-            duration_text(max(0.0, pending - now)) if pending is not None else '', store.last_watched(key),
+            store.last_watched(key),
             store.total_episodes(key) if title['type'] == 'tv' else None, self._library_names(key)[1],
-            mode=load_media_settings()['mode'], stream=self.library_streams.get(key))
+            stream=self.library_streams.get(key))

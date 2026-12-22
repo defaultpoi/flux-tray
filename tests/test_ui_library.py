@@ -490,7 +490,7 @@ class TestTheHeader(LibraryCase):
 
 
 @REAL_GTK
-class TestTheWatchTabInStreamMode(LibraryCase):
+class TestTheWatchTabWhileStreaming(LibraryCase):
     """docs/STREAM-PLAN.md, M2: the default mode. The rows of Watch say what a click does, and nothing is downloaded."""
 
     def setUp(self):
@@ -534,13 +534,6 @@ class TestTheWatchTabInStreamMode(LibraryCase):
         rt.LibraryAccordion(self.stub)
         self.assertEqual(self.stub.library_streams, {})
 
-    def test_an_edit_of_the_mode_is_taken_at_the_next_look_without_a_restart(self):
-        self.conf(f'[movies]\ntmdb_key={TOKEN}\nmode=save\n')
-        self.accordion.refresh_watch_rows()
-        self.assertEqual(label_texts(self.watch_rows()[1])[2], '- not downloaded')
-        self.conf(f'[movies]\ntmdb_key={TOKEN}\nmode=stream\n')
-        self.accordion.refresh_watch_rows()
-        self.assertEqual(label_texts(self.watch_rows()[1])[2], '- stream')
 
 
 @REAL_GTK
@@ -549,7 +542,7 @@ class TestTheWatchAndTrackTabs(LibraryCase):
 
     def setUp(self):
         super().setUp()
-        self.conf(f'[movies]\ntmdb_key={TOKEN}\nmode=save\n')  # (the tests of the stream mode are in TestTheWatchTabInStreamMode)
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
         self.store.upsert_titles([title('tv', 5, 'Echo'), title('movie', 4, 'Delta'), title('tv', 8, 'Foxtrot')], 1.0)
         self.store.mark('tv:5', 'track', 5.0, (1, 2))
         self.store.mark('movie:4', 'track', 6.0)
@@ -574,8 +567,8 @@ class TestTheWatchAndTrackTabs(LibraryCase):
     def test_a_row_says_the_title_its_next_episode_and_what_is_done_about_it(self):
         self.accordion.refresh()
         film, show = self.watch_rows()
-        self.assertEqual(label_texts(film), ['\u25cf', 'Delta', '- not downloaded', '\u2661'])  # (a film has a heart, a show none)
-        self.assertEqual(label_texts(show), ['\u25cf', 'Echo - S01E02 Episode 2', '- not downloaded'])  # the first is before the start
+        self.assertEqual(label_texts(film), ['\u25cf', 'Delta', '- stream', '\u2661'])  # (a film has a heart, a show none)
+        self.assertEqual(label_texts(show), ['\u25cf', 'Echo - S01E02 Episode 2', '- stream'])  # the first is before the start
         self.assertEqual(show.get_child().popover_data, {'type': 'library', 'key': 'tv:5'})
 
     def test_a_row_that_is_downloading_shows_the_percent_in_place_without_being_made_again(self):
@@ -746,21 +739,8 @@ class TestTheMenuOfAWatchRow(LibraryCase):
         self.stub.mark_library_unwatched.assert_called_once_with('tv:5', 'https://site/s1-e1')
         self.popover.popdown.assert_called_once_with()
 
-    def test_a_film_cannot_be_removed_before_it_is_watched(self):
-        buttons = self.buttons('movie:4')
-        self.assertEqual(list(buttons), ['Remove movie and its file', 'Stop tracking'])
-        self.assertFalse(buttons['Remove movie and its file'].get_sensitive())
-
-    def test_a_film_that_was_watched_can_be_removed_at_once_or_kept(self):
-        film_id = self.store.episodes('movie:4')[0]['id']
-        self.store.mark_watched('movie:4', film_id, 5.0)
-        self.store.set_remove_at('movie:4', 99.0)
-        buttons = self.buttons('movie:4')
-        self.assertEqual(list(buttons), ["I didn't finish it", 'Remove movie and its file', 'Stop tracking'])
-        self.assertTrue(buttons['Remove movie and its file'].get_sensitive())
-        with mock.patch.object(rt.threading, 'Thread') as thread:
-            buttons['Remove movie and its file'].clicked()
-        thread.assert_called_once_with(target=self.stub._remove_film_now, args=('movie:4',), daemon=True)
+    def test_a_film_has_only_stop_tracking(self):
+        self.assertEqual(list(self.buttons('movie:4')), ['Stop tracking'])
 
     def test_stopping_from_the_menu_stops_tracking(self):
         self.stub.library_stop = mock.Mock()
@@ -1366,7 +1346,7 @@ class TestWhatThePopupAsks(LibraryCase):
 
     def test_the_app_has_the_library_in_its_bases_and_its_tables_in_the_file(self):
         self.assertTrue(issubclass(rt.FluxTray, rt.LibraryMixin))
-        self.assertEqual(len(rt.LIBRARY_MIGRATIONS), 4)  # the titles and marks of R4, what following them keeps (R5), the language, the favourites
+        self.assertEqual(len(rt.LIBRARY_MIGRATIONS), 5)  # titles and marks, what following keeps, the language, the favourites, no grace
         self.assertTrue(all(name in rt.LIBRARY_MIGRATIONS[0] for name in ('lib_titles', 'lib_marks', 'lib_queue')))
         self.assertTrue(all(name in rt.LIBRARY_MIGRATIONS[1] for name in ('lib_follow', 'lib_episodes')))
         self.assertIn('lang', rt.LIBRARY_MIGRATIONS[2])

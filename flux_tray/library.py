@@ -115,6 +115,14 @@ LIBRARY_MIGRATIONS = (
         plays INTEGER NOT NULL DEFAULT 0
     ) WITHOUT ROWID;
     """,
+    # The grace period is gone (docs/FAVOURITE-SAVE-PLAN.md, S1): a film that was waiting to be removed goes to Seen now, as
+    # one watched through does, and its file stays. `lib_follow.remove_at` is not read any more.
+    """
+    UPDATE lib_marks SET state = 'seen' WHERE state = 'track' AND key IN (SELECT key FROM lib_follow WHERE remove_at IS NOT NULL);
+    DELETE FROM lib_episodes WHERE title IN (SELECT key FROM lib_follow WHERE remove_at IS NOT NULL)
+        AND title NOT IN (SELECT key FROM lib_favourites);
+    DELETE FROM lib_follow WHERE remove_at IS NOT NULL AND key NOT IN (SELECT key FROM lib_favourites);
+    """,
 )
 
 CATALOG_MAX_AGE = 6 * 3600  # a catalog is read again when it is older than this (seconds)
@@ -743,7 +751,7 @@ class LibraryStore:
         never asked) and where it is to be started: [dict]."""
         rows = self.db.all(
             'SELECT t.key, t.type, t.tmdb_id, t.title, t.year, t.date, t.imdb_id, m.start_season, m.start_episode, '
-            'f.status, f.next_air, f.seasons, f.asked, f.provider, f.page, f.page_title, f.looked, f.remove_at, '
+            'f.status, f.next_air, f.seasons, f.asked, f.provider, f.page, f.page_title, f.looked, '
             '(f.key IS NOT NULL) AS has_follow FROM lib_marks m JOIN lib_titles t ON t.key = m.key '
             "LEFT JOIN lib_follow f ON f.key = t.key WHERE m.state = 'track' ORDER BY m.changed DESC, t.key")
         found = []
@@ -785,15 +793,6 @@ class LibraryStore:
     def page_title(self, key):
         """What the site calls the title ('' before one has it)."""
         return self.db.value('SELECT page_title FROM lib_follow WHERE key = ?', (key,), default='') or ''
-
-    def remove_at(self, key):
-        """When a film that was watched through is to be removed, or None."""
-        return self.db.value('SELECT remove_at FROM lib_follow WHERE key = ?', (key,))
-
-    def set_remove_at(self, key, when):
-        """When a film that was watched through is to be removed; None puts it back."""
-        self.db.run('INSERT INTO lib_follow (key) VALUES (?) ON CONFLICT (key) DO NOTHING', (key,))
-        self.db.run('UPDATE lib_follow SET remove_at = ? WHERE key = ?', (when, key))
 
     def forget(self, key):
         """What is kept of following a title and of its episodes (its files stay where they are, the caller sees to them)."""

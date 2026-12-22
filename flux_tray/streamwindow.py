@@ -1,4 +1,4 @@
-"""The playlist window of a stream session (docs/STREAM-PLAN.md, M3), without GTK or mpv: which address of mpv's playlist is
+"""The playlist window of a session (docs/STREAM-PLAN.md, M3), without GTK or mpv: which address or file of mpv's playlist is
 which episode of the title that was clicked, and what the window of `ahead` and `behind` needs done to mpv's list.
 `ui/following.py` runs it (it asks the provider for the episodes and `playback.py` puts them in mpv)."""
 
@@ -6,12 +6,12 @@ import threading
 
 
 class StreamSession:
-    """What one click on a title of Watch in mode=stream started. In memory only: an address may carry a lifetime and needs
+    """What one click on a title of Watch started, a stream or a file. In memory only: an address may carry a lifetime and needs
     its headers, so what mpv's playlist holds is not kept (STATUS.md)."""
 
     def __init__(self, key):
         self.key = key
-        self.addresses = {}  # the address mpv was given -> the id of the episode it plays (not the provider's: the version picked for the screen)
+        self.addresses = {}  # the address or file path mpv was given -> the id of the episode it plays (not the provider's: the version picked for the screen)
         self.skipped = set()  # ids of episodes left out of the list: a browser window was asked for, or the provider failed; not asked again by this session
         self.lock = threading.Lock()  # guards the two flags below
         self.running = False  # a thread is making the window

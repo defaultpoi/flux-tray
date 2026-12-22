@@ -7,30 +7,27 @@ def ep(season=1, number=5, title='Pilot', **more):
     return {'id': f'e{season}{number}', 'title': title, 'season': season, 'episode': number, 'date': '', **more}
 
 
-def view(episode=None, counts=(1, 0, 3), state=None, ready=False, playing=False, error=None, removal='', last=None, total=None, name='A Show'):
-    return rt.watch_row_view(name, episode, counts, state, ready, playing, error, removal, last, total)
+def view(episode=None, counts=(1, 0, 3), state=None, ready=False, playing=False, error=None, last=None, total=None, name='A Show'):
+    return rt.watch_row_view(name, episode, counts, state, ready, playing, error, last, total)
 
 
 class TestWhatTheWatchTabLists(unittest.TestCase):
     def test_something_to_watch_or_something_downloading_is_listed(self):
-        self.assertTrue(rt.is_listed_in_watch((2, 0, 5), False, False))
-        self.assertTrue(rt.is_listed_in_watch((0, 0, 5), False, True))
-
-    def test_a_film_that_is_to_be_removed_is_listed_so_that_it_can_be_put_back(self):
-        self.assertTrue(rt.is_listed_in_watch((0, 0, 1), True, False))
+        self.assertTrue(rt.is_listed_in_watch((2, 0, 5), False))
+        self.assertTrue(rt.is_listed_in_watch((0, 0, 5), True))
 
     def test_a_show_that_is_all_watched_is_not(self):
-        self.assertFalse(rt.is_listed_in_watch((0, 0, 8), False, False))
+        self.assertFalse(rt.is_listed_in_watch((0, 0, 8), False))
 
     def test_a_title_a_site_lists_nothing_for_is_not(self):
-        self.assertFalse(rt.is_listed_in_watch((0, 0, 0), True, True))
+        self.assertFalse(rt.is_listed_in_watch((0, 0, 0), True))
 
 
 class TestTheRowOfATitleInWatch(unittest.TestCase):
     def test_the_next_episode_with_its_number_and_its_own_title_and_what_is_done_about_it(self):
         name, text, stats, tooltip, color = view(ep(2, 5, 'A Show S02E05 The Wedding'))
-        self.assertEqual((name, text, stats, color), ('A Show', 'S02E05 The Wedding', 'not downloaded', 'idle'))
-        self.assertEqual(tooltip, 'S02E05 The Wedding\nClick to download\n1 unwatched')
+        self.assertEqual((name, text, stats, color), ('A Show', 'S02E05 The Wedding', 'stream', 'ready'))
+        self.assertEqual(tooltip, 'S02E05 The Wedding\nClick to play from the site\n1 unwatched')
 
     def test_the_number_of_episodes_of_the_whole_show_follows_the_number_when_tmdb_said_it(self):
         self.assertEqual(view(ep(1, 2, 'Two'), total=73)[1], 'S01E02/73 Two')
@@ -40,11 +37,11 @@ class TestTheRowOfATitleInWatch(unittest.TestCase):
         self.assertEqual((stats, color), ('ready', 'ready'))
         self.assertIn('Click to play', tooltip)
 
-    def test_a_download_shows_its_percent_and_says_when_it_can_be_watched_meanwhile(self):
+    def test_a_download_shows_its_percent_and_that_a_click_streams_meanwhile(self):
         _n, _t, stats, tooltip, color = view(ep(), state={'state': 'downloading', 'percent': 40})
         self.assertEqual((stats, color), ('40%', 'busy'))
         self.assertIn('Downloading', tooltip)
-        self.assertIn('watch while it downloads', view(ep(), state={'state': 'downloading', 'percent': 4, 'part': '/x.part'})[3])
+        self.assertIn('a click plays it from the site', view(ep(), state={'state': 'downloading', 'percent': 4})[3])
 
     def test_a_queued_download(self):
         self.assertEqual(view(ep(), state={'state': 'queued'})[2:5:2], ('queued', 'busy'))
@@ -72,7 +69,7 @@ class TestTheRowOfATitleInWatch(unittest.TestCase):
     def test_a_download_that_only_a_click_tries_again_says_so_and_not_that_it_is_retried(self):
         _n, _t, stats, tooltip, color = view(ep(), state={'state': 'failed', 'error': 'The browser window was closed before the stream appeared.', 'by_hand': True})
         self.assertEqual((stats, color), ('failed', 'failed'))
-        self.assertIn('Download failed: The browser window was closed before the stream appeared. (click to try again)', tooltip)
+        self.assertIn('Download failed: The browser window was closed before the stream appeared. (not tried again by itself; a click plays it from the site)', tooltip)
         self.assertNotIn('retried at the next check', tooltip)
 
     def test_what_is_playing_says_so_before_it_says_ready(self):
@@ -86,12 +83,6 @@ class TestTheRowOfATitleInWatch(unittest.TestCase):
         self.assertEqual(view(None, counts=(0, 0, 8))[1:3], ('all watched', ''))
         self.assertEqual(view(None, counts=(0, 0, 0))[1], 'no episodes yet')
 
-    def test_a_film_to_be_removed_says_when_and_how_to_keep_it(self):
-        _n, text, stats, tooltip, color = view(None, counts=(0, 0, 1), removal='3h 0m')
-        self.assertEqual((text, stats, color), ('all watched', 'removed in 3h 0m', 'idle'))
-        self.assertIn('Removed with its file in 3h 0m', tooltip)
-        self.assertIn("I didn't finish it", tooltip.replace('&#x27;', "'"))
-
     def test_the_last_watched_and_the_last_failure_are_in_the_tooltip(self):
         tooltip = view(ep(), last={'id': 'x', 'title': 'Before'}, error='the site changed')[3]
         self.assertIn('Last watched: Before', tooltip)
@@ -102,14 +93,13 @@ class TestTheRowOfATitleInWatch(unittest.TestCase):
 
 
 def stream_view(episode=None, stream=None, **more):
-    """What the row says in mode=stream (the download state and the file are not told: nothing downloads)."""
+    """What the row says of a title with no file and no download, and of what a click asked the site for."""
     counts, name = more.pop('counts', (1, 0, 3)), more.pop('name', 'A Show')
     return rt.watch_row_view(name, episode, counts, more.pop('state', None), more.pop('ready', False), more.pop('playing', False),
-                             more.pop('error', None), more.pop('removal', ''), more.pop('last', None), more.pop('total', None),
-                             mode='stream', stream=stream)
+                             more.pop('error', None), more.pop('last', None), more.pop('total', None), stream=stream)
 
 
-class TestTheRowOfATitleInWatchInStreamMode(unittest.TestCase):
+class TestTheRowOfATitleThatStreams(unittest.TestCase):
     """docs/STREAM-PLAN.md, fork 8 and M2: `stream` in the colour of ready, `Looking…` while the site is asked, one sentence
     when it fails, `playing` as before."""
 
@@ -118,10 +108,13 @@ class TestTheRowOfATitleInWatchInStreamMode(unittest.TestCase):
         self.assertEqual((name, text, stats, color), ('A Show', 'S02E05 The Wedding', 'stream', 'ready'))
         self.assertEqual(tooltip, 'S02E05 The Wedding\nClick to play from the site\n1 unwatched')
 
-    def test_neither_a_file_nor_a_download_changes_it_nothing_is_downloaded(self):
-        for more in ({'ready': True}, {'state': {'state': 'downloading', 'percent': 40}}, {'state': {'state': 'queued'}},
-                     {'state': {'state': 'failed', 'error': 'HTTP 404'}}, {'state': {'state': 'downloading', 'browser': 'waiting'}}):
-            self.assertEqual(stream_view(ep(), **more)[2:5:2], ('stream', 'ready'), more)
+    def test_a_file_or_a_download_is_said_instead(self):
+        for more, said in (({'ready': True}, 'ready'), ({'state': {'state': 'downloading', 'percent': 40}}, '40%'),
+                           ({'state': {'state': 'queued'}}, 'queued'), ({'state': {'state': 'failed', 'error': 'HTTP 404'}}, 'failed')):
+            self.assertEqual(stream_view(ep(), **more)[2], said, more)
+
+    def test_what_a_click_asked_the_site_for_goes_before_the_download(self):
+        self.assertEqual(stream_view(ep(), ('looking', None), state={'state': 'queued'})[2], 'Looking…')
 
     def test_while_the_site_is_asked_the_row_says_looking(self):
         _n, _t, stats, tooltip, color = stream_view(ep(), ('looking', None))
@@ -150,17 +143,8 @@ class TestTheRowOfATitleInWatchInStreamMode(unittest.TestCase):
         self.assertEqual(stream_view(ep(), counts=(3, 2, 8))[2], 'stream - 2 new')
         self.assertEqual(stream_view(ep(), ('looking', None), counts=(3, 2, 8))[2], 'Looking… - 2 new')
 
-    def test_a_title_with_nothing_to_watch_says_what_it_did_in_save_mode(self):
-        self.assertEqual(stream_view(None, counts=(0, 0, 8))[1:3], ('all watched', ''))
-        self.assertEqual(stream_view(None, ('failed', 'x'), counts=(0, 0, 8), removal='3 h')[2], 'removed in 3 h')
-
-    def test_save_mode_is_what_it_was_with_or_without_the_new_arguments(self):
-        for mode in ('save', None):
-            args = (['A Show', ep(), (1, 0, 3), {'state': 'queued'}, True, False, None, '', None])
-            kw = {'mode': mode} if mode else {}
-            self.assertEqual(rt.watch_row_view(*args, **kw)[2:5:2], ('queued', 'busy'))
-        self.assertEqual(rt.watch_row_view('A Show', ep(), (1, 0, 3), None, True, False, None, '', None, mode='save',
-                                           stream=('looking', None))[2], 'ready')  # a stage that is told to a save row is not shown
+    def test_a_title_with_nothing_to_watch_says_nothing_of_the_site(self):
+        self.assertEqual(stream_view(None, ('failed', 'x'), counts=(0, 0, 8))[1:3], ('all watched', ''))
 
 
 class TestTheLineUnderATrackedTitle(unittest.TestCase):

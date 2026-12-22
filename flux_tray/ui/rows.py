@@ -29,16 +29,6 @@ def media_accordion_height():
     return int(screen_height * 0.5)
 
 
-def duration_text(seconds):
-    """A time ahead for a row, in the largest sensible unit: '2 days', '23 h', '45 min'."""
-    minutes = max(1, int(seconds // 60))
-    if minutes >= 48 * 60:
-        return f'{minutes // (24 * 60)} days'
-    if minutes >= 60:
-        return f'{(minutes + 30) // 60} h'
-    return f'{minutes} min'
-
-
 def describe_media_error(error):
     """A source's failure as one line for its row: a driver's own message as it is
     (a ValueError, or no driver), anything else with the kind of error."""
