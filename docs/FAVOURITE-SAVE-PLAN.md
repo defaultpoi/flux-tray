@@ -34,7 +34,8 @@ The stream window (`_stream_window_pass`) appends a saved episode as its file; `
 so that the watcher follows both kinds. Tests: the save-mode tests move to a favourite or go (FEATURES.md rows with them);
 a mixed playlist (file, then stream) in a real mpv.
 
-**S2. Films.** The heart starts and stops the download (1, 8). The Watch row says what `watch_row_view` said in
+**S2. Films.** The heart starts and stops the download (1, 8). The download starts at the click, not at the next check (the
+owner, 2026-12-22). The Watch row says what `watch_row_view` said in
 save mode for a favourite, `stream` for the rest.
 
 Left by S1: the row already tells a download or a file from a stream, with no `mode` and no favourite flag. The heart does not
