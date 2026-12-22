@@ -39,3 +39,10 @@ save mode for a favourite, `stream` for the rest.
 
 **S3. Series.** `set_favourite` takes shows; hearts in Watch and Track; the plan keeps one episode (3 to 5);
 `favourites()` and Seen's `♥` list stay films only. `lib_favourites` needs no migration: it holds a title key.
+
+**S4. Seen by last watched** (asked 2026-12-22; the choices below are defaults until the owner says otherwise). A second switch
+above Seen, `A–Z | Last watched`, `A–Z` at the start, the choice kept until restart. `Last watched` is newest first: a film
+watched through, the last episode of a show, a favourite's replay. It is a new column `lib_marks.watched` (next numbered
+migration), because `changed` is also set by a right click in Find and by *Stop tracking*, and a show's episodes are forgotten
+when it stops being tracked. Titles with no such time (never watched, or in Seen before this) follow, alphabetically. The `♥`
+list keeps its own order (least recently replayed first) and shows no sort switch.
