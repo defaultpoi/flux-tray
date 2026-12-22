@@ -671,12 +671,12 @@ class LibraryStore:
     def marked_count(self, state):
         return self.db.value('SELECT COUNT(*) FROM lib_marks WHERE state = ?', (state,), default=0)
 
-    # -- favourite films
+    # -- favourites
 
     def set_favourite(self, key, when):
-        """Makes a film a favourite. False for a title that is not here or is not a film (a show has no heart). One that is
-        already a favourite keeps its date and its plays."""
-        if self.db.value("SELECT 1 FROM lib_titles WHERE key = ? AND type = 'movie'", (key,)) is None:
+        """Makes a film or a show a favourite. False for a title that is not here. One that is already a favourite keeps its
+        date and its plays."""
+        if self.db.value('SELECT 1 FROM lib_titles WHERE key = ?', (key,)) is None:
             return False
         self.db.run('INSERT INTO lib_favourites (key, added) VALUES (?, ?) ON CONFLICT (key) DO NOTHING', (key, when))
         return True
@@ -691,12 +691,18 @@ class LibraryStore:
     def favourite_keys(self):
         return {row[0] for row in self.db.all('SELECT key FROM lib_favourites')}
 
+    def untracked_show_favourites(self):
+        """The favourite shows that are not tracked any more. A show's heart is only on its rows of Watch and Track."""
+        rows = self.db.all("SELECT f.key FROM lib_favourites f JOIN lib_titles t ON t.key = f.key LEFT JOIN lib_marks m "
+                           "ON m.key = f.key WHERE t.type = 'tv' AND m.state IS NOT 'track'")
+        return [r['key'] for r in rows]
+
     def favourites(self, state=None):
         """The favourite films (those marked `state` when it is given), the one replayed least recently first; one never
         replayed counts from the day it was favourited. Rows with `added`, `last_played`, `plays` and the mark's `state`."""
         sql = (f'SELECT {_ROW_COLUMNS}, f.added, f.last_played, f.plays, m.state FROM lib_favourites f '
-               'JOIN lib_titles t ON t.key = f.key LEFT JOIN lib_marks m ON m.key = f.key')
-        rows = self.db.all(sql + (' WHERE m.state = ?' if state else ''), (state,) if state else ())
+               "JOIN lib_titles t ON t.key = f.key LEFT JOIN lib_marks m ON m.key = f.key WHERE t.type = 'movie'")
+        rows = self.db.all(sql + (' AND m.state = ?' if state else ''), (state,) if state else ())
         return sorted(rows, key=lambda r: (r['added'] if r['last_played'] is None else r['last_played'],
                                            alphabetical(r['title']), r['key']))
 

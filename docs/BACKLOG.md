@@ -7,7 +7,7 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 
 ## Asked, open
 
-- [owner] Every film and series streams, favourites are saved, series can be favourites (2026-12-22): [FAVOURITE-SAVE-PLAN.md](FAVOURITE-SAVE-PLAN.md). S1 and S2 are built (2026-12-22); a fresh chat builds it from S3.
+- [owner] Every film and series streams, favourites are saved, series can be favourites (2026-12-22): [FAVOURITE-SAVE-PLAN.md](FAVOURITE-SAVE-PLAN.md). S1 to S3 are built; a fresh chat builds S4 (Seen by last watched).
 - [owner] Films that only mfw09.org has (2026-12-08): built, S0 to S5 of [BROWSER-STREAM-PLAN.md](BROWSER-STREAM-PLAN.md); open is the desktop check (XFCE-VALIDATION section 3, the film with the window; Playwright installed as the README says). To decide: the first window of a film opens by itself when its download comes up (the plan's reading); a window not used is not opened again by the check, only by a click. Say if the first one should wait for a click too.
 - [owner] `[media]` becomes `[movies]`, and a `mode` (`stream` or `save`, default `stream`) in it (2026-12-14): planned in [STREAM-PLAN.md](STREAM-PLAN.md); the forks are settled (`go`; the playlist is a window of `ahead` and `behind`, both leaving out the playing episode, and an episode stops at its end); M1, the rename and the first-start migration of the owner's file, is built (his desktop check is open, XFCE-VALIDATION section 4); M2, the setting and one episode played from the site by a click, is built (his desktop check is open, XFCE-VALIDATION section 3); M3, the window of `ahead` and `behind` in mpv's playlist, is built (his desktop check is open, XFCE-VALIDATION section 3); the plan has no stage left, so this line goes when his checks of M1 to M3 are ticked.
 

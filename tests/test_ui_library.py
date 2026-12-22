@@ -185,7 +185,7 @@ class TestTheAccordion(LibraryCase):
     def test_a_track_row_says_what_the_title_is_and_where_it_starts(self):
         self.accordion.expand()
         echo, delta = self.rows(self.accordion.track_listbox)
-        self.assertEqual(label_texts(echo), ['Echo', 'SERIES', 'Looking for a site… (from S02E05)', 'From S02E05'])
+        self.assertEqual(label_texts(echo), ['Echo', 'SERIES', 'Looking for a site… (from S02E05)', 'From S02E05', '\u2661'])
         self.assertEqual(label_texts(delta), ['Delta', 'MOVIE', 'Looking for a site…'])
         self.assertEqual(delta.get_child().popover_data, {'type': 'library', 'key': 'movie:4'})
 
@@ -304,7 +304,7 @@ class TestTheAccordion(LibraryCase):
     def test_a_track_row_has_no_button_to_stop_it(self):
         self.accordion.expand()
         echo, delta = self.rows(self.accordion.track_listbox)
-        self.assertEqual([b.get_label() for b in find_buttons(echo)], ['From S02E05'])
+        self.assertEqual([b.get_label() for b in find_buttons(echo)], ['From S02E05', '\u2661'])
         self.assertEqual(find_buttons(delta), [])
 
     def test_stop_tracking_sends_the_title_to_seen(self):
@@ -514,7 +514,7 @@ class TestTheWatchTabWhileStreaming(LibraryCase):
     def test_a_row_says_stream_in_the_place_of_not_downloaded(self):
         film, show = self.watch_rows()
         self.assertEqual(label_texts(film), ['\u25cf', 'Delta', '- stream', '\u2661'])
-        self.assertEqual(label_texts(show), ['\u25cf', 'Echo - S01E02 Episode 2', '- stream'])
+        self.assertEqual(label_texts(show), ['\u25cf', 'Echo - S01E02 Episode 2', '- stream', '\u2661'])
 
     def test_a_failure_is_failed_on_the_row_in_place_with_its_sentence_in_the_hover(self):
         film, show = self.watch_rows()
@@ -568,7 +568,7 @@ class TestTheWatchAndTrackTabs(LibraryCase):
         self.accordion.refresh()
         film, show = self.watch_rows()
         self.assertEqual(label_texts(film), ['\u25cf', 'Delta', '- stream', '\u2661'])  # (a film has a heart, a show none)
-        self.assertEqual(label_texts(show), ['\u25cf', 'Echo - S01E02 Episode 2', '- stream'])  # the first is before the start
+        self.assertEqual(label_texts(show), ['\u25cf', 'Echo - S01E02 Episode 2', '- stream', '\u2661'])  # the first is before the start
         self.assertEqual(show.get_child().popover_data, {'type': 'library', 'key': 'tv:5'})
 
     def test_a_row_that_is_downloading_shows_the_percent_in_place_without_being_made_again(self):
@@ -627,8 +627,8 @@ class TestTheWatchAndTrackTabs(LibraryCase):
     def test_a_track_row_says_where_the_show_is_followed_and_where_it_starts(self):
         self.accordion.expand()
         echo, foxtrot = self.accordion.track_listbox.get_children()
-        self.assertEqual(label_texts(echo), ['Echo', 'SERIES', 'On fsonline.one - from S01E02', 'From S01E02'])
-        self.assertEqual(label_texts(foxtrot), ['Foxtrot', 'SERIES', 'Looking for a site\u2026', 'Start from\u2026'])
+        self.assertEqual(label_texts(echo), ['Echo', 'SERIES', 'On fsonline.one - from S01E02', 'From S01E02', '\u2661'])
+        self.assertEqual(label_texts(foxtrot), ['Foxtrot', 'SERIES', 'Looking for a site\u2026', 'Start from\u2026', '\u2661'])
 
     def test_a_site_that_cannot_be_read_is_said_in_the_row(self):
         self.stub.library_errors['tv:5'] = 'HTTP 500'
@@ -1959,13 +1959,13 @@ class TestFavouriteFilmsInThePopup(LibraryCase):
 
     # -- where the heart is
 
-    def test_a_film_has_a_heart_in_watch_and_in_seen_and_a_show_has_none(self):
+    def test_a_film_has_a_heart_in_watch_and_in_seen_and_a_show_in_watch_but_not_in_seen(self):
         self.assertEqual(self.heart_of(self.watch_row('movie:4')), '\u2661')
-        self.assertIsNone(self.heart_of(self.watch_row('tv:5')))
+        self.assertEqual(self.heart_of(self.watch_row('tv:5')), '\u2661')
         self.assertEqual([(t, self.heart_of(self.seen_row(t))) for t in ('Alpha', 'Mike', 'Zulu')], [(t, '\u2661') for t in ('Alpha', 'Mike', 'Zulu')])
         self.assertIsNone(self.heart_of(self.seen_row('Foxtrot')))
 
-    def test_find_and_track_have_no_heart(self):
+    def test_find_has_no_heart_and_track_has_one_for_a_show_only(self):
         self.store.replace_catalog('trending', 'Trending', [title('movie', 11, 'Whiskey', vote=8.0)], 1.0)
         self.store.upsert_titles([title('movie', 12, 'Papa')], 1.0)
         self.store.mark('movie:12', 'track', 7.0)  # a film no site has yet: it is in Track
@@ -1973,8 +1973,21 @@ class TestFavouriteFilmsInThePopup(LibraryCase):
         find = [r for r in self.accordion.discover_listbox.get_children() if hasattr(r, 'discovery_item')]
         track = [r for r in self.accordion.track_listbox.get_children() if hasattr(r, 'track_key')]
         self.assertEqual(([r.discovery_item['title'] for r in find], sorted(r.track_key for r in track)), (['Whiskey'], ['movie:12', 'tv:5']))
-        for row in find + track:
-            self.assertFalse(any(b.get_label() in ('\u2661', '\u2665') for b in find_buttons(row)))
+        self.assertEqual([self.heart_of(r) for r in find], [None])
+        self.assertEqual({r.track_key: self.heart_of(r) for r in track}, {'movie:12': None, 'tv:5': '\u2661'})
+
+    def test_a_click_on_the_heart_of_a_show_turns_both_its_hearts(self):
+        def track_row():
+            return next(r for r in self.accordion.track_listbox.get_children() if getattr(r, 'track_key', None) == 'tv:5')
+        watch = self.watch_row('tv:5')
+        self.assertIn('keep its next episode downloaded', watch.library_heart.get_tooltip_text())
+        track_row().library_heart.clicked()
+        self.assertTrue(self.store.is_favourite('tv:5'))
+        self.assertEqual((self.heart_of(watch), self.heart_of(track_row())), ('\u2665', '\u2665'))
+        self.assertIn('its files to the Trash', watch.library_heart.get_tooltip_text())
+        watch.library_heart.clicked()
+        self.assertEqual((self.heart_of(watch), self.heart_of(track_row())), ('\u2661', '\u2661'))
+        self.assertFalse(self.store.is_favourite('tv:5'))
 
     def test_a_heart_that_was_set_shows_when_the_rows_are_made_again(self):
         self.favourites()
@@ -2221,11 +2234,6 @@ class TestTakingTheHeartOffAFilmInSeen(LibraryCase):
         self.stub.library_set_favourite('movie:4', False)
         self.assertFalse(self.store.is_favourite('movie:4'))
         self.assertEqual(self.store.counts('movie:4')[2], 1)
-
-    def test_a_show_cannot_be_made_a_favourite(self):
-        self.store.upsert_titles([title('tv', 5, 'Echo')], 1.0)
-        self.assertFalse(self.stub.library_set_favourite('tv:5', True))
-        self.assertEqual(self.store.favourite_keys(), {'movie:4'})
 
 
 class TestTheKindTag(unittest.TestCase):

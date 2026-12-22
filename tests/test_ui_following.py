@@ -131,7 +131,7 @@ class FollowingCase(unittest.TestCase):
         return f'{kind}:{ident}'
 
     def favourite(self, key):
-        """A heart for any title, a show too (only films have one in the popup until S3 of FAVOURITE-SAVE-PLAN.md)."""
+        """A heart put straight into the table: nothing is planned or looked for by it."""
         self.db.run('INSERT INTO lib_favourites (key, added) VALUES (?, 1.0)', (key,))
 
     def info(self, **more):
@@ -701,6 +701,7 @@ class TestPlaying(Episodes):
         self.settings['ahead'] = 1
         self.have(1)
         self.stub.library_queue = mock.Mock()
+        self.stub.library_queue.states.return_value = {}
         self.stub._on_library_played(self.echo, self.ident(1), 100.0, 0.0)
         self.assertEqual([e['episode'] for e in self.store.next_unwatched(self.echo, 9)], [2, 3])
         self.assertEqual([job.key for job in self.stub.library_queue.enqueue.call_args.args[0]], [(self.echo, self.ident(2))])
@@ -1013,6 +1014,57 @@ class TestTheHeartOfAFilm(FollowingCase):
             self.assertEqual(self.stub.library_row_view(self.film, (1, 0, 1))[2], 'stream')
             self.favourite(self.film)
             self.assertEqual(self.stub.library_row_view(self.film, (1, 0, 1))[2], '42%')
+
+
+class TestTheHeartOfAShow(Episodes):
+    """docs/FAVOURITE-SAVE-PLAN.md, S3: a favourite show keeps its next episode to watch on disk."""
+
+    def setUp(self):
+        super().setUp()
+        self.stub._trash_episode_files = mock.Mock(return_value=True)
+
+    def heart(self, on=True):
+        self.assertTrue(self.stub.library_set_favourite(self.echo, on))
+        self.settle()
+
+    def saved(self):
+        return sorted(e['episode'] for e in self.store.episodes(self.echo) if e['video'])
+
+    def ids(self):
+        return [e['id'] for e in self.store.episodes(self.echo)]
+
+    def test_the_click_downloads_the_next_episode_and_no_other(self):
+        self.heart()
+        self.assertEqual(self.saved(), [1])
+
+    def test_the_heart_taken_off_trashes_its_files(self):
+        self.heart()
+        self.heart(False)
+        self.assertEqual(self.saved(), [])
+        self.stub._trash_episode_files.assert_called_once()
+
+    def test_stopping_to_track_takes_the_heart_off_and_trashes_the_files(self):
+        self.heart()
+        self.stub.library_stop(self.echo)
+        self.assertEqual((self.store.is_favourite(self.echo), self.saved()), (False, []))
+
+    def test_a_show_the_queue_list_stopped_loses_its_heart_at_the_next_pass(self):
+        self.heart()
+        self.store.mark(self.echo, 'seen', 50.0)
+        self.follow()
+        self.settle()
+        self.assertEqual((self.store.is_favourite(self.echo), self.saved()), (False, []))
+
+    def test_a_download_of_an_episode_that_was_passed_stops(self):
+        first, second = self.ids()[:2]
+        self.store.mark_watched(self.echo, first, 9.0)
+        waiting = {(self.echo, first): {'state': 'downloading'}, ('movie:4', 'x'): {'state': 'queued'}}
+        with mock.patch.object(self.stub.library_queue, 'states', return_value=waiting), \
+                mock.patch.object(self.stub.library_queue, 'cancel_keys') as cancel, \
+                mock.patch.object(self.stub.library_queue, 'enqueue') as enqueue:
+            self.stub._plan_library_downloads()
+        cancel.assert_called_once_with([(self.echo, first)])
+        self.assertEqual([job.key for job in enqueue.call_args[0][0]], [(self.echo, second)])
 
 
 class TestReplayingAFavourite(FollowingCase):
@@ -1756,6 +1808,7 @@ class TestWatchingNowInARealMpv(FollowingCase):
 
 class TestStopAndStart(Episodes):
     def test_stopping_sends_the_title_to_seen_stops_its_downloads_and_keeps_its_episodes_and_files(self):
+        self.store.clear_favourite(self.echo)  # (a favourite loses its files, see TestTheHeartOfAShow)
         self.have(1)
         with mock.patch.object(self.stub.library_queue, 'cancel_group') as cancel:
             self.stub.library_stop(self.echo)

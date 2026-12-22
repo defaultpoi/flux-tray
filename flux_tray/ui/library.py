@@ -267,16 +267,16 @@ class LibraryMixin(FollowingMixin):
     def library_stop(self, key):
         """Stop tracking: the title goes to Seen, as a title the old stack stopped tracking did. What it was downloading
         is stopped, unless it is a favourite film (saved in Seen too); the files and the episodes it has stay, for when it
-        is tracked again."""
+        is tracked again. A favourite show loses its heart instead, and so its files (`_drop_untracked_show_favourites`)."""
         self.library.mark(key, 'seen', time.time())
-        title = self.library.title(key)
-        if not (self.library.is_favourite(key) and title and title['type'] == 'movie'):
+        self._drop_untracked_show_favourites()
+        if not self.library.is_favourite(key):
             self.library_queue.cancel_group(key)
             self._library_forget_by_hand(key)
 
     def library_set_favourite(self, key, on):
-        """The heart of a film (Watch and Seen). On: it is downloaded, from now on (a film nothing is kept of is looked for
-        on the sites first). Off: the download stops and its files go to the Trash; a watched film in Seen then leaves
+        """The heart of a film (Watch and Seen) or of a show (Watch and Track). On: the film, or the show's next episode to
+        watch, is downloaded from now on (a title nothing is kept of is looked for on the sites first). Off: the download stops and its files go to the Trash; a watched film in Seen then leaves
         nothing but the mark, so what was kept for replaying it goes too (left, the film tracked again would be in neither
         Watch nor Track, its one episode being watched)."""
         store = self.library
@@ -453,7 +453,8 @@ class LibraryAccordion:
     built: a popup that is built with it closed asks the store for counts only. Above Find's list is a bar: a switch of
     the kind (All, Movies, Series) and a Filter button (a genre, a minimum of stars); what they say is the app's
     `find_filter`, and the counts of the tab and the header stay the whole list's. Above Seen's list is a switch, All or the
-    favourite films (`\u2665`), kept by the app as `seen_view`; the films of Watch and of Seen have a heart that makes them favourites."""
+    favourite films (`\u2665`), kept by the app as `seen_view`; the films of Watch and of Seen
+    and the shows of Watch and of Track have a heart that makes them favourites."""
 
     def __init__(self, parent):
         self.parent = parent  # The PopupMixin instance
@@ -954,7 +955,7 @@ class LibraryAccordion:
         row = self._library_row(data, {**item, 'line': said} if said else item)
         row.seen_item = item  # as it was without the replay's words, to make the row again
         if data['type'] == 'movie':
-            row.library_heart = self._heart_button(data['key'], self.parent.library.is_favourite(data['key']))
+            row.library_heart = self._heart_button(data['key'])
             row.get_child().pack_start(row.library_heart, False, False, 0)
         return row
 
@@ -980,29 +981,38 @@ class LibraryAccordion:
         narrowed = self.parent.seen_view != 'all' and total
         self.seen_count.set_text(f'{shown} of {total}' if narrowed else '')
 
-    # ---- the heart of a film ---------------------------------------------------------
+    # ---- the heart of a title --------------------------------------------------------
 
-    def _heart_button(self, key, favourite):
-        """The \u2661 or \u2665 at the end of a film's row in Watch or Seen."""
+    def _heart_button(self, key):
+        """The \u2661 or \u2665 at the end of a row: a film's in Watch and Seen, a show's in Watch and Track."""
         button = Gtk.Button()
         button.set_relief(Gtk.ReliefStyle.NONE)
         button.set_focus_on_click(False)
         button.connect('clicked', self._on_heart_clicked, key)
-        self._show_heart(button, favourite)
+        self._show_heart(button, key)
         return button
 
-    @staticmethod
-    def _show_heart(button, favourite):
+    def _show_heart(self, button, key):
+        store = self.parent.library
+        favourite, show = store.is_favourite(key), store.title(key)['type'] == 'tv'
         button.set_label('\u2665' if favourite else '\u2661')
-        button.set_tooltip_text('A favourite: click to take the heart off and move its file to the Trash' if favourite
-                                else 'Click to make this film a favourite and download it')
+        if favourite:
+            tip = f'A favourite: click to take the heart off and move its {"files" if show else "file"} to the Trash'
+        elif show:
+            tip = 'Click to make this show a favourite and keep its next episode downloaded'
+        else:
+            tip = 'Click to make this film a favourite and download it'
+        button.set_tooltip_text(tip)
 
     def _on_heart_clicked(self, button, key):
         """Turns the heart (see `library_set_favourite`). Seen's list of favourites is made again at once, because a film
-        leaves it."""
-        favourite = not self.parent.library.is_favourite(key)
-        self.parent.library_set_favourite(key, favourite)
-        self._show_heart(button, self.parent.library.is_favourite(key))
+        leaves it. A show has a heart in Watch and in Track: both are brought in line."""
+        self.parent.library_set_favourite(key, not self.parent.library.is_favourite(key))
+        self._show_heart(button, key)
+        for listbox in (self.watch_listbox, self.track_listbox):
+            for row in listbox.get_children() if listbox is not None else ():
+                if key in (getattr(row, 'library_key', None), getattr(row, 'track_key', None)) and hasattr(row, 'library_heart'):
+                    self._show_heart(row.library_heart, key)
         if self._built and self.parent.seen_view == 'favourites':
             self._refresh_dismissed_tab()
 
@@ -1077,6 +1087,8 @@ class LibraryAccordion:
                                        'and not counted as new.')
             start_btn.connect('clicked', self._on_start_from_clicked, data)
             box.pack_start(start_btn, False, False, 0)
+            row.library_heart = self._heart_button(key)
+            box.pack_start(row.library_heart, False, False, 0)
 
         box.popover_data = {'type': 'library', 'key': key}
         row.add(box)
@@ -1458,9 +1470,8 @@ class LibraryAccordion:
         filler = Gtk.Box()
         filler.set_hexpand(True)
         box.pack_start(filler, True, True, 0)
-        if self.parent.library.title(key)['type'] == 'movie':
-            row.library_heart = self._heart_button(key, self.parent.library.is_favourite(key))
-            box.pack_start(row.library_heart, False, False, 0)
+        row.library_heart = self._heart_button(key)
+        box.pack_start(row.library_heart, False, False, 0)
         row.add(box)
         # the hover is asked for by the list's pointer motion, as for Discover and Track (`_on_listbox_motion`)
         box.popover_data = {'type': 'library', 'key': key}

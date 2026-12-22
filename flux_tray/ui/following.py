@@ -114,6 +114,7 @@ class FollowingMixin:
         and its episodes (when due). A title that cannot be read keeps what is known of it and says why in its row."""
         self.media_registry.refresh()  # picks up plugins that were added or edited
         token, interval = tmdb_key(), load_media_settings()['interval']
+        self._drop_untracked_show_favourites()  # (the queue list can stop a show)
         items = self.library.following()
         wanted = {item['key'] for item in items} | self.library.favourite_keys()  # (a favourite watched before its file came still gets it)
         for key in {k[0] for k in self.library_queue.states()} - wanted:
@@ -222,7 +223,8 @@ class FollowingMixin:
     def _plan_library_downloads(self):
         """Queues what of the favourites is not on disk: a film's file, watched or not, in Watch or in Seen; a tracked
         show's next episode to watch, counted from the one that is playing when there is one. The tracked ones come first.
-        Nothing else is downloaded: the rest is streamed."""
+        Nothing else is downloaded: the rest is streamed. A download of another episode of such a show, queued or running,
+        stops: one episode is kept ready, not those that were passed."""
         store, jobs = self.library, []
         favourites = store.favourite_keys()
         tracked = [key for key in store.watch_keys() if key in favourites]
@@ -231,6 +233,9 @@ class FollowingMixin:
                 wanted = store.episodes(key)[:1]
             else:
                 wanted = store.next_unwatched(key, 1, playing_media_episode(key)) if key in tracked else []
+                keep = {(key, episode['id']) for episode in wanted}
+                self.library_queue.cancel_keys([job for job, status in self.library_queue.states().items()
+                                                if job[0] == key and job not in keep and status['state'] != 'failed'])
             jobs += [self._library_job(key, episode['id']) for episode in wanted
                      if not self._library_file_ready(episode) and (key, episode['id']) not in self._library_by_hand]
         if jobs:
@@ -249,6 +254,12 @@ class FollowingMixin:
         gone = [episode_id for episode_id, files in store.files_of(key) if self._trash_episode_files(files)]
         if gone:
             store.clear_files(key, gone)
+
+    def _drop_untracked_show_favourites(self):
+        """A show that is not tracked has no row with a heart: the heart comes off, so its files go to the Trash."""
+        for key in self.library.untracked_show_favourites():
+            self.library.clear_favourite(key)
+            self._drop_library_downloads(key)
 
     @staticmethod
     def _remove_partial_files(base):
@@ -673,7 +684,7 @@ class FollowingMixin:
         the file; any other from the site, see `_replay_files`: the version that suits the screen of a master playlist, the
         headers the provider asked for, its subtitles, from the start, under the film's name, and mpv stays on its last frame."""
         store = self.library
-        if not store.is_favourite(key):  # (only a film can be one, see `set_favourite`)
+        if not store.is_favourite(key):  # (this is for films: only they are in Seen's favourites)
             return 'This film is not a favourite any more.'
         title = store.title(key)
         name, episode = title['title'], next(iter(store.episodes(key)), None)

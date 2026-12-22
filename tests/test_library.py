@@ -362,8 +362,19 @@ class TestFavouriteFilms(unittest.TestCase):
         self.assertFalse(self.store.is_favourite('movie:1'))
         self.assertFalse(self.store.clear_favourite('movie:1'))  # (it was not one any more)
 
-    def test_a_show_has_no_heart_and_a_title_that_is_not_here_cannot_have_one(self):
-        self.assertFalse(self.store.set_favourite('tv:4', 10.0))
+    def test_a_show_can_be_one_but_is_not_in_the_list_of_films(self):
+        self.assertTrue(self.store.set_favourite('tv:4', 10.0))
+        self.assertEqual(self.store.favourite_keys(), {'tv:4'})
+        self.assertEqual((self.store.favourites(), self.store.favourites('seen')), ([], []))
+
+    def test_the_favourite_shows_that_are_not_tracked_are_told(self):
+        for key in ('movie:1', 'tv:4'):
+            self.store.set_favourite(key, 10.0)
+        self.assertEqual(self.store.untracked_show_favourites(), ['tv:4'])  # (a film keeps its heart in Seen)
+        self.store.mark('tv:4', 'track', 11.0)
+        self.assertEqual(self.store.untracked_show_favourites(), [])
+
+    def test_a_title_that_is_not_here_cannot_have_a_heart(self):
         self.assertFalse(self.store.set_favourite('movie:99', 10.0))
         self.assertEqual((self.store.favourite_keys(), self.store.favourites()), (set(), []))
 

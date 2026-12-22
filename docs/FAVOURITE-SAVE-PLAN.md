@@ -1,6 +1,6 @@
 # Plan: everything streams, favourites are saved
 
-Written 2026-12-22 against commit `9dad4ea`. S1 and S2 built the same day. Section 2 is settled.
+Written 2026-12-22 against commit `9dad4ea`. S1 and S2 built the same day, S3 on 2026-12-23. Section 2 is settled.
 A fresh chat builds it, one stage per commit ([AGENTS.md](../AGENTS.md)).
 
 ## 1. What the owner asked (2026-12-22)
@@ -43,6 +43,9 @@ Built. A favourite with nothing queued and no file says `stream` in Watch (a cli
 
 **S3. Series.** `set_favourite` takes shows; hearts in Watch and Track; the plan keeps one episode (3 to 5);
 `favourites()` and Seen's `♥` list stay films only. `lib_favourites` needs no migration: it holds a title key.
+
+Built. A show the queue list stops loses its heart at the next pass, as *Stop tracking* does at once. A queued or running
+download of an episode that was passed stops; a file already saved stays (decision 4).
 
 **S4. Seen by last watched** (asked 2026-12-22; the choices below are defaults until the owner says otherwise). A second switch
 above Seen, `A–Z | Last watched`, `A–Z` at the start, the choice kept until restart. `Last watched` is newest first: a film

@@ -90,6 +90,29 @@
                  "sensitive": true,
                  "type": "Box",
                  "visible": true
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "none",
+                   "markup": false,
+                   "sensitive": true,
+                   "text": "♡",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.5
+                  }
+                 ],
+                 "classes": [
+                  "flat",
+                  "text-button"
+                 ],
+                 "sensitive": true,
+                 "text": "♡",
+                 "tooltip": "Click to make this show a favourite and keep its next episode downloaded",
+                 "type": "Button",
+                 "visible": true
                 }
                ],
                "margins": [
@@ -1632,6 +1655,29 @@
                  "sensitive": true,
                  "type": "Box",
                  "visible": true
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "none",
+                   "markup": false,
+                   "sensitive": true,
+                   "text": "♡",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.5
+                  }
+                 ],
+                 "classes": [
+                  "flat",
+                  "text-button"
+                 ],
+                 "sensitive": true,
+                 "text": "♡",
+                 "tooltip": "Click to make this show a favourite and keep its next episode downloaded",
+                 "type": "Button",
+                 "visible": true
                 }
                ],
                "margins": [
@@ -2336,6 +2382,29 @@
                    "tooltip": "Skips the episodes before the one you choose: they are not downloaded and not counted as new.",
                    "type": "Button",
                    "visible": true
+                  },
+                  {
+                   "children": [
+                    {
+                     "ellipsize": "none",
+                     "markup": false,
+                     "sensitive": true,
+                     "text": "♡",
+                     "type": "Label",
+                     "visible": true,
+                     "wrap": false,
+                     "xalign": 0.5
+                    }
+                   ],
+                   "classes": [
+                    "flat",
+                    "text-button"
+                   ],
+                   "sensitive": true,
+                   "text": "♡",
+                   "tooltip": "Click to make this show a favourite and keep its next episode downloaded",
+                   "type": "Button",
+                   "visible": true
                   }
                  ],
                  "margins": [
@@ -2787,6 +2856,29 @@
                  "hexpand": true,
                  "sensitive": true,
                  "type": "Box",
+                 "visible": true
+                },
+                {
+                 "children": [
+                  {
+                   "ellipsize": "none",
+                   "markup": false,
+                   "sensitive": true,
+                   "text": "♡",
+                   "type": "Label",
+                   "visible": true,
+                   "wrap": false,
+                   "xalign": 0.5
+                  }
+                 ],
+                 "classes": [
+                  "flat",
+                  "text-button"
+                 ],
+                 "sensitive": true,
+                 "text": "♡",
+                 "tooltip": "Click to make this show a favourite and keep its next episode downloaded",
+                 "type": "Button",
                  "visible": true
                 }
                ],
@@ -3518,6 +3610,29 @@
                    "sensitive": true,
                    "text": "From S02E03",
                    "tooltip": "Skips the episodes before the one you choose: they are not downloaded and not counted as new.",
+                   "type": "Button",
+                   "visible": true
+                  },
+                  {
+                   "children": [
+                    {
+                     "ellipsize": "none",
+                     "markup": false,
+                     "sensitive": true,
+                     "text": "♡",
+                     "type": "Label",
+                     "visible": true,
+                     "wrap": false,
+                     "xalign": 0.5
+                    }
+                   ],
+                   "classes": [
+                    "flat",
+                    "text-button"
+                   ],
+                   "sensitive": true,
+                   "text": "♡",
+                   "tooltip": "Click to make this show a favourite and keep its next episode downloaded",
                    "type": "Button",
                    "visible": true
                   }
