@@ -15,7 +15,7 @@ The history is `git log`; per-change evidence older than 2026-11-27 is in [docs/
    (the hook refuses a push that would drop commits from origin).
 3. **Baseline.** `tools/check.sh` (the first run makes `.venv`; the system libraries are in [docs/WORKFLOW.md](docs/WORKFLOW.md)). Know it is green before you change anything.
 4. **Before every push.** `git fetch`, then `git log HEAD..origin/main` must be empty; if not, stop and tell the owner. Never force-push.
-   After the push, wait for CI and read it (WORKFLOW.md, "CI, read from outside"); do not report green before it is.
+   After the push, run `tools/ci.py` with the token in `GITHUB_TOKEN` (WORKFLOW.md, "CI, read from outside"); do not report green before it says passed.
 
 ## Taking a task
 

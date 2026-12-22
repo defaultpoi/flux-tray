@@ -1,4 +1,5 @@
-"""The scripts in tools/ that the owner runs: tools/rename_saved.py (the files of the saved songs get the clean name and folder)."""
+"""The scripts in tools/ that the owner runs: tools/rename_saved.py (the files of the saved songs get the clean name and folder),
+and tools/ci.py (what CI said of a pushed commit; a session runs it)."""
 import contextlib
 import importlib.util
 import io
@@ -11,12 +12,12 @@ from unittest import mock
 
 from facade import rt
 
-TOOL = pathlib.Path(__file__).resolve().parent.parent / 'tools' / 'rename_saved.py'
+TOOLS = pathlib.Path(__file__).resolve().parent.parent / 'tools'
 MIX = 'https://www.youtube.com/playlist?list=PLmix'
 
 
-def load_tool():
-    spec = importlib.util.spec_from_file_location('rename_saved_tool', TOOL)
+def load_tool(name='rename_saved'):
+    spec = importlib.util.spec_from_file_location(name + '_tool', TOOLS / (name + '.py'))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -88,3 +89,45 @@ class TestRenameSavedTool(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn('quit it and run this again', out)
         self.assertTrue(os.path.isfile(self.old))
+
+
+class TestCiTool(unittest.TestCase):
+    def setUp(self):
+        self.tool = load_tool('ci')
+        self.answers, self.asked = {}, []
+        for name, value in (('get', self.get), ('POLL_SECONDS', 0)):
+            patcher = mock.patch.object(self.tool, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def get(self, path):
+        self.asked.append(path)
+        answer = self.answers[path.split('?')[0]]
+        return answer.pop(0) if path.startswith('actions/') else answer
+
+    def runs(self, *states):
+        self.answers['actions/runs'] = [{'workflow_runs': [{'status': s, 'conclusion': c}] if s else []} for s, c in states]
+
+    def test_it_waits_for_the_run_and_says_it_passed(self):
+        self.runs((None, None), ('in_progress', None), ('completed', 'success'))
+        self.assertEqual(self.tool.wait_for('abcdef0123', 60), (0, 'CI passed for abcdef0'))
+        self.assertEqual(len(self.asked), 3)
+
+    def test_a_failure_names_the_job_and_its_failed_tests(self):
+        self.runs(('completed', 'failure'))
+        self.answers['commits/abcdef0123/check-runs'] = {'check_runs': [{'id': 7, 'name': 'test', 'conclusion': 'failure'}]}
+        self.answers['check-runs/7/annotations'] = [{'annotation_level': 'warning', 'message': 'old action'},
+                                                    {'annotation_level': 'failure', 'message': 'FAIL: test_x'}]
+        self.assertEqual(self.tool.wait_for('abcdef0123', 60), (1, 'CI FAILED for abcdef0\ntest: failure\n  FAIL: test_x'))
+
+    def test_a_run_that_does_not_finish_is_not_a_pass(self):
+        self.runs(('queued', None))
+        with mock.patch.object(self.tool, 'POLL_SECONDS', 1):
+            self.assertEqual(self.tool.wait_for('abcdef0123', 0)[0], 2)
+
+    def test_a_refusal_of_github_is_said_and_is_not_a_pass(self):
+        error = self.tool.urllib.error.HTTPError('u', 403, 'rate limit exceeded', {}, None)
+        out = io.StringIO()
+        with mock.patch.object(self.tool, 'get', side_effect=error), contextlib.redirect_stdout(out):
+            self.assertEqual(self.tool.main(['HEAD']), 2)
+        self.assertIn('GITHUB_TOKEN', out.getvalue())

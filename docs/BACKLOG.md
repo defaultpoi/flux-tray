@@ -13,6 +13,7 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 
 ## Found, not changed
 
+- [found] `tools/mutate.py` says CAUGHT when the named test does not exist or cannot be imported: any non-zero exit counts, and it does not first run the test on the unbroken file (2026-12-22).
 - [proposed] A favourite film in Seen downloads with no sign of it in the popup: its row could say the percent, `queued` or `failed` as a Watch row does (2026-12-22).
 
 Behaviour:

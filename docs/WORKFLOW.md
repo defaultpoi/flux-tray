@@ -51,6 +51,9 @@ the GTK popup. The earlier harness for that: build `FluxTray()` with a temporary
 
 ## CI, read from outside
 
+`GITHUB_TOKEN="$TOKEN" python3 tools/ci.py` waits for the run of `HEAD` (or of a commit given to it) and prints passed, or the
+failed jobs and tests; exit 2 means it could not tell yet, so run it again. What it does:
+
 The log of a job cannot be read from outside, so CI prints each failing test as an
 annotation: `GET /repos/<owner>/<repo>/commits/<sha>/check-runs`, then
 `/check-runs/<id>/annotations`. Poll `actions/runs?head_sha=<sha>` for the result.
