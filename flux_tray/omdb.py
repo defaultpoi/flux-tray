@@ -27,6 +27,11 @@ class OmdbError(Exception):
     answers 200 with an Error text, which is not a "not found")."""
 
 
+class OmdbTitleError(OmdbError):
+    """OMDb could not get this one title ("Error getting data.", which it says of a very new IMDb id): no verdict on
+    it, nothing to keep, but nothing wrong with OMDb or the key, so asking about another title may well work."""
+
+
 class OmdbQuota:
     """The requests made to OMDb today, kept in the db (`db.Db.get` and `put`) under one key. The day is UTC's: OMDb
     does not say whose its own is."""
@@ -110,5 +115,7 @@ def read_omdb(key, imdb_id, quota):
             return {}
         if 'limit' in error.lower():
             quota.used_up()
+        if 'error getting data' in error.lower():
+            raise OmdbTitleError(f'OMDb: {error}')
         raise OmdbError(f'OMDb: {error or "no reply"}')
     return omdb_record(data)

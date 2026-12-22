@@ -1211,6 +1211,19 @@ class TestTheRatingOfForeignTitles(LibraryCase):
         self.assertEqual(self.stub.refreshed, 1)
         self.assertFalse(self.stub._library_running.locked())
 
+    def test_a_title_omdb_cannot_get_is_skipped_and_the_pass_goes_on_with_the_others(self):
+        self.config()
+        self.omdb['tt2'] = {'Response': 'False', 'Error': 'Error getting data.'}  # the first of the foreign ones
+        api = self.serving(self.routes)
+        self.check()
+        self.assertEqual(sorted(q['i'] for q, _ in api.asked('/')), ['tt1', 'tt2', 'tt3', 'tt4'])  # none was left unasked
+        self.assertEqual(self.listed(), ['movie:1'])  # 2 is not rated: hidden; 1 was rated after it
+        self.assertFalse(self.store.title('movie:2')['omdb'])  # nothing was kept for it
+        self.assertEqual([text for text in self.logs if 'tt2' in text], ['library: Hit (tt2): OMDb: Error getting data.'])
+        self.assertEqual([r['key'] for r in self.store.to_rate(time.time())][:1], ['movie:2'])  # asked again at the next check
+        self.run_idle()
+        self.assertFalse(self.stub._library_running.locked())
+
     def test_the_daily_limit_ends_the_pass(self):
         self.config('omdb_daily_limit=2\n')
         api = self.serving(self.routes)

@@ -107,6 +107,19 @@ class TestAskingOmdb(unittest.TestCase):
         with serving(lambda q, h: (200, {'Response': 'False', 'Error': 'Movie not found!'}, {})):
             self.assertEqual(rt.read_omdb(KEY, 'tt1', quota()), {})
 
+    def test_a_title_it_cannot_get_is_an_error_of_that_title_and_not_of_omdb(self):
+        counted = quota(case=self)
+        with serving(lambda q, h: (200, {'Response': 'False', 'Error': 'Error getting data.'}, {})):
+            with self.assertRaises(rt.OmdbTitleError) as caught:
+                rt.read_omdb(KEY, 'tt39379537', counted)
+        self.assertEqual(str(caught.exception), 'OMDb: Error getting data.')
+        self.assertIsInstance(caught.exception, rt.OmdbError)  # it is still no verdict on the title
+        self.assertEqual(counted.left(), 999)  # the request was counted, and the day goes on
+        with serving(lambda q, h: (200, {'Response': 'False', 'Error': 'Invalid API key!'}, {})):
+            with self.assertRaises(rt.OmdbError) as other:
+                rt.read_omdb(KEY, 'tt1', quota())
+        self.assertNotIsInstance(other.exception, rt.OmdbTitleError)  # a key it refuses is OMDb's, not the title's
+
     def test_a_key_it_refuses_is_an_error_and_does_not_end_the_day(self):
         counted = quota(case=self)
         with serving(lambda q, h: (200, {'Response': 'False', 'Error': 'Invalid API key!'}, {})):

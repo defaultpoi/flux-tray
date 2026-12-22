@@ -18,7 +18,7 @@ from ..library import (
 )
 from ..log import _log
 from ..network import run_when_online
-from ..omdb import OmdbError, OmdbQuota, read_omdb
+from ..omdb import OmdbError, OmdbQuota, OmdbTitleError, read_omdb
 from ..tmdb import TmdbError, read_details, read_genres, read_list, read_search, read_trending
 from ..watching import track_line
 from .following import FollowingMixin
@@ -196,6 +196,8 @@ class LibraryMixin(FollowingMixin):
                 # a title TMDb has no IMDb id for has no IMDb rating: that is an answer too, asked again in a week (`to_rate`)
                 store.set_omdb(key, read_omdb(omdb_key, imdb_id, self._omdb_quota) if imdb_id else {}, time.time())
                 changed = True
+            except OmdbTitleError as error:  # this title only: it is asked again at the next check, the others go on
+                _log(f'library: {row["title"]}{f" ({imdb_id})" if imdb_id else ""}: {error}')
             except (TmdbError, OmdbError) as error:
                 _log(f'library: {row["title"]}{f" ({imdb_id})" if imdb_id else ""}: {error}')
                 break
