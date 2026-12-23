@@ -34,6 +34,10 @@ Read before touching GTK threads, popups, mpv, ffmpeg, yt-dlp, feedparser or any
 - An HLS address whose first segment ffmpeg cannot load (refused, gone, not a video) is taken by mpv's own playlist reader
   next: every segment becomes an entry and mpv runs through them (`3/125`), with none of the entry's headers. A stream is
   loaded with `demuxer=lavf`, so that it fails once instead (seen on mpv 0.42.0, 2026-12-23).
+- A video host can answer mpv's request for a playlist with other addresses than this program's (2026-12-23, one episode:
+  mpv asked for a piece with a 44-character path, Python's was 152 with a query; the host refused the short one, 403). mpv
+  is given a local copy (`hls.local_copy`). ffmpeg, which saves favourites, is still given the address: its CLI refuses
+  `-headers` for a local file.
 - Mock-heavy UI tests are brittle, and most failures after feature work are stub
   fixtures (stubs borrow real methods: `class Stub: method = rt.FluxTray.method`).
   New logic gets pure tests; UI gets a few behaviour tests plus a real-GTK run.

@@ -6,6 +6,7 @@ some servers), and ffmpeg copies the streams without re-encoding into a file
 that appears under its final name only when it is complete.
 """
 
+import hashlib
 import os
 import re
 import shutil
@@ -91,6 +92,49 @@ def variant_to_play(url, headers=None, screen=None):
         return url
     variants = parse_master(_fetch_text(url, dict(headers or {})), url)
     return pick_variant(variants, screen)['url'] if variants else url
+
+
+PLAYLIST_COPIES = os.path.join(os.environ.get('XDG_RUNTIME_DIR') or '/tmp', f'flux-tray-streams-{os.getuid()}')
+COPY_KEPT_SECONDS = 24 * 3600
+_URI_RE = re.compile(r'URI="([^"]*)"')
+
+
+def local_copy(url, headers=None):
+    """What mpv is given for a finished media playlist: a file holding it as this program was answered, every address in
+    it written out whole. A site can answer mpv with a playlist whose addresses it then refuses. Anything else (no HLS, a
+    master or live playlist, one that cannot be had or kept) comes back as `url`, for mpv to ask itself."""
+    if not is_hls(url):
+        return url
+    try:
+        text = _fetch_text(url, dict(headers or {}))
+        if not text.startswith('#EXTM3U') or '#EXT-X-ENDLIST' not in text or parse_master(text, url):
+            return url
+        lines = []
+        for line in text.splitlines():
+            if line.startswith('#'):
+                line = _URI_RE.sub(lambda m: f'URI="{urllib.parse.urljoin(url, m.group(1))}"', line)
+            elif line.strip():
+                line = urllib.parse.urljoin(url, line.strip())
+                if not is_web_url(line):  # a playlist of this computer must not name its files
+                    return url
+            lines.append(line)
+        os.makedirs(PLAYLIST_COPIES, mode=0o700, exist_ok=True)
+        if os.lstat(PLAYLIST_COPIES).st_uid != os.getuid():
+            return url
+        for old in os.scandir(PLAYLIST_COPIES):
+            if time.time() - old.stat().st_mtime > COPY_KEPT_SECONDS:
+                os.remove(old.path)
+        path = os.path.join(PLAYLIST_COPIES, hashlib.sha256(url.encode()).hexdigest()[:24] + '.m3u8')
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as out:
+            out.write('\n'.join(lines) + '\n')
+    except (OSError, ValueError):
+        return url
+    return path
+
+
+def is_local_copy(address):
+    """Whether `address` is a file `local_copy` wrote."""
+    return os.path.dirname(address) == PLAYLIST_COPIES
 
 
 def playlist_seconds(text):

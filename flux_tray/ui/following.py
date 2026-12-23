@@ -14,7 +14,7 @@ from ..desktop import move_to_trash, primary_monitor_size
 from ..dlqueue import DownloadJob, DownloadQueue
 from ..fileutil import remove_empty_dirs
 from ..gi_env import Gdk, GLib, Gtk, Pango
-from ..hls import DownloadCancelled, variant_to_play
+from ..hls import DownloadCancelled, local_copy, variant_to_play
 from ..library import follow_due, is_released, look_due, preview_episode, today
 from ..links import is_web_url
 from ..log import _log
@@ -617,7 +617,7 @@ class FollowingMixin:
                     _log('library: an episode that needs a browser window or has no web address is left out of the stream playlist')
                     return False
                 headers = found['video'].get('headers')
-                address = variant_to_play(found['video']['url'], headers, media_target_size())
+                address = local_copy(variant_to_play(found['video']['url'], headers, media_target_size()), headers)
             except Exception as error:
                 session.skipped.add(episode['id'])
                 _log(f'library: an episode could not be put in the stream playlist: {type(error).__name__}')
@@ -739,7 +739,7 @@ class FollowingMixin:
         headers = files['video'].get('headers')
         if not is_web_url(files['video']['url']):
             return _NOT_HTTP
-        address = variant_to_play(files['video']['url'], headers, media_target_size())
+        address = local_copy(variant_to_play(files['video']['url'], headers, media_target_size()), headers)
         if known:
             known(address)
         played = play_stream(address, name, headers=headers, subs=files['subs'], **watching)

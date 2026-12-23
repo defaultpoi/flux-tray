@@ -1717,6 +1717,18 @@ class TestPlayStreamInARealMpv(unittest.TestCase):
         self.assertTrue(wait_until(lambda: any(path.endswith('.ts') for path, _headers in self.requests), 8), self.requests)
         self.assertFalse(wait_until(lambda: self.property('playlist-count') != 1, 2), self.property('playlist'))
 
+    def test_a_local_copy_of_a_playlist_plays_and_its_pieces_are_asked_for_with_the_headers(self):
+        import tempfile
+        from flux_tray import hls
+        headers = {'Referer': self.REFERER, 'User-Agent': self.AGENT, 'X-Token': self.TOKEN}
+        with mock.patch.object(hls, 'PLAYLIST_COPIES', tempfile.mkdtemp(dir=self.dir) + '/copies'):
+            address = hls.local_copy(self.base + '/index.m3u8', headers)
+            self.assertTrue(hls.is_local_copy(address), address)
+            del self.requests[:]
+            self.assertTrue(rt.play_stream(address, 'Delta', headers=headers))
+            self.assertTrue(wait_until(lambda: self.property('time-pos') is not None, 8), self.requests)
+        self.assertTrue(self.requests and all(path.endswith('.ts') for path, _headers in self.requests), self.requests)
+
     # docs/STREAM-PLAN.md, M2: from a place, and followed to where it stopped
 
     def watch_quickly(self):

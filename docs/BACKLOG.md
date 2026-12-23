@@ -14,6 +14,8 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 
 ## Found, not changed
 
+- [found] Saving a stream (`hls.download_hls`) gives ffmpeg the playlist's address, so an episode whose host answers ffmpeg with refused addresses (see GOTCHAS, 2026-12-23) plays but may not be saved.
+
 - [proposed] A favourite film in Seen downloads with no sign of it in the popup: its row could say the percent, `queued` or `failed` as a Watch row does (2026-12-22).
 
 Behaviour:

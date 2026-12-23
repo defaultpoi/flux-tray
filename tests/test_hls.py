@@ -538,3 +538,39 @@ class TestWithTheRealFfmpeg(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestALocalCopyOfAMediaPlaylist(unittest.TestCase):
+    URL = 'https://cdn.example/a/index.m3u8?t=1'
+    MEDIA = ('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k.key"\n#EXTINF:20,\nseg-1.ts?key=a/b&x=1\n'
+             '#EXTINF:20,\nhttps://other.example/seg-2.ts\n#EXT-X-ENDLIST\n')
+
+    def setUp(self):
+        import tempfile
+        from flux_tray import hls
+        self.hls = hls
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        patcher = mock.patch.object(hls, 'PLAYLIST_COPIES', folder.name + '/copies')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def copy(self, text):
+        with mock.patch.object(self.hls, '_fetch_text', return_value=text):
+            return self.hls.local_copy(self.URL, {'Referer': 'r'})
+
+    def test_it_holds_every_address_written_out_whole_and_only_the_owner_reads_it(self):
+        path = self.copy(self.MEDIA)
+        self.assertTrue(self.hls.is_local_copy(path) and path.endswith('.m3u8'))
+        with open(path) as f:
+            text = f.read()
+        self.assertIn('URI="https://cdn.example/a/k.key"', text)
+        self.assertIn('\nhttps://cdn.example/a/seg-1.ts?key=a/b&x=1\n', text)
+        self.assertIn('\nhttps://other.example/seg-2.ts\n', text)
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+    def test_a_live_or_master_playlist_one_naming_a_local_file_and_no_playlist_stay_the_address(self):
+        for text in (self.MEDIA.replace('#EXT-X-ENDLIST\n', ''), self.MEDIA.replace('seg-1', 'file:///etc/passwd?'),
+                     '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8\n#EXT-X-ENDLIST\n', '<html>'):
+            self.assertEqual(self.copy(text), self.URL, text)
+        self.assertEqual(self.hls.local_copy('https://cdn.example/film.mp4'), 'https://cdn.example/film.mp4')

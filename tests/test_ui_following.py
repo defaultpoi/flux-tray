@@ -1,4 +1,5 @@
 import http.server
+import hashlib
 import os
 import shutil
 import subprocess
@@ -3051,7 +3052,9 @@ class TestTheStreamWindowInARealMpv(FollowingCase):
         return f'https://site.example/e/s1-e{number}'
 
     def address(self, number):
-        return f'{self.base}/long.m3u8?e={number}'
+        from flux_tray import hls  # mpv is given this program's copy of the playlist, named for the address
+        name = hashlib.sha256(f'{self.base}/long.m3u8?e={number}'.encode()).hexdigest()[:24]
+        return os.path.join(hls.PLAYLIST_COPIES, name + '.m3u8')
 
     def end_the_watchers(self):
         try:

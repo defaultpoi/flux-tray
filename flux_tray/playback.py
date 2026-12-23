@@ -14,7 +14,7 @@ import webbrowser
 from .constants import YOUTUBE_CHECK_TIMEOUT_SECONDS
 from .state import STATE_FILE
 from .desktop import x_idle_seconds
-from .hls import is_hls
+from .hls import is_hls, is_local_copy
 from .links import is_web_url
 from .log import _log, _note
 from .config import (load_twitch_qualities, load_youtube_qualities, load_twitch_names, load_youtube_names,
@@ -321,7 +321,7 @@ def play_stream(url, title, headers=None, subs=(), stop_at_end=True, start=None,
     follow(address) claims it, as for a file.
     True when mpv took it; False when mpv is not installed or would not start, or the address is not http(s): the headers
     would have no meaning for another player, so there is no fallback to the desktop's default one."""
-    if not shutil.which('mpv') or not is_web_url(url):
+    if not shutil.which('mpv') or not (is_web_url(url) or is_local_copy(url)):
         return False
     if not _load_in_mpv(url, title, stop_at_end=stop_at_end, extra_options=mpv_stream_options(headers, subs, ytdl, ytdl_path) + _only_as_a_stream(url, ytdl),
                         **({'start': start} if start else {})):
@@ -342,7 +342,7 @@ def mpv_append_stream(url, title, headers=None, subs=(), stop_at_end=True, ytdl=
     watcher then quits mpv from) and the options of `mpv_stream_options`. There is no fallback to a plainer form: without
     the headers the stream would not play. True when mpv took it; False when mpv is not reachable (one is never started
     for this: there is nothing to append to) or the address is not http(s)."""
-    if not is_web_url(url):
+    if not (is_web_url(url) or is_local_copy(url)):
         return False
     options = [f'force-media-title={_mpv_option_value(title)}'] + (['keep-open=always'] if stop_at_end else []) + mpv_stream_options(headers, subs, ytdl, ytdl_path) + _only_as_a_stream(url, ytdl)
     return _mpv_ipc([['loadfile', url, 'append-play', -1, ','.join(options)]])
