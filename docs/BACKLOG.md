@@ -25,6 +25,8 @@ Popup and lists:
 - [found] The popup does not shrink when an accordion is closed again: under Xvfb with openbox (768 px screen) the popup was 359 px closed, 743 px once Media or Music was opened and still 743 px with both closed (Media did the same before the accordions were linked); it is rebuilt at its own size the next time it is opened.
 - [proposed] A favourite film in Seen downloads with no sign of it in the popup: its row could say the percent, `queued` or `failed` as a Watch row does (2026-12-22). **Owner, 2026-12-23: yes, the row says it as a Watch row does.**
 - [found] The genre menu of Find's filter lists TMDb's names as they are, so a series' `Action & Adventure` and `Sci-Fi & Fantasy` stand next to a film's `Action`, `Adventure` and `Science Fiction`, and a genre lists only titles that have exactly that one (2026-12-12). Folding them needs a table of names, which is the owner's to decide; not changed. **Owner, 2026-12-23: fold: `Action & Adventure` counts as Action and as Adventure, `Sci-Fi & Fantasy` as Science Fiction and as Fantasy; other names stay.**
+- [proposed] A saved song's tags are what yt-dlp knows of the page (`--embed-metadata`): the artist and title the popup shows (split from the title, or the channel with ` - Topic` cut) are not written into the file. Writing them (`--parse-metadata`) would make another player show the same names. **Owner, 2026-12-23: yes, new saves only.**
+- [proposed] `flux-tray --version` and `flux-tray --report`: print the commit, memory use, the number of live accordions, the counts in `media.db` and the last 50 log lines with URLs masked, so a bug report says what is running. Today the app prints no version. **Owner, 2026-12-23: yes.**
 
 Tests:
 - [found] `TestAStreamPlaylistInARealMpv.test_an_entry_before_the_playing_one_is_removed_and_the_playing_one_is_not` timed out once on mpv's socket in a full run (2026-12-23) and passed three times alone.
@@ -43,11 +45,6 @@ Cleanup:
 
 ## To ask the owner
 
-- [proposed] A row in Track says nothing of its right click now that the *Stop tracking* button is gone (2026-12-19): a tooltip on the row ("Right-click: stop tracking") or a menu like the Watch row's would make it findable; a right click there stops at once, with no menu and no undo but tracking the title again from Seen.
-- [proposed] Music has no next, previous, volume or media keys: the mpv for music has no window and no keys, so the only controls are the rows (jump by clicking a song, click the playing song to pause). Media keys through mpv's own input section, the way the live channels' Left and Right are, or MPRIS, would give them.
-- [proposed] A saved song's tags are what yt-dlp knows of the page (`--embed-metadata`): the artist and title the popup shows (split from the title, or the channel with ` - Topic` cut) are not written into the file. Writing them (`--parse-metadata`) would make another player show the same names.
-- [proposed] `flux-tray --version` and `flux-tray --report`: print the commit, memory use, the number of live accordions, the counts in `media.db` and the last 50 log lines with URLs masked, so a bug report says what is running. Today the app prints no version.
-- [proposed] A nightly soak in CI: the app under xvfb with fake feeds and fast timers for about 30 minutes, failing if memory keeps climbing. The 100 MB to 1 GB leak showed only with a full list and hours of use.
 - [found] The library's, the podcasts' and the music's downloads each run on a download queue of their own (`ui/following.py`, `ui/podcasts.py`, `ui/music.py`; each mixin makes its own `DownloadQueue`), so a series episode, a podcast episode and a saved song can download at the same time: nothing put them on one queue.
 - [found] While a browser window waits for the owner (up to 5 minutes) the library's one download worker is busy, so other films and episodes wait behind it; a second queue for such jobs would not hold them up.
 - [found] The Twitch and YouTube checkers differ: only a failed Twitch check notes a request failure for the connectivity logic. Intended?
@@ -62,3 +59,4 @@ Cleanup:
 ## Later (the owner: "maybe later")
 
 - [proposed] Skipping a podcast episode from mpv's own window (2026-12-20): *Skip this episode* is in the popup's menu only; *next* (`>`) in mpv leaves the episode part-way and unwatched, so it comes back at the next click from its place. A key of its own (an input section like the live channels' Left and Right, `_mpv_event_listener`) would mark the playing episode skipped and go on; making `>` itself skip would also drop episodes that were only left for later. Add it if the menu is not enough.
+- [proposed] A nightly soak in CI: the app under xvfb with fake feeds and fast timers for about 30 minutes, failing if memory keeps climbing. The 100 MB to 1 GB leak showed only with a full list and hours of use. **Owner, 2026-12-23: not yet; first the desktop memory check.**
