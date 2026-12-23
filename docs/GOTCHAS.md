@@ -31,6 +31,9 @@ Read before touching GTK threads, popups, mpv, ffmpeg, yt-dlp, feedparser or any
   `http-header-fields-append` and `sub-files-append` take one item each. Found by running real mpv 0.37.0 and 0.42.0 against a
   local server that answers 403 unless it gets the Referer, the User-Agent and one more header (F2 of FAVOURITES-PLAN.md). Only 0.42 is
   supported now; whether it still drops a `Referer` inside `http-header-fields` was not tried, and the two options do no harm.
+- An HLS address whose first segment ffmpeg cannot load (refused, gone, not a video) is taken by mpv's own playlist reader
+  next: every segment becomes an entry and mpv runs through them (`3/125`), with none of the entry's headers. A stream is
+  loaded with `demuxer=lavf`, so that it fails once instead (seen on mpv 0.42.0, 2026-12-23).
 - Mock-heavy UI tests are brittle, and most failures after feature work are stub
   fixtures (stubs borrow real methods: `class Stub: method = rt.FluxTray.method`).
   New logic gets pure tests; UI gets a few behaviour tests plus a real-GTK run.

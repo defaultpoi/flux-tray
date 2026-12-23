@@ -1365,7 +1365,7 @@ class TestPlayStream(unittest.TestCase):
         played, load, retire = self.play(headers={'Referer': 'https://e.example/'}, subs=[{'url': 'https://s.example/ro.vtt'}])
         self.assertTrue(played)
         load.assert_called_once_with('https://h.example/v.m3u8', 'Delta', stop_at_end=True,
-                                     extra_options=rt.mpv_stream_options({'Referer': 'https://e.example/'}, [{'url': 'https://s.example/ro.vtt'}]))
+                                     extra_options=rt.mpv_stream_options({'Referer': 'https://e.example/'}, [{'url': 'https://s.example/ro.vtt'}]) + ['demuxer=lavf'])
         retire.assert_called_once_with()
 
     def test_without_mpv_it_is_not_played_and_no_other_player_is_tried(self):
@@ -1475,7 +1475,7 @@ class TestAppendingAStream(unittest.TestCase):
         result, calls = self.append(headers={'Referer': self.REFERER, 'X-Token': 'a,b:c'}, subs=subs)
         self.assertTrue(result)
         title = 'Echo \u00b7 S01E02 Name'
-        options = ','.join([f'force-media-title={rt._mpv_option_value(title)}', 'keep-open=always'] + rt.mpv_stream_options({'Referer': self.REFERER, 'X-Token': 'a,b:c'}, subs))
+        options = ','.join([f'force-media-title={rt._mpv_option_value(title)}', 'keep-open=always'] + rt.mpv_stream_options({'Referer': self.REFERER, 'X-Token': 'a,b:c'}, subs) + ['demuxer=lavf'])
         self.assertEqual(calls, [[['loadfile', 'https://h.example/v.m3u8?t=1,2:3', 'append-play', -1, options]]])
         self.assertIn('ytdl=no', options)
         self.assertIn(f'referrer={rt._mpv_option_value(self.REFERER)}', options)
@@ -1599,6 +1599,7 @@ class TestPlayStreamInARealMpv(unittest.TestCase):
                 cls.files['/' + name] = served.read()
         cls.files['/ro.vtt'] = b'WEBVTT\n\n00:00:00.000 --> 00:00:03.000\nSalut\n'
         cls.files['/master.m3u8'] = b'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=160x90\nindex.m3u8?t=9\n'
+        cls.files['/gone.m3u8'] = cls.files['/index.m3u8'].replace(b'index', b'gone')  # its segments are not there
         cls.requests = []
         case = cls
 
@@ -1709,6 +1710,12 @@ class TestPlayStreamInARealMpv(unittest.TestCase):
         wait_until(lambda: self.requests, 5)
         self.assertFalse(wait_until(lambda: self.property('duration'), 2))
         self.assertTrue(all(path == '/index.m3u8' for path, _headers in self.requests), self.requests)
+
+    def test_a_stream_whose_segments_cannot_be_loaded_is_not_read_as_a_list_of_files(self):
+        self.assertTrue(rt.play_stream(self.base + '/gone.m3u8', 'Delta',
+                                       headers={'Referer': self.REFERER, 'User-Agent': self.AGENT, 'X-Token': self.TOKEN}))
+        self.assertTrue(wait_until(lambda: any(path.endswith('.ts') for path, _headers in self.requests), 8), self.requests)
+        self.assertFalse(wait_until(lambda: self.property('playlist-count') != 1, 2), self.property('playlist'))
 
     # docs/STREAM-PLAN.md, M2: from a place, and followed to where it stopped
 

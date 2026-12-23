@@ -14,6 +14,7 @@ import webbrowser
 from .constants import YOUTUBE_CHECK_TIMEOUT_SECONDS
 from .state import STATE_FILE
 from .desktop import x_idle_seconds
+from .hls import is_hls
 from .links import is_web_url
 from .log import _log, _note
 from .config import (load_twitch_qualities, load_youtube_qualities, load_twitch_names, load_youtube_names,
@@ -303,6 +304,12 @@ def mpv_stream_options(headers=None, subs=(), ytdl=None, ytdl_path=None):
     return options
 
 
+def _only_as_a_stream(url, ytdl):
+    """For an HLS address mpv asks itself (no `ytdl`): the options that keep it one entry. When ffmpeg cannot load the
+    first segment, mpv otherwise reads the playlist as a list of files and runs through every segment as an entry."""
+    return ['demuxer=lavf'] if ytdl is None and is_hls(url) else []
+
+
 def play_stream(url, title, headers=None, subs=(), stop_at_end=True, start=None, on_finished=None, on_stopped=None, sleep_seconds=0,
                 follow=None, ytdl=None, ytdl_path=None):
     """Plays a stream from its address in the shared mpv window, under `title`, asking the way `headers` says and with the
@@ -316,7 +323,7 @@ def play_stream(url, title, headers=None, subs=(), stop_at_end=True, start=None,
     would have no meaning for another player, so there is no fallback to the desktop's default one."""
     if not shutil.which('mpv') or not is_web_url(url):
         return False
-    if not _load_in_mpv(url, title, stop_at_end=stop_at_end, extra_options=mpv_stream_options(headers, subs, ytdl, ytdl_path),
+    if not _load_in_mpv(url, title, stop_at_end=stop_at_end, extra_options=mpv_stream_options(headers, subs, ytdl, ytdl_path) + _only_as_a_stream(url, ytdl),
                         **({'start': start} if start else {})):
         return False
     _retire_stream()  # a live stream that was in the window has nothing left to serve
@@ -337,7 +344,7 @@ def mpv_append_stream(url, title, headers=None, subs=(), stop_at_end=True, ytdl=
     for this: there is nothing to append to) or the address is not http(s)."""
     if not is_web_url(url):
         return False
-    options = [f'force-media-title={_mpv_option_value(title)}'] + (['keep-open=always'] if stop_at_end else []) + mpv_stream_options(headers, subs, ytdl, ytdl_path)
+    options = [f'force-media-title={_mpv_option_value(title)}'] + (['keep-open=always'] if stop_at_end else []) + mpv_stream_options(headers, subs, ytdl, ytdl_path) + _only_as_a_stream(url, ytdl)
     return _mpv_ipc([['loadfile', url, 'append-play', -1, ','.join(options)]])
 
 
