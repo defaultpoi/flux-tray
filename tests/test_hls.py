@@ -1,4 +1,5 @@
 import json
+import http.server
 import os
 import shutil
 import stat
@@ -242,7 +243,7 @@ class TestDownloadingWithAFakeFfmpeg(FakeFfmpegCase):
         self.assertEqual(command[:4], ['-nostdin', '-y', '-loglevel', 'error'])
         self.assertEqual(command[command.index('-user_agent') + 1], 'UA')
         self.assertEqual(command[command.index('-headers') + 1], 'Referer: https://embed.example/\r\n')
-        self.assertEqual(command[command.index('-i') + 1], self.site.base + '/index.m3u8')
+        self.assertRegex(command[command.index('-i') + 1], r'^http://127\.0\.0\.1:\d+/[\w-]+\.m3u8$')  # this program's copy
         self.assertEqual(command[command.index('-c') + 1], 'copy')  # audio included: no re-encoding
         self.assertNotIn('aac', command)
         self.assertEqual(command[command.index('-f') + 1], 'matroska')
@@ -252,8 +253,6 @@ class TestDownloadingWithAFakeFfmpeg(FakeFfmpegCase):
 
     def test_a_master_playlist_is_read_and_the_best_variant_downloaded(self):
         self.run_download('/master.m3u8', headers={'X-Test': '1'})
-        command = self.calls()[0]
-        self.assertEqual(command[command.index('-i') + 1], self.site.base + '/high/index.m3u8?token=b')
         self.assertEqual(self.site.paths, ['/master.m3u8', '/high/index.m3u8?token=b'])
         self.assertTrue(all(h.get('X-Test') == '1' for h in self.site.header_log))  # the playlists were asked for the same way
 
@@ -262,8 +261,7 @@ class TestDownloadingWithAFakeFfmpeg(FakeFfmpegCase):
                                  (None, '/high/index.m3u8?token=b')):
             self.site.paths.clear()
             self.run_download('/master.m3u8', screen=screen)
-            command = self.calls()[-1]
-            self.assertEqual(command[command.index('-i') + 1], self.site.base + expected, screen)
+            self.assertEqual(self.site.paths[-1], expected, screen)
 
     def test_the_containers(self):
         for extension, name in (('.ts', 'mpegts'), ('.mkv', 'matroska'), ('.mp4', 'mp4'), ('.MKV', 'matroska')):
@@ -524,6 +522,37 @@ class TestWithTheRealFfmpeg(unittest.TestCase):
             dest = os.path.join(self.dir, 'x' + extension)
             rt.download_hls(self.stream.base + '/index.m3u8', dest, headers={'Referer': RealStream.REFERER})
             self.assertAlmostEqual(self.duration(dest), 12, delta=1, msg=extension)
+
+    def test_a_site_that_answers_ffmpeg_with_other_addresses_is_still_saved(self):
+        with open(os.path.join(self.stream.dir, 'index.m3u8')) as f:
+            good = f.read()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(handler):
+                name = handler.path.lstrip('/')
+                if name == 'index.m3u8':  # ffmpeg is told apart by a header only it sends
+                    body = (good.replace('index', 'refused') if handler.headers.get('Icy-MetaData') else good).encode()
+                elif os.path.isfile(os.path.join(self.stream.dir, name)) and handler.headers.get('Referer') == RealStream.REFERER:
+                    with open(os.path.join(self.stream.dir, name), 'rb') as piece:
+                        body = piece.read()
+                else:
+                    handler.send_error(403)
+                    return
+                handler.send_response(200)
+                handler.send_header('Content-Length', str(len(body)))
+                handler.end_headers()
+                handler.wfile.write(body)
+
+            def log_message(handler, *_args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        dest = os.path.join(self.dir, 'x.mkv')
+        rt.download_hls(f'http://127.0.0.1:{server.server_port}/index.m3u8', dest, headers={'Referer': RealStream.REFERER})
+        self.assertAlmostEqual(self.duration(dest), 12, delta=1)
 
     def test_without_the_referer_the_download_is_refused(self):
         with self.assertRaises(urllib.error.HTTPError):

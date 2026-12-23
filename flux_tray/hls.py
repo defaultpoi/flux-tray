@@ -6,9 +6,12 @@ some servers), and ffmpeg copies the streams without re-encoding into a file
 that appears under its final name only when it is complete.
 """
 
+import contextlib
 import hashlib
+import http.server
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import threading
@@ -109,15 +112,9 @@ def local_copy(url, headers=None):
         text = _fetch_text(url, dict(headers or {}))
         if not text.startswith('#EXTM3U') or '#EXT-X-ENDLIST' not in text or parse_master(text, url):
             return url
-        lines = []
-        for line in text.splitlines():
-            if line.startswith('#'):
-                line = _URI_RE.sub(lambda m: f'URI="{urllib.parse.urljoin(url, m.group(1))}"', line)
-            elif line.strip():
-                line = urllib.parse.urljoin(url, line.strip())
-                if not is_web_url(line):  # a playlist of this computer must not name its files
-                    return url
-            lines.append(line)
+        whole = _whole_addresses(text, url)
+        if whole is None:
+            return url
         os.makedirs(PLAYLIST_COPIES, mode=0o700, exist_ok=True)
         if os.lstat(PLAYLIST_COPIES).st_uid != os.getuid():
             return url
@@ -126,10 +123,58 @@ def local_copy(url, headers=None):
                 os.remove(old.path)
         path = os.path.join(PLAYLIST_COPIES, hashlib.sha256(url.encode()).hexdigest()[:24] + '.m3u8')
         with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as out:
-            out.write('\n'.join(lines) + '\n')
+            out.write(whole)
     except (OSError, ValueError):
         return url
     return path
+
+
+def _whole_addresses(text, base_url):
+    """The media playlist `text` with every address in it written out whole; None when a segment is not at an http(s) one."""
+    lines = []
+    for line in text.splitlines():
+        if line.startswith('#'):
+            line = _URI_RE.sub(lambda m: f'URI="{urllib.parse.urljoin(base_url, m.group(1))}"', line)
+        elif line.strip():
+            line = urllib.parse.urljoin(base_url, line.strip())
+            if not is_web_url(line):  # a playlist of this computer must not name its files
+                return None
+        lines.append(line)
+    return '\n'.join(lines) + '\n'
+
+
+class _Served:
+    """`text` as a playlist at an address of this computer, until the block ends. ffmpeg is given this and not a file: it
+    sends the headers it is told on to the pieces only when the playlist itself came over HTTP."""
+
+    def __init__(self, text):
+        body = text.encode()
+        path = f'/{secrets.token_urlsafe(16)}.m3u8'
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path != path:
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/vnd.apple.mpegurl')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                pass
+
+        self.server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+        self.address = f'http://127.0.0.1:{self.server.server_port}{path}'
+
+    def __enter__(self):
+        threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True).start()
+        return self.address
+
+    def __exit__(self, *_error):
+        self.server.shutdown()
+        self.server.server_close()
 
 
 def is_local_copy(address):
@@ -167,35 +212,8 @@ def _ffmpeg_error_text(lines):
     return (useful[-1] if useful else 'ffmpeg failed')[:300]
 
 
-def download_hls(url, dest, headers=None, progress=None, cancelled=None, stall_seconds=None, screen=None):
-    """Downloads the HLS stream at `url` to `dest` (.mkv, .ts or .mp4) and returns dest.
-    `headers` are sent with every request (a Referer, a User-Agent). Of the versions a master
-    playlist offers, the one that suits `screen` (width, height) is taken, see pick_variant. progress(seconds,
-    total_seconds_or_None) is called as it goes. Raises ValueError for a stream that is
-    not finished (live), or when ffmpeg fails or stalls, DownloadCancelled when
-    cancelled() turns true. The file is written as dest + '.part' and renamed at the end;
-    a failed download leaves nothing, since an HLS download cannot be carried on."""
-    headers = dict(headers or {})
-    stall_seconds = STALL_SECONDS if stall_seconds is None else stall_seconds
-    extension = os.path.splitext(dest)[1].lower()
-    if extension not in FORMATS:
-        raise ValueError(f'cannot save a stream as {extension or "a file without an extension"}')
-    env = topgrade_env()
-    ffmpeg = shutil.which('ffmpeg', path=env.get('PATH'))
-    if not ffmpeg:
-        raise ValueError('ffmpeg is not installed (sudo xbps-install ffmpeg)')
-
-    text = _fetch_text(url, headers)
-    variants = parse_master(text, url)
-    if variants:
-        url = pick_variant(variants, screen)['url']
-        text = _fetch_text(url, headers)
-    if '#EXT-X-ENDLIST' not in text:
-        raise ValueError('this stream is live or not finished yet')
-    total = playlist_seconds(text) or None
-    if cancelled and cancelled():  # asked to stop while the playlists were being read
-        raise DownloadCancelled()
-
+def _run_ffmpeg(ffmpeg, url, dest, extension, headers, env, total, progress, cancelled, stall_seconds):
+    """The ffmpeg run of `download_hls`: copies the stream at `url` into dest + '.part' and renames it when it is whole."""
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     part = dest + '.part'
     command = [ffmpeg, '-nostdin', '-y', '-loglevel', 'error', *_ffmpeg_headers(headers), '-i', url,
@@ -257,6 +275,42 @@ def download_hls(url, dest, headers=None, progress=None, cancelled=None, stall_s
         reader.join(timeout=5)  # the pipe ends when ffmpeg does, and that ends the reader
         if not reader.is_alive():
             proc.stdout.close()  # not while the reader is still blocked in it: that close would wait for the read
+
+
+def download_hls(url, dest, headers=None, progress=None, cancelled=None, stall_seconds=None, screen=None):
+    """Downloads the HLS stream at `url` to `dest` (.mkv, .ts or .mp4) and returns dest.
+    `headers` are sent with every request (a Referer, a User-Agent). Of the versions a master
+    playlist offers, the one that suits `screen` (width, height) is taken, see pick_variant. progress(seconds,
+    total_seconds_or_None) is called as it goes. Raises ValueError for a stream that is
+    not finished (live), or when ffmpeg fails or stalls, DownloadCancelled when
+    cancelled() turns true. The file is written as dest + '.part' and renamed at the end;
+    a failed download leaves nothing, since an HLS download cannot be carried on."""
+    headers = dict(headers or {})
+    stall_seconds = STALL_SECONDS if stall_seconds is None else stall_seconds
+    extension = os.path.splitext(dest)[1].lower()
+    if extension not in FORMATS:
+        raise ValueError(f'cannot save a stream as {extension or "a file without an extension"}')
+    env = topgrade_env()
+    ffmpeg = shutil.which('ffmpeg', path=env.get('PATH'))
+    if not ffmpeg:
+        raise ValueError('ffmpeg is not installed (sudo xbps-install ffmpeg)')
+
+    text = _fetch_text(url, headers)
+    variants = parse_master(text, url)
+    if variants:
+        url = pick_variant(variants, screen)['url']
+        text = _fetch_text(url, headers)
+    if '#EXT-X-ENDLIST' not in text:
+        raise ValueError('this stream is live or not finished yet')
+    total = playlist_seconds(text) or None
+    if cancelled and cancelled():  # asked to stop while the playlists were being read
+        raise DownloadCancelled()
+
+    whole = _whole_addresses(text, url)  # ffmpeg is given what this program was answered, see local_copy
+    with _Served(whole) if whole else contextlib.nullcontext(url) as address:
+        if whole:  # a proxy of the environment must not be asked for an address of this computer
+            env['no_proxy'] = ','.join(p for p in (env.get('no_proxy'), '127.0.0.1') if p)
+        _run_ffmpeg(ffmpeg, address, dest, extension, headers, env, total, progress, cancelled, stall_seconds)
     if progress and total:
         progress(int(total), int(total))
     return dest
