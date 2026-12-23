@@ -159,6 +159,14 @@ class TestChecking(PodcastCase):
         self.run_idle().assert_called_once_with()
         self.stub.on_new_items.assert_not_called()  # a podcast never opens the popup
 
+    def test_the_sound_stays_quiet_over_a_fullscreen_mpv(self):
+        self.merge(POD, episode('a', '2026-01-01'))
+        self.read_with(**{POD: read(episode('b', '2026-02-01'), episode('a', '2026-01-01'))})
+        self.stub._plan_podcast_downloads = mock.Mock()
+        self.stub._check_podcasts()
+        with mock.patch.object(rt, 'is_mpv_fullscreen', return_value=True):
+            self.run_idle().assert_not_called()
+
     def test_the_sound_is_one_however_many_podcasts_have_something_new(self):
         self.sources = [(POD, None, None), (POD2, None, None)]
         self.merge(POD, episode('a', '2026-01-01'))

@@ -25,7 +25,7 @@ from ..screen import media_target_size
 from ..streamwindow import StreamSession
 from ..updates import topgrade_env
 from ..ytdlp import download_ytdlp, find_ytdlp, mpv_ytdl_options
-from ..desktop import play_notification_sound
+from ..desktop import is_mpv_fullscreen, play_notification_sound
 from .rows import MEDIA_MARKER_COLORS, _destroy_rows, describe_media_error, media_accordion_height
 
 
@@ -123,7 +123,8 @@ class PodcastsMixin:
         self._plan_podcast_downloads()
 
     def _on_podcasts_new(self):
-        play_notification_sound()  # only the sound: a podcast never opens the popup by itself
+        if not is_mpv_fullscreen():
+            play_notification_sound()  # only the sound: a podcast never opens the popup by itself
         if self.popup and self.popup.get_visible():
             self._refresh_podcast_rows()
         return False
