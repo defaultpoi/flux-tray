@@ -210,14 +210,15 @@ def _saved_subtitles(base):
                   if name.startswith(stem) and os.path.splitext(name)[1].lower() in SUBTITLE_EXTENSIONS)
 
 
-def _fetch_auto_subs(env, base, url, extra_args, cancelled):
-    """One yt-dlp run for the auto-generated captions of `url`, saved as `base`.<lang>.<ext>. It never raises: a caption that
+def _fetch_subs(env, base, url, extra_args, cancelled, own=False):
+    """One yt-dlp run for the auto-generated captions of `url`, saved as `base`.<lang>.<ext>; with `own`, for the subtitles
+    the video has of its own too. It never raises: a caption that
     cannot be had is a caption not saved. A cancel or AUTO_SUBS_TIMEOUT_SECONDS stops it; what it had written stays."""
-    command = [find_ytdlp(env), *AUTO_SUBS_ARGS, *extra_args, '-o', base + '.%(ext)s', '--', url]
+    command = [find_ytdlp(env), *AUTO_SUBS_ARGS, *(['--write-subs'] if own else []), *extra_args, '-o', base + '.%(ext)s', '--', url]
     try:
         proc = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors='replace', env=env)
     except OSError as error:
-        _log(f'yt-dlp could not be started for the auto-generated captions: {error!r}')
+        _log(f'yt-dlp could not be started for the subtitles: {error!r}')
         return
     deadline = time.monotonic() + AUTO_SUBS_TIMEOUT_SECONDS
     try:
@@ -230,7 +231,7 @@ def _fetch_auto_subs(env, base, url, extra_args, cancelled):
                     return
         lines = [line.strip() for line in proc.stderr.read().splitlines() if line.strip()]
         if lines:
-            _log(f'yt-dlp, auto-generated captions: {lines[-1][:300]}')
+            _log(f'yt-dlp, subtitles: {lines[-1][:300]}')
     finally:
         if proc.poll() is None:
             proc.kill()
@@ -241,7 +242,7 @@ def _fetch_auto_subs(env, base, url, extra_args, cancelled):
 def download_ytdlp(episode, base, progress=None, cancelled=None, extra_args=(), screen=None):
     """Downloads an episode with yt-dlp to `base` + its extension, with the
     subtitles it has as `base`.<lang>.<ext>; an episode with none gets the auto-generated
-    captions (a second run, which cannot fail the episode). Returns {'video': path, 'subs': [paths]}.
+    captions (a second run, which cannot fail the episode). A subtitle of its own that is turned away does not fail it either. Returns {'video': path, 'subs': [paths]}.
     progress(done, total_or_None) is reported per stream (video, then audio). The video is
     the best one no taller than the screen (yt-dlp's `-S res:N`: the smallest taller one
     when there is none), 1080 without a screen; `extra_args` come later and win."""
@@ -249,10 +250,18 @@ def download_ytdlp(episode, base, progress=None, cancelled=None, extra_args=(), 
     directory = os.path.dirname(base)
     os.makedirs(directory, exist_ok=True)
     arguments = ['-S', f'res:{screen[1] if screen else DEFAULT_HEIGHT}', *DOWNLOAD_ARGS]
-    video = _run_download(_download_command(env, base, episode['url'], arguments, extra_args), env, progress, cancelled)
+    refused = False
+    try:
+        video = _run_download(_download_command(env, base, episode['url'], arguments, extra_args), env, progress, cancelled)
+    except ValueError as error:
+        if 'subtitles' not in str(error).lower():
+            raise
+        refused = True  # a subtitle turned away (a 429, say) fails the whole run: the video again, without them
+        video = _run_download(_download_command(env, base, episode['url'], arguments, [*extra_args, '--no-write-subs', '--no-write-auto-subs']),
+                              env, progress, cancelled)
     subs = _saved_subtitles(base)
-    if not subs:
-        _fetch_auto_subs(env, base, episode['url'], extra_args, cancelled)
+    if refused or not subs:  # after a refusal, those that can be had are asked for where a failure costs nothing
+        _fetch_subs(env, base, episode['url'], extra_args, cancelled, own=refused)
         subs = _saved_subtitles(base)
     return {'video': video, 'subs': subs}
 

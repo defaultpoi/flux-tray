@@ -14,7 +14,6 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 
 Playback and saving:
 - [found] Stream mode, M3 (2026-12-17): when the first episode's stream fails while later entries are already in mpv's list, mpv goes on to the next one by itself (seen on 0.37.0 and 0.42.0), and nothing follows it: the watcher gives up on a file that never loaded, so that episode is played without a mark or a place and the window stops sliding until the title is clicked again. The window itself avoids the likelier case (the stream fails before the first lookup is over: mpv is idle, nothing is appended). A fix is in `_watch_one_file` (follow a never-loaded file's successor), which M3 leaves alone; do it if a dead first address is ever seen on the desktop.
-- [found] A manual subtitle that YouTube turns away (a 429, say) fails the whole download of the episode: yt-dlp treats it as an error unless `--ignore-errors` (read in 2026.12.06 and seen in the sandbox); the auto-generated captions are fetched in a run of their own for that reason, the manual ones still are not.
 - [found] A page that yt-dlp cannot get (removed, private, age-restricted, blocked) is skipped by mpv, which says why in its window; the podcast's row says nothing and the episode stays unwatched. A YouTube click waits for yt-dlp (a moment) before mpv shows anything. **Owner, 2026-12-23: the row says it could not be played; nothing is skipped by itself.**
 
 Popup and lists:
