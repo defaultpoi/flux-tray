@@ -415,6 +415,36 @@ def _needs_a_browser(embed_url: str) -> bool:
     return any(host == name or host.endswith('.' + name) for name in BROWSER_HOSTS)
 
 
+def _start_of(url: str, headers: dict, size: int) -> bytes:
+    """The first bytes at an address, at most `size`; raises what the request raises."""
+    with _session.get(url, headers=headers, timeout=15, stream=True) as resp:
+        resp.raise_for_status()
+        start = b''
+        for chunk in resp.iter_content(4096):
+            start += chunk
+            if len(start) >= size:
+                break
+        return start[:size]
+
+
+def _why_the_video_fails(url: str, headers: dict) -> str | None:
+    """None when the stream's first piece can be had, else what is wrong with it. A server can name a playlist whose pieces
+    it refuses or no longer has. Only that much is looked at: a piece that is there but is not a video is not noticed."""
+    try:
+        for _depth in range(2):  # a master playlist names playlists, and the first of them is looked into
+            text = _start_of(url, headers, 1_000_000).decode('utf-8', 'replace')
+            entry = next((line.strip() for line in text.splitlines() if line.strip() and not line.startswith('#')), None)
+            if not text.lstrip().startswith('#EXTM3U') or not entry:
+                return 'its playlist has no video'
+            url = urllib.parse.urljoin(url, entry)
+            if '#EXT-X-STREAM-INF' not in text:
+                break
+        start = _start_of(url, headers, 512)
+    except Exception as error:
+        return f'its video: {_why_it_failed(error)}'
+    return None if start and not start.lstrip().startswith(b'<') else 'its video is empty or a web page'
+
+
 def _extract_subtitle_url(server: dict) -> str | None:
     """Extract subtitle API URL from server link."""
     link = server.get('link', '')
@@ -568,7 +598,7 @@ def list_episodes(source: str):
 
 
 def resolve(episode: dict):
-    """The stream and subtitles of an episode, looked up when it is downloaded: the first server that gives a stream wins.
+    """The stream and subtitles of an episode, looked up when it is downloaded: the first server that gives a stream whose first piece can be had wins.
     When none does, but a server of BROWSER_HOSTS lists the title and its page has no stream to read, the answer is a
     request for a browser window on that player instead, {'browser': {'page': the player, 'referer': the title's page, 'ext': '.ts'},
     'subs': [...]}, in which the owner presses play (providers.normalize_resolution, docs/BROWSER-STREAM-PLAN.md)."""
@@ -596,9 +626,14 @@ def resolve(episode: dict):
             if browser is None and _needs_a_browser(embed_url):
                 browser = server
             continue
+        headers = {'Referer': embed_url, 'User-Agent': STREAM_USER_AGENT}
+        trouble = _why_the_video_fails(m3u8, headers)
+        if trouble:
+            failed.append(f'{host}: {trouble}')
+            continue
         sub_api = _extract_subtitle_url(server)
         return {
-            'video': {'url': m3u8, 'ext': '.ts', 'headers': {'Referer': embed_url, 'User-Agent': STREAM_USER_AGENT}},
+            'video': {'url': m3u8, 'ext': '.ts', 'headers': headers},
             'subs': _fetch_subtitles(sub_api) if sub_api else [],
         }
     if browser:

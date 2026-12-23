@@ -223,6 +223,7 @@ class TestFsonlineResolve(unittest.TestCase):
         self.default_hosts = fsonline_one.BROWSER_HOSTS
         self.streams = {}  # embed address -> a stream, an exception to raise, or None for a page without one
         self.asked = []
+        self.troubles = {}  # stream address -> what is wrong with its video
 
         def extract(embed_url):
             self.asked.append(embed_url)
@@ -236,6 +237,7 @@ class TestFsonlineResolve(unittest.TestCase):
         self.addCleanup(patcher.stop)
         for name, value in (('_get_soup', mock.Mock()), ('_extract_token', mock.Mock(return_value='t' * 60)),
                             ('_extract_vidmoly_m3u8', mock.Mock(side_effect=extract)),
+                            ('_why_the_video_fails', mock.Mock(side_effect=lambda url, headers: self.troubles.get(url))),
                             ('_fetch_subtitles', mock.Mock(return_value=[{'url': 'https://subs.example/k.vtt', 'lang': 'ro', 'ext': '.vtt'}]))):
             patcher = mock.patch.object(fsonline_one, name, value)
             setattr(self, name.strip('_'), patcher.start())
@@ -271,6 +273,19 @@ class TestFsonlineResolve(unittest.TestCase):
         self.assertEqual(self.asked, [self.KAEMBED['link'], self.OTHER['link']])
         self.assertEqual(got['subs'], [])  # this server names no subtitles, so none are asked for
         self.fetch_subtitles.assert_not_called()
+
+    def test_a_server_whose_video_cannot_be_had_is_passed_over_for_the_next(self):
+        self.serve(self.KAEMBED, self.OTHER)
+        self.streams = {self.KAEMBED['link']: 'https://cdn.example/a.m3u8', self.OTHER['link']: 'https://cdn.example/b.m3u8'}
+        self.troubles = {'https://cdn.example/a.m3u8': 'its video: HTTP 403'}
+        got = self.resolve()
+        self.assertEqual(got['video']['url'], 'https://cdn.example/b.m3u8')
+        self.assertEqual(got['video']['headers']['Referer'], self.OTHER['link'])
+        self.troubles['https://cdn.example/b.m3u8'] = 'its playlist has no video'
+        with self.assertRaises(ValueError) as caught:
+            self.resolve()
+        self.assertIn('kaembed.example: its video: HTTP 403', str(caught.exception))
+        self.assertIn('other.example: its playlist has no video', str(caught.exception))
 
     def test_a_server_whose_page_has_no_stream_is_passed_over_too(self):
         self.serve(self.KAEMBED, self.OTHER)
@@ -373,6 +388,54 @@ class TestFsonlineResolve(unittest.TestCase):
         self.serve()
         with self.assertRaisesRegex(ValueError, 'No vidmoly server found'):
             self.resolve()
+
+
+@unittest.skipUnless(HAVE_PLUGIN_DEPENDENCIES, 'the site plugins need requests and beautifulsoup4 (CI installs them)')
+class TestWhetherTheVideoOfAStreamCanBeHad(unittest.TestCase):
+    MASTER = b'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow/index.m3u8\n'
+    MEDIA = b'#EXTM3U\n#EXTINF:20,\ns1.ts\n'
+
+    def setUp(self):
+        plugin_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'addons', 'providers')
+        if plugin_path not in sys.path:
+            sys.path.insert(0, plugin_path)
+        import fsonline_one
+        self.plugin = fsonline_one
+
+    def why(self, files):
+        self.asked = []
+
+        def start(url, headers, size):
+            self.asked.append(url)
+            body = files.get(url.removeprefix('https://cdn.example/'))
+            if body is None:
+                raise OSError('gone')
+            return body[:size]
+        with mock.patch.object(self.plugin, '_start_of', side_effect=start):
+            return self.plugin._why_the_video_fails('https://cdn.example/m.m3u8', {})
+
+    def test_the_first_piece_is_looked_at_through_a_master_playlist_too(self):
+        self.assertIsNone(self.why({'m.m3u8': self.MASTER, 'low/index.m3u8': self.MEDIA, 'low/s1.ts': b'G' * 9}))
+        self.assertEqual(self.asked[-1], 'https://cdn.example/low/s1.ts')
+        self.assertIsNone(self.why({'m.m3u8': self.MEDIA, 's1.ts': b'G'}))
+
+    def test_a_piece_that_is_gone_empty_or_a_web_page_is_said(self):
+        self.assertEqual(self.why({'m.m3u8': self.MEDIA}), 'its video: OSError')
+        for body in (b'', b'  <html>no</html>'):
+            self.assertEqual(self.why({'m.m3u8': self.MEDIA, 's1.ts': body}), 'its video is empty or a web page')
+
+    def test_a_playlist_that_is_none_is_said(self):
+        for body in (b'<html></html>', b'#EXTM3U\n'):
+            self.assertEqual(self.why({'m.m3u8': body}), 'its playlist has no video')
+
+    def test_only_the_start_of_an_answer_is_read_and_a_refusal_raises(self):
+        answer = mock.MagicMock()
+        answer.__enter__.return_value = answer
+        answer.iter_content.return_value = iter([b'a' * 4096, b'b' * 4096])
+        with mock.patch.object(self.plugin._session, 'get', return_value=answer) as get:
+            self.assertEqual(self.plugin._start_of('https://cdn.example/s', {'Referer': 'r'}, 512), b'a' * 512)
+        self.assertEqual((get.call_args.kwargs['headers'], get.call_args.kwargs['stream']), ({'Referer': 'r'}, True))
+        answer.raise_for_status.assert_called_once_with()
 
 
 @unittest.skipUnless(HAVE_PLUGIN_DEPENDENCIES, 'the site plugins need requests and beautifulsoup4 (CI installs them)')

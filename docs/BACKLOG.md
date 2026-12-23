@@ -14,7 +14,6 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 
 ## Found, not changed
 
-- [found] `fsonline_one.resolve` takes the first server that names an `.m3u8` and does not try its segments, so one whose segments are refused or gone fails the episode (watched or downloaded) with no other server asked (2026-12-23, owner's report of one episode; why its segments do not load is not known yet).
 - [proposed] A favourite film in Seen downloads with no sign of it in the popup: its row could say the percent, `queued` or `failed` as a Watch row does (2026-12-22).
 
 Behaviour:
