@@ -389,7 +389,11 @@ class FollowingMixin:
         info = info or {}
         played, duration = info.get('played'), info.get('duration')
         fraction = (played + (start or 0.0)) / duration if isinstance(played, (int, float)) and duration else None
-        if counts_as_watched(percent, remaining, fraction) or self._library_left_for_a_later(key, episode_id, info.get('went_on_to'), session):
+        # An episode mpv could not load has no position: mpv goes on to the next entry by itself, which is not a *next*.
+        later = info.get('position') is not None and self._library_left_for_a_later(key, episode_id, info.get('went_on_to'), session)
+        if not later and info.get('position') is None and info.get('went_on_to'):
+            _log('library: an episode did not play in mpv and was not counted as watched')
+        if counts_as_watched(percent, remaining, fraction) or later:
             self.mark_library_watched(key, episode_id)
             title = self.library.title(key)
             if title and title['type'] == 'movie':

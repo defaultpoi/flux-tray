@@ -810,6 +810,13 @@ class TestPlaying(Episodes):
         self.assertIsNone(self.store.episode(self.echo, self.ident(2))['played'])
         self.assertEqual(self.store.episode(self.echo, self.ident(2))['resume'], rt.resume_point(300.0, watched=False))
 
+    def test_an_episode_that_mpv_could_not_load_is_not_counted_when_it_goes_on_to_the_next(self):
+        self.have(1, 2)
+        session = self.files_in_session()
+        unplayed = self.info(os.path.join(self.dir, '2.mp4'), position=None, played=None, duration=None)
+        self.stub._on_library_played(self.echo, self.ident(1), None, None, unplayed, None, session)
+        self.assertIsNone(self.store.episode(self.echo, self.ident(1))['played'])
+
     def test_playing_something_else_or_another_title_does_not_count_it(self):
         self.have(1, 2)
         for went_on_to in ('/somewhere/else.mp4', None, ''):
@@ -3075,6 +3082,7 @@ class TestTheStreamWindowInARealMpv(FollowingCase):
         return bool(condition())
 
     def press(self, command):
+        time.sleep(0.5)  # the watcher (every 0.2 s) has seen where the episode is, as it has by the time a person presses
         self.assertTrue(rt._mpv_ipc([[command]]))
 
     def title_is(self, title):
