@@ -41,3 +41,6 @@ Read before touching GTK threads, popups, mpv, ffmpeg, yt-dlp, feedparser or any
 - Mock-heavy UI tests are brittle, and most failures after feature work are stub
   fixtures (stubs borrow real methods: `class Stub: method = rt.FluxTray.method`).
   New logic gets pure tests; UI gets a few behaviour tests plus a real-GTK run.
+- **mpv says that it could not load an entry only as an event** (`end-file`, reason `error`): no property holds it, and
+  `path` shows the entry while it is being tried, so the watcher listens on a connection opened before the `loadfile`
+  (`playback._MpvEndings`).

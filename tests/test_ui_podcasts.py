@@ -1129,6 +1129,21 @@ class TestStreamingInARealMpv(_RealMpvCase):
         self.assertTrue(self.until(collect), seen)
         self.assertEqual(seen, ['Pod \u00b7 2026-03-01 Episode c', 'Pod \u00b7 2026-02-01 Episode b', 'Pod \u00b7 2026-01-01 Episode a'])
 
+    def test_a_dead_first_address_is_said_on_the_row_and_the_ones_after_it_are_still_followed(self):
+        self.merge(POD, episode('d', '2026-04-01', url=self.site.base + '/gone.wav'), episode('c', '2026-03-01', url=self.site.base + '/c.wav'),
+                   episode('b', '2026-02-01', url=self.site.base + '/b.wav'), episode('a', '2026-01-01', url=self.site.base + '/a.wav'))
+        self.stub.on_podcast_row_clicked(POD)
+        self.assertTrue(self.until(lambda: [e['id'] for e in self.stub.podcasts.next_unwatched(POD, 5)] == ['d', 'a']),
+                        self.stub.podcasts.next_unwatched(POD, 5))  # the two behind it (ahead=) are marked; the dead one is neither watched nor skipped
+        self.assertIn((POD, 'd'), self.stub.podcast_unplayable)
+        self.assertEqual(len(self.stub.podcast_unplayable), 1)
+
+    def test_a_single_dead_address_is_said_on_the_row_too(self):
+        self.settings['ahead'] = 0
+        self.merge(POD, episode('d', '2026-04-01', url=self.site.base + '/gone.wav'), episode('c', '2026-03-01', url=self.site.base + '/c.wav'))
+        self.stub.on_podcast_row_clicked(POD)
+        self.assertTrue(self.until(lambda: (POD, 'd') in self.stub.podcast_unplayable))
+
     def test_stopping_part_of_the_way_keeps_the_episode_to_watch_and_the_next_click_starts_over_the_list(self):
         self.stub.on_podcast_row_clicked(POD)
         self.assertTrue(self.until(lambda: (rt._mpv_get_properties(['time-pos']) or {}).get('time-pos')))

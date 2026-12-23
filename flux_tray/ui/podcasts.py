@@ -32,6 +32,7 @@ from .rows import MEDIA_MARKER_COLORS, _destroy_rows, describe_media_error, medi
 NOTICE_NAMES_SHOWN = 4  # the lines left in [movies] that the notice names; the rest are counted
 _PODCAST_NOT_HTTP = 'The feed gave an address that is not an http or https one.'
 _PODCAST_MPV_REFUSED = 'mpv would not play it (is it installed?)'
+_PODCAST_NOT_LOADED = 'mpv could not get this episode'
 _left_out_of_streams = set()  # the options of ytdlp= that the log has said mpv's yt-dlp cannot be given
 
 
@@ -47,6 +48,7 @@ class PodcastsMixin:
         self.podcasts = store
         self.podcast_errors = {}  # podcast -> why its last check failed
         self.podcast_play_errors = {}  # podcast -> why its last click could not play it from its address (mode=stream)
+        self.podcast_unplayable = set()  # (podcast, episode id) that mpv could not load: said on the row until it is clicked
         self.podcast_queue = DownloadQueue(describe_error=describe_media_error, on_change=self._podcast_queue_changed)
         self._podcast_request_lock = threading.Lock()  # guards the three fields below
         self._podcast_checking = False  # a check is running
@@ -303,6 +305,7 @@ class PodcastsMixin:
         (`_on_podcast_played`) and follows mpv on to the others (`_follow_podcast_playback`, by the addresses the session
         knows). When mpv will not play it the row says so, and goes on saying it until the popup is built again."""
         self.podcast_play_errors.pop(url, None)
+        self.podcast_unplayable.discard((url, episode['id']))
         first = episode['url']
         if not is_web_url(first):
             self._podcast_play_failed(url, _PODCAST_NOT_HTTP)
@@ -359,6 +362,8 @@ class PodcastsMixin:
         info = info or {}
         played, duration = info.get('played'), info.get('duration')
         fraction = (played + (start or 0.0)) / duration if isinstance(played, (int, float)) and duration else None
+        if info.get('failed'):
+            self.podcast_unplayable.add((url, episode_id))
         if counts_as_watched(percent, remaining, fraction):
             self.mark_podcast_watched(url, episode_id)
         elif info.get('position') is not None:  # nothing seen means nothing to change
@@ -626,7 +631,8 @@ class PodcastsMixin:
         name, text, stats, tooltip, color = podcast_row_view(
             self._podcast_name(url), (info or {}).get('title'), episode, unwatched, news, last=self.podcasts.last_watched(url),
             downloaded=ready, status=status, error=error, listed=bool(listed), is_playing=is_media_playing(url),
-            streaming=self._podcast_streams(url) and bool(episode and episode['url']), play_error=self.podcast_play_errors.get(url))
+            streaming=self._podcast_streams(url) and bool(episode and episode['url']), play_error=self.podcast_play_errors.get(url) or (
+                _PODCAST_NOT_LOADED if episode and (url, episode['id']) in self.podcast_unplayable else None))
         escape = GLib.markup_escape_text
         row.podcast_marker.set_markup(f'<span foreground="{MEDIA_MARKER_COLORS[color]}">\u25cf</span>')
         row.podcast_label.set_markup(f'<span foreground="#000000"><b>{escape(name)}</b> - {escape(text)}</span>')

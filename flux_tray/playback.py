@@ -239,7 +239,7 @@ def _ensure_mpv():
 VIDEO_START_HOOKS = []  # called, with no arguments, before anything is played in the shared video mpv (the music pauses)
 
 
-def _load_in_mpv(stream_url, title, start=None, stop_at_end=False, extra_options=()):
+def _load_in_mpv(stream_url, title, start=None, stop_at_end=False, extra_options=(), endings=None):
     """Plays stream_url in the shared mpv window (replacing what's there), from
     `start` seconds in if given. With `stop_at_end`, mpv does not go on to the next file of its playlist when this one
     ends but stays on its last frame (`keep-open=always`, for this file alone). If mpv does not take the options (a form
@@ -259,6 +259,8 @@ def _load_in_mpv(stream_url, title, start=None, stop_at_end=False, extra_options
     for _attempt in range(2):  # 2nd try covers mpv quitting right after the probe
         if not _ensure_mpv():
             return False
+        if endings:
+            endings.connect()
         if _mpv_ipc([['set_property', 'force-media-title', title], load]):
             return True
         if load is not plain and not extra_options and _mpv_ipc([['set_property', 'force-media-title', title], plain]):
@@ -323,14 +325,17 @@ def play_stream(url, title, headers=None, subs=(), stop_at_end=True, start=None,
     would have no meaning for another player, so there is no fallback to the desktop's default one."""
     if not shutil.which('mpv') or not (is_web_url(url) or is_local_copy(url)):
         return False
-    if not _load_in_mpv(url, title, stop_at_end=stop_at_end, extra_options=mpv_stream_options(headers, subs, ytdl, ytdl_path) + _only_as_a_stream(url, ytdl),
+    endings = _MpvEndings() if on_finished else None
+    if not _load_in_mpv(url, title, stop_at_end=stop_at_end, **({'endings': endings} if endings else {}), extra_options=mpv_stream_options(headers, subs, ytdl, ytdl_path) + _only_as_a_stream(url, ytdl),
                         **({'start': start} if start else {})):
+        if endings:
+            endings.close()
         return False
     _retire_stream()  # a live stream that was in the window has nothing left to serve
     if on_finished:
         threading.Thread(target=_watch_local_playback, args=(url, on_finished),
                          kwargs={'on_stopped': on_stopped, 'sleep_seconds': sleep_seconds, **({'stop_at_end': True} if stop_at_end else {}),
-                                 **({'follow': follow} if follow else {})},
+                                 **({'follow': follow} if follow else {}), 'endings': endings},
                          daemon=True).start()
     return True
 
@@ -416,6 +421,50 @@ def _mpv_get_properties(names, timeout=2.0, socket_path=None):
         sock.close()
 
 
+class _MpvEndings:
+    """A connection of its own to mpv that collects the entries it could not load: `end-file` events whose reason is
+    error, which no property says afterwards. Opened before the `loadfile`, so that a failure at once is not missed."""
+
+    def __init__(self):
+        self.failed = set()  # playlist entry ids
+        self._sock, self._buffer = None, b''
+
+    def connect(self):
+        self.close()
+        try:
+            self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self._sock.connect(MPV_IPC_SOCKET)
+            self._sock.setblocking(False)
+        except OSError:
+            self.close()
+
+    def read(self):
+        """Takes in what mpv has said since the last call, without waiting (what it said before it quit too)."""
+        while self._sock:
+            try:
+                chunk = self._sock.recv(4096)
+            except BlockingIOError:
+                return
+            except OSError:
+                chunk = b''
+            if not chunk:
+                self.close()
+                return
+            *lines, self._buffer = (self._buffer + chunk).split(b'\n')
+            for line in lines:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if event.get('event') == 'end-file' and event.get('reason') == 'error':
+                    self.failed.add(event.get('playlist_entry_id'))
+
+    def close(self):
+        if self._sock:
+            self._sock.close()
+            self._sock = None
+
+
 WATCH_POLL_SECONDS = 2.0
 WATCH_LOAD_TIMEOUT_SECONDS = 30.0
 WATCHED_PERCENT = 90.0
@@ -445,7 +494,7 @@ def counts_as_watched(percent, remaining, played_fraction=None):
 
 
 def _watch_one_file(path, on_finished, poll=WATCH_POLL_SECONDS, total_seconds=None,
-                    on_stopped=None, sleep_seconds=0, idle_seconds=None, stop_at_end=False):
+                    on_stopped=None, sleep_seconds=0, idle_seconds=None, stop_at_end=False, endings=None):
     """Follows `path` in the shared mpv until it is replaced or mpv quits, then calls
     on_finished(furthest_percent, least_seconds_remaining) (None where never seen),
     after on_stopped({'position', 'played', 'duration'}) in seconds: where it stopped,
@@ -469,6 +518,10 @@ def _watch_one_file(path, on_finished, poll=WATCH_POLL_SECONDS, total_seconds=No
     on_stopped's dict also has 'went_on_to': the path of the file that took its place in mpv (somebody pressed next or
     previous, or played something else), None when mpv quit or the file never loaded.
 
+    With endings (a _MpvEndings connected before the file was loaded), a file mpv could not load is told from one that was
+    replaced: on_stopped's dict has 'failed': True, and the file mpv went on to is returned as for any other, although this
+    one never played.
+
     Returns the path of the file that took its place in mpv, None when mpv quit or
     the file never loaded."""
     percent = remaining = None
@@ -481,9 +534,24 @@ def _watch_one_file(path, on_finished, poll=WATCH_POLL_SECONDS, total_seconds=No
     idle_seconds = idle_seconds or x_idle_seconds
     max_step = poll * WATCH_MAX_PLAY_SPEED + 1
     taken_by = None
+    entry_ids, failed, waited = set(), False, False  # the playlist entries that hold this file, and whether mpv gave up on it
     while True:
         values = _mpv_get_properties(['path', 'percent-pos', 'time-remaining', 'time-pos', 'duration', 'pause']
-                                     + (['eof-reached'] if stop_at_end else []))
+                                     + (['eof-reached'] if stop_at_end else []) + (['playlist'] if endings else []))
+        if endings:
+            entry_ids |= {e.get('id') for e in (values or {}).get('playlist') or () if e.get('filename') == path}
+            endings.read()  # after the properties: a failure they show the result of has been told by now
+            # (with no look at the list before mpv quit, any failure is this file's)
+            failed = failed or (position is None and bool(endings.failed & entry_ids if entry_ids else endings.failed))
+        if failed:
+            other = (values or {}).get('path')
+            if other and other != path:
+                taken_by = other
+            elif values is not None and not waited:
+                waited = True  # between two entries mpv has no path for a moment
+                time_module.sleep(poll)
+                continue
+            break
         if values is None:
             misses += 1
             if misses >= WATCH_MAX_MISSES:
@@ -527,13 +595,14 @@ def _watch_one_file(path, on_finished, poll=WATCH_POLL_SECONDS, total_seconds=No
             break
         time_module.sleep(poll)
     if on_stopped:
-        on_stopped({'position': position, 'played': played, 'duration': duration, 'went_on_to': taken_by})
+        on_stopped({'position': position, 'played': played, 'duration': duration, 'went_on_to': taken_by,
+                    **({'failed': True} if failed else {})})
     on_finished(percent, remaining)
     return taken_by
 
 
 def _watch_local_playback(path, on_finished, poll=WATCH_POLL_SECONDS, total_seconds=None,
-                          on_stopped=None, sleep_seconds=0, idle_seconds=None, follow=None, stop_at_end=False):
+                          on_stopped=None, sleep_seconds=0, idle_seconds=None, follow=None, stop_at_end=False, endings=None):
     """Follows `path` in the shared mpv (see _watch_one_file, which says what on_finished,
     on_stopped, total_seconds and sleep_seconds do), and goes on with the next file when
     mpv moves to one by itself, as it does through a playlist: `follow(path)` is asked
@@ -542,9 +611,11 @@ def _watch_local_playback(path, on_finished, poll=WATCH_POLL_SECONDS, total_seco
     for watching that file in the same way. mpv quitting ends the watch."""
     while True:
         taken_by = _watch_one_file(path, on_finished, poll=poll, total_seconds=total_seconds, on_stopped=on_stopped,
-                                   sleep_seconds=sleep_seconds, idle_seconds=idle_seconds, stop_at_end=stop_at_end)
+                                   sleep_seconds=sleep_seconds, idle_seconds=idle_seconds, stop_at_end=stop_at_end, endings=endings)
         claimed = follow(taken_by) if follow and taken_by else None
         if not claimed:
+            if endings:
+                endings.close()
             return
         path, on_finished = taken_by, claimed['on_finished']
         on_stopped, total_seconds = claimed.get('on_stopped'), claimed.get('total_seconds')

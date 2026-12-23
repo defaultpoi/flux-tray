@@ -1398,7 +1398,7 @@ class TestPlayStream(unittest.TestCase):
         self.assertTrue(played)
         self.assertEqual(thread.call_args.kwargs['target'], rt._watch_local_playback)
         self.assertEqual(thread.call_args.kwargs['args'], ('https://h.example/v.m3u8', done))
-        self.assertEqual(thread.call_args.kwargs['kwargs'], {'on_stopped': stopped, 'sleep_seconds': 1800, 'stop_at_end': True})
+        self.assertEqual(thread.call_args.kwargs['kwargs'], {'on_stopped': stopped, 'sleep_seconds': 1800, 'stop_at_end': True, 'endings': mock.ANY})
         thread.return_value.start.assert_called_once_with()
 
     def test_a_follow_is_handed_to_the_watcher_so_that_it_goes_on_to_the_entries_that_follow(self):
