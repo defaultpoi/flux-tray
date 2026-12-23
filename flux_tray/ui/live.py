@@ -125,6 +125,8 @@ class LiveMixin:
                 live_now = check_youtube_live_channels(due)
                 if live_now is not None:  # failed check: keep last known live state
                     GLib.idle_add(self._on_youtube_checked, live_now)
+                else:
+                    self.note_request_failure()
         finally:
             self._youtube_lock.release()
 

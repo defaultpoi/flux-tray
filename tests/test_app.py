@@ -296,6 +296,24 @@ class TestFailureTriggers(TmpConfigCase):
             stub._check_twitch_guarded()
         stub.note_request_failure.assert_not_called()
 
+    def test_a_failed_youtube_check_asks_for_a_probe(self):
+        self.conf('[youtube]\n@chan\n')
+
+        class Stub:
+            _check_youtube_guarded = rt.FluxTray._check_youtube_guarded
+
+            def __init__(self):
+                self.lock = rt.threading.Lock()
+                self.state = {}
+                self._youtube_lock = rt.threading.Lock()
+                self._youtube_lock.acquire()
+                self.note_request_failure = mock.Mock()
+                self._on_youtube_checked = mock.Mock()
+        stub = Stub()
+        with mock.patch.object(rt, 'check_youtube_live_channels', return_value=None):
+            stub._check_youtube_guarded()
+        stub.note_request_failure.assert_called_once()
+
     def test_weather_failure_only_counts_when_weather_is_configured(self):
         class Stub:
             _fetch_weather_bg = rt.FluxTray._fetch_weather_bg

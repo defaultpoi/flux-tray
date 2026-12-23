@@ -174,8 +174,9 @@ def check_youtube_live_channels(channels):
     Returns {channel: {'title', 'category'}} for whichever channels are
     currently live (a not-live channel is simply absent, same convention as
     Twitch's check);
-    returns None only if every single channel's check failed (e.g.
-    streamlink isn't installed) -- an individual channel's request failing
+    returns None only if no channel got an answer (streamlink isn't
+    installed, or every one ended in an error other than "no playable
+    streams", as with no network) -- an individual channel's request failing
     is treated the same as that channel not being live, and is simply
     retried next poll. Failures are logged to stderr for diagnosis."""
     if not channels:
@@ -193,12 +194,16 @@ def check_youtube_live_channels(channels):
         except Exception as e:
             _log(f'YouTube check for {channel} failed: {type(e).__name__}: {e}')
             continue  # this channel's check failed; left absent, retried next poll
-        any_success = True
         metadata = parsed.get('metadata') or {}
+        if not parsed.get('error'):
+            any_success = True
         if parsed.get('error'):
             reason = str(parsed['error'])[:160]
             # not being live is streamlink's normal answer ("No playable streams found"); any other error is a failed check
-            (_note if 'no playable streams' in reason.lower() else _log)(f'YouTube {channel}: not live ({reason})')
+            offline = 'no playable streams' in reason.lower()
+            any_success = any_success or offline
+            (_note if offline else _log)(f'YouTube {channel}: not live ({reason})')
+            continue
         elif parsed.get('streams') or metadata.get('title'):
             live[channel] = {
                 'title': metadata.get('title') or '',
@@ -206,7 +211,7 @@ def check_youtube_live_channels(channels):
                 **fetch_youtube_live_details(channel),
             }
     if not any_success:
-        return None  # every channel's check failed (e.g. streamlink missing)
+        return None  # no channel got an answer
     return live
 
 

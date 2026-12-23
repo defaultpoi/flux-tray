@@ -187,6 +187,11 @@ class TestCheckYoutubeLiveChannels(unittest.TestCase):
         with mock.patch.object(rt.subprocess, 'run', side_effect=OSError('no streamlink')):
             self.assertIsNone(rt.check_youtube_live_channels(['a', 'b']))
 
+    def test_no_network_is_a_failed_check_not_nobody_live(self):
+        answer = mock.MagicMock(stdout=json.dumps({'error': 'Unable to open URL: Name or service not known'}))
+        with mock.patch.object(rt.subprocess, 'run', return_value=answer), mock.patch.object(rt, '_log'):
+            self.assertIsNone(rt.check_youtube_live_channels(['a', 'b']))
+
     def test_partial_failure_keeps_successful_results(self):
         def run(cmd, capture_output, text, timeout):
             if 'bad' in cmd[-1]:
@@ -222,7 +227,7 @@ class TestCheckYoutubeLiveChannels(unittest.TestCase):
             result.stdout = json.dumps({'error': 'Unable to open URL: 403 Forbidden'})
             return result
         with mock.patch.object(rt.subprocess, 'run', side_effect=run), mock.patch.object(rt, '_log') as log:
-            self.assertEqual(rt.check_youtube_live_channels(['@chan']), {})
+            self.assertIsNone(rt.check_youtube_live_channels(['@chan']))
         self.assertIn('403 Forbidden', log.call_args[0][0])
 
     def test_a_channel_that_is_not_live_is_a_note_and_not_a_problem(self):
