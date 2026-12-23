@@ -7,7 +7,7 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 
 ## Asked, open
 
-- [owner] Films that only mfw09.org has (2026-12-08): built, S0 to S5 of [BROWSER-STREAM-PLAN.md](BROWSER-STREAM-PLAN.md); open is the desktop check (XFCE-VALIDATION section 3, the film with the window; Playwright installed as the README says). To decide: the first window of a film opens by itself when its download comes up (the plan's reading); a window not used is not opened again by the check, only by a click. Say if the first one should wait for a click too.
+- [owner] Films that only mfw09.org has (2026-12-08): built, S0 to S5 of [BROWSER-STREAM-PLAN.md](BROWSER-STREAM-PLAN.md); open is the desktop check (XFCE-VALIDATION section 3, the film with the window; Playwright installed as the README says). The owner keeps the window that opens by itself (2026-12-23).
 - [owner] `[media]` becomes `[movies]` (2026-12-14): built ([STREAM-PLAN.md](STREAM-PLAN.md)); the `mode` setting of `[movies]` was removed again by [FAVOURITE-SAVE-PLAN.md](FAVOURITE-SAVE-PLAN.md). Open: the desktop checks of the rename and of the stream window (XFCE-VALIDATION sections 3 and 4).
 
 ## To fix (triaged 2026-12-23)
@@ -18,6 +18,7 @@ Playback and saving:
 - [found] A manual subtitle that YouTube turns away (a 429, say) fails the whole download of the episode: yt-dlp treats it as an error unless `--ignore-errors` (read in 2026.12.06 and seen in the sandbox); the auto-generated captions are fetched in a run of their own for that reason, the manual ones still are not.
 - [found] A page that yt-dlp cannot get (removed, private, age-restricted, blocked) is skipped by mpv, which says why in its window; the podcast's row says nothing and the episode stays unwatched. A YouTube click waits for yt-dlp (a moment) before mpv shows anything. **Owner, 2026-12-23: the row says it could not be played; nothing is skipped by itself.**
 - [proposed] The podcast sound (`ui/podcasts.py`) and the timer's two sounds still play over a fullscreen mpv; only the single sound of `on_new_items` (news and package updates) is quiet there. Quiet the podcast sound too? **Owner, 2026-12-23: quiet the podcast sound over a fullscreen mpv; the timer's sounds still play.**
+- [found] The Twitch and YouTube checkers differ: only a failed Twitch check notes a request failure for the connectivity logic. Intended? **Owner, 2026-12-23: count both.**
 
 Popup and lists:
 - [found] Collapsing the Media accordion after the last news item was read leaves the empty popup open (it closes on the next right-click on an empty part, Escape or tray click, or the next rebuild that finds nothing unread).
@@ -42,12 +43,6 @@ Cleanup:
 - [found] The hover no longer shows the age rating or the DVD date, but they are still read and kept: OMDb's `rated` and `dvd_released` (`omdb.py`), and TMDb's `rated` with the `content_ratings` it asks for (`tmdb.parse_details`, `tmdb.read_details`). Nothing reads them now; take them out (and the extra request for a show) if the owner does not want them back.
 - [found] The quality badge is green for `HD` and red for anything else, so `BLURAY` and `WEBRIP`, which fsonline also reports, are red.
 - [found] Six calls read or write text in the locale's encoding, not UTF-8: `ytdlp.py` (three `subprocess` calls with `text=True`), `hls.py`, `state.py`, `config.py` (found with `-X warn_default_encoding`, 2026-12-17). Harmless on a UTF-8 desktop, and 3.15 makes UTF-8 the default; add `encoding='utf-8'` when touching those lines.
-
-## To ask the owner
-
-- [found] The library's, the podcasts' and the music's downloads each run on a download queue of their own (`ui/following.py`, `ui/podcasts.py`, `ui/music.py`; each mixin makes its own `DownloadQueue`), so a series episode, a podcast episode and a saved song can download at the same time: nothing put them on one queue.
-- [found] While a browser window waits for the owner (up to 5 minutes) the library's one download worker is busy, so other films and episodes wait behind it; a second queue for such jobs would not hold them up.
-- [found] The Twitch and YouTube checkers differ: only a failed Twitch check notes a request failure for the connectivity logic. Intended?
 
 ## Needs the owner's desktop
 
