@@ -265,7 +265,7 @@ class TestSeverityButtonStyle(unittest.TestCase):
         css = rt.severity_button_css()
         for color in ('yellow', 'orange', 'red'):
             self.assertIn(f'button.severity-alert-{color} {{ background-image: none; background-color: '
-                          f'{rt.ALERT_TEXT_COLORS[color][0]}; color: #ffffff; }}', css)
+                          f'{rt.ALERT_TEXT_COLORS[color]}; color: #ffffff; }}', css)
             self.assertIn(f'button.severity-alert-{color} label {{ color: #ffffff; }}', css)  # the label has its own colour in the popup's style
 
     def test_the_themes_gradient_is_switched_off_in_every_state(self):
@@ -380,7 +380,7 @@ class TestAlertTriangleDrawn(unittest.TestCase):
     def test_the_triangle_is_solid_in_the_severity_colour_with_a_white_exclamation_mark(self):
         for color in ('yellow', 'orange', 'red'):
             pixel = self.drawn(color)
-            red, green, blue = (round(c * 255) for c in rt._hex_rgb(rt.ALERT_TEXT_COLORS[color][0]))
+            red, green, blue = (round(c * 255) for c in rt._hex_rgb(rt.ALERT_TEXT_COLORS[color]))
             self.assertEqual(pixel(4, 15), (blue, green, red, 255), color)  # inside it, low on the left
             self.assertEqual(pixel(15, 15), (blue, green, red, 255), color)
             self.assertEqual(pixel(10, 8), (255, 255, 255, 255), color)  # the bar of the exclamation mark

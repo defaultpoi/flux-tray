@@ -44,12 +44,11 @@ WEATHER_BULLET_MARKUP = '<span size="large"><b>·</b></span>'  # between weather
 ALERT_SEVERITY_RANK = {'yellow': 1, 'orange': 2, 'red': 3}
 
 
-# (bright, dim) hex pairs per awareness color. The weather bar uses the bright one, steadily
-# (it no longer pulses); the dim one is not used.
+# One hex colour per awareness colour.
 ALERT_TEXT_COLORS = {
-    'yellow': ('#c9a600', '#6b5800'),
-    'orange': ('#d97300', '#6b3900'),
-    'red': ('#cc0000', '#7a1414'),
+    'yellow': '#c9a600',
+    'orange': '#d97300',
+    'red': '#cc0000',
 }
 
 
@@ -60,7 +59,7 @@ def severity_button_css():
     its own that the popup's `.weather-bar label` rule colours, so the rule says
     `label` too and, being more specific, wins."""
     rules = []
-    for name, (bright, _dim) in ALERT_TEXT_COLORS.items():
+    for name, bright in ALERT_TEXT_COLORS.items():
         text = '#ffffff'
         rules += [f'button.severity-alert-{name} {{ background-image: none; background-color: {bright}; color: {text}; }}',
                   f'button.severity-alert-{name} label {{ color: {text}; }}',
@@ -113,7 +112,7 @@ def _draw_alert_triangle(area, cr, color_name):
     by stroking the outline in the fill colour."""
     w, h = area.get_allocated_width(), area.get_allocated_height()
     line = max(1.5, h * 0.12)
-    cr.set_source_rgb(*_hex_rgb(ALERT_TEXT_COLORS[color_name][0]))
+    cr.set_source_rgb(*_hex_rgb(ALERT_TEXT_COLORS[color_name]))
     cr.set_line_join(cairo.LINE_JOIN_ROUND)
     cr.set_line_width(line)
     cr.move_to(w / 2, line / 2)
@@ -292,7 +291,7 @@ class WeatherMixin:
             color_name = seg_colors.get(segment)
             if not color_name:
                 return text
-            return f'<span foreground="{ALERT_TEXT_COLORS[color_name][0]}">{text}</span>'
+            return f'<span foreground="{ALERT_TEXT_COLORS[color_name]}">{text}</span>'
 
         segments = []
         glyph = weather_code_glyph(d.get('weather_code'))
@@ -304,7 +303,7 @@ class WeatherMixin:
             if glyph:
                 glyph_color_name = seg_colors.get('glyph')
                 if glyph_color_name:
-                    glyph_color = ALERT_TEXT_COLORS[glyph_color_name][0]
+                    glyph_color = ALERT_TEXT_COLORS[glyph_color_name]
                 else:
                     glyph_color = WEATHER_GLYPH_COLOR
                 temp_text = mono_glyph_markup(glyph, glyph_color, rise) + ' ' + temp_text
