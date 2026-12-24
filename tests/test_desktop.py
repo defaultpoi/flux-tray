@@ -158,7 +158,7 @@ class TestCheckYoutubeLiveChannels(unittest.TestCase):
         self.details.assert_called_once_with('live_channel')   # only for channels that are live
 
     def _fake_run(self, live_substring='live_channel', offline_substring='offline_channel'):
-        def run(cmd, capture_output, text, timeout):
+        def run(cmd, capture_output, text, timeout, encoding):
             url = cmd[-1]
             result = mock.MagicMock()
             if live_substring in url:
@@ -193,7 +193,7 @@ class TestCheckYoutubeLiveChannels(unittest.TestCase):
             self.assertIsNone(rt.check_youtube_live_channels(['a', 'b']))
 
     def test_partial_failure_keeps_successful_results(self):
-        def run(cmd, capture_output, text, timeout):
+        def run(cmd, capture_output, text, timeout, encoding):
             if 'bad' in cmd[-1]:
                 raise OSError('network blip')
             result = mock.MagicMock()
@@ -204,7 +204,7 @@ class TestCheckYoutubeLiveChannels(unittest.TestCase):
         self.assertEqual(result, {})  # good determined not-live; bad simply absent, not a crash
 
     def test_live_when_streams_present_even_without_title(self):
-        def run(cmd, capture_output, text, timeout):
+        def run(cmd, capture_output, text, timeout, encoding):
             result = mock.MagicMock()
             result.stdout = json.dumps({'metadata': {'title': None}, 'streams': {'best': {}}})
             return result
@@ -213,7 +213,7 @@ class TestCheckYoutubeLiveChannels(unittest.TestCase):
                              {'@chan': {'title': '', 'category': '', 'viewers': None, 'started': None}})
 
     def test_log_lines_before_json_are_tolerated(self):
-        def run(cmd, capture_output, text, timeout):
+        def run(cmd, capture_output, text, timeout, encoding):
             result = mock.MagicMock()
             result.stdout = '[cli][info] hello\n' + json.dumps({'metadata': {'title': 'T'}, 'streams': {'best': {}}})
             return result
@@ -222,7 +222,7 @@ class TestCheckYoutubeLiveChannels(unittest.TestCase):
                              {'@chan': {'title': 'T', 'category': '', 'viewers': None, 'started': None}})
 
     def test_errors_are_logged(self):
-        def run(cmd, capture_output, text, timeout):
+        def run(cmd, capture_output, text, timeout, encoding):
             result = mock.MagicMock()
             result.stdout = json.dumps({'error': 'Unable to open URL: 403 Forbidden'})
             return result
@@ -231,7 +231,7 @@ class TestCheckYoutubeLiveChannels(unittest.TestCase):
         self.assertIn('403 Forbidden', log.call_args[0][0])
 
     def test_a_channel_that_is_not_live_is_a_note_and_not_a_problem(self):
-        def run(cmd, capture_output, text, timeout):
+        def run(cmd, capture_output, text, timeout, encoding):
             result = mock.MagicMock()
             result.stdout = json.dumps({'error': 'No playable streams found on this URL: https://www.youtube.com/@chan/live'})
             return result
@@ -242,7 +242,7 @@ class TestCheckYoutubeLiveChannels(unittest.TestCase):
         self.assertIn('not live', note.call_args[0][0])
 
     def test_unparseable_json_treated_as_this_channel_failed(self):
-        def run(cmd, capture_output, text, timeout):
+        def run(cmd, capture_output, text, timeout, encoding):
             result = mock.MagicMock()
             result.stdout = 'not json'
             return result

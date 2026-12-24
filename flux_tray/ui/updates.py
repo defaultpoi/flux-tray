@@ -44,8 +44,8 @@ def _run_install_command(cmd, on_status, shown='Installing…', on_line=None, en
     try:
         proc = subprocess.Popen(
             cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, bufsize=1, start_new_session=True, env=env
-        )
+            text=True, bufsize=1, start_new_session=True, env=env,
+            encoding='utf-8')
         # stdout iteration blocks until EOF, so a wait(timeout=)
         # afterwards can never fire on a hang; the watchdog can.
         watchdog = threading.Timer(

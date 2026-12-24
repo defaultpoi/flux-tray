@@ -29,7 +29,7 @@ def ensure_config():
     os.makedirs(CONFIG_DIR, exist_ok=True)
     if os.path.exists(CONFIG_FILE):
         return
-    with open(CONFIG_FILE, 'w') as f:
+    with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
         f.write(
             "[feeds]\n"
             "# Format: URL|custom display name|check interval in minutes|mute rules|read-later rules\n"

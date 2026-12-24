@@ -16,9 +16,6 @@ Tests:
 - [found] A real mpv in `TestAStreamPlaylistInARealMpv` gave no reply to `get_property` for over 3 s in one full run of seven (2026-12-24) and none of 100 runs of the test alone, half on a loaded CPU. The cause is not known; the test's read now waits 10 s. If it times out again, start that mpv with `--log-file` and keep the log.
 - [found] A full run prints a traceback from `_refresh_library_rows` (`sqlite3.ProgrammingError: Cannot operate on a closed database`): an idle callback or thread of one test runs after its database is closed. No test fails on it (2026-12-24).
 
-Cleanup:
-- [found] Six calls read or write text in the locale's encoding, not UTF-8: `ytdlp.py` (three `subprocess` calls with `text=True`), `hls.py`, `state.py`, `config.py` (found with `-X warn_default_encoding`, 2026-12-17). Harmless on a UTF-8 desktop, and 3.15 makes UTF-8 the default; add `encoding='utf-8'` when touching those lines.
-
 ## Needs the owner's desktop
 
 - [found] The popup given its height back when an open list is collapsed (2026-12-24) was run under Xvfb with no window manager, not on XFCE.

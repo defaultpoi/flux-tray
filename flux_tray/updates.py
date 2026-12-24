@@ -13,8 +13,8 @@ def get_installed_version(pkgname):
     try:
         result = subprocess.run(
             ['xbps-query', '-p', 'pkgver', pkgname],
-            capture_output=True, text=True, timeout=5
-        )
+            capture_output=True, text=True, timeout=5,
+            encoding='utf-8')
         if result.returncode == 0:
             return result.stdout.strip() or None
     except Exception:
@@ -64,8 +64,8 @@ def list_orphans():
         proc = subprocess.Popen(
             ['xbps-query', '-O'],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, start_new_session=True
-        )
+            text=True, start_new_session=True,
+            encoding='utf-8')
         try:
             out, _err = proc.communicate(timeout=60)
         except subprocess.TimeoutExpired:
@@ -259,8 +259,8 @@ def list_all_updates():
         proc = subprocess.Popen(
             ['xbps-install', '-Mn', '-u'],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, start_new_session=True
-        )
+            text=True, start_new_session=True,
+            encoding='utf-8')
         try:
             out, err = proc.communicate(timeout=60)
         except subprocess.TimeoutExpired:

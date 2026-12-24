@@ -799,7 +799,7 @@ def _apply_stream_title(proc, url, site, channel, name=None):
     try:
         result = subprocess.run(['streamlink', '--json', url],
                                 capture_output=True, text=True,
-                                timeout=YOUTUBE_CHECK_TIMEOUT_SECONDS)
+                                timeout=YOUTUBE_CHECK_TIMEOUT_SECONDS, encoding='utf-8')
         meta = json.loads(result.stdout).get('metadata') or {}
     except Exception:
         return
@@ -844,7 +844,7 @@ def _play_in_shared_mpv(url, quality, site, channel, fallback_url, title=None, n
             # streamlink logs to stdout in some versions and stderr in others;
             # read both through one pipe
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, errors='replace')
+            text=True, errors='replace', encoding='utf-8')
     except Exception as e:
         _log(f'could not start streamlink: {e}')
         webbrowser.open(fallback_url)

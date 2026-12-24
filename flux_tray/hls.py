@@ -221,7 +221,7 @@ def _run_ffmpeg(ffmpeg, url, dest, extension, headers, env, total, progress, can
     if extension == '.mp4':
         command += ['-bsf:a', 'aac_adtstoasc']
     command += ['-f', FORMATS[extension], '-progress', 'pipe:1', '-nostats', part]
-    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, encoding='utf-8')
 
     state = {'seconds': 0.0, 'size': 0}
     tail = deque(maxlen=20)

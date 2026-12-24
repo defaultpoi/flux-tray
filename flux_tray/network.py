@@ -90,7 +90,7 @@ def _parse_default_gateway(route_table):
 
 def _default_gateway():
     try:
-        with open('/proc/net/route') as f:
+        with open('/proc/net/route', encoding='utf-8') as f:
             return _parse_default_gateway(f.read())
     except (OSError, ValueError):
         return None

@@ -65,7 +65,7 @@ def _dump(url, extra_args):
     env = topgrade_env()
     command = [find_ytdlp(env), *LIST_ARGS, *extra_args, '--', url]
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=LIST_TIMEOUT_SECONDS, env=env)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=LIST_TIMEOUT_SECONDS, env=env, encoding='utf-8')
     except subprocess.TimeoutExpired:
         raise ValueError('yt-dlp took too long to list the source') from None
     if result.returncode != 0 or not result.stdout.strip():
@@ -167,7 +167,7 @@ def _download_command(env, base, url, arguments, extra_args):
 def _run_download(command, env, progress, cancelled):
     """Runs one yt-dlp download, reporting progress(done, total_or_None) per stream, and returns the path it saved. Raises
     DownloadCancelled when `cancelled()` turns true, ValueError with yt-dlp's reason when it fails."""
-    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, encoding='utf-8')
     video, tail = None, []
     try:
         for line in proc.stdout:
@@ -216,7 +216,7 @@ def _fetch_subs(env, base, url, extra_args, cancelled, own=False):
     cannot be had is a caption not saved. A cancel or AUTO_SUBS_TIMEOUT_SECONDS stops it; what it had written stays."""
     command = [find_ytdlp(env), *AUTO_SUBS_ARGS, *(['--write-subs'] if own else []), *extra_args, '-o', base + '.%(ext)s', '--', url]
     try:
-        proc = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors='replace', env=env)
+        proc = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors='replace', env=env, encoding='utf-8')
     except OSError as error:
         _log(f'yt-dlp could not be started for the subtitles: {error!r}')
         return

@@ -55,7 +55,7 @@ def load_state():
     state = {"seen": {}, "unread": []}
     if os.path.exists(STATE_FILE):
         try:
-            with open(STATE_FILE) as f:
+            with open(STATE_FILE, encoding='utf-8') as f:
                 loaded = json.load(f)
         except OSError:
             pass  # unreadable right now, which does not make it corrupt: leave it alone

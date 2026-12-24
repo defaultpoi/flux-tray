@@ -188,8 +188,8 @@ def check_youtube_live_channels(channels):
         try:
             result = subprocess.run(
                 ['streamlink', '--json', url],
-                capture_output=True, text=True, timeout=YOUTUBE_CHECK_TIMEOUT_SECONDS
-            )
+                capture_output=True, text=True, timeout=YOUTUBE_CHECK_TIMEOUT_SECONDS,
+                encoding='utf-8')
             parsed = _parse_streamlink_json(result.stdout)
         except Exception as e:
             _log(f'YouTube check for {channel} failed: {type(e).__name__}: {e}')
