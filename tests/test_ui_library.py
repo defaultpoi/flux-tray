@@ -108,8 +108,15 @@ class LibraryCase(TmpConfigCase):
         self.addCleanup(self.db.close)
         self.store = rt.LibraryStore(self.db)
         self.stub = Stub(self.store)
+        self.addCleanup(self.stop_downloads, self.stub.library_queue)  # (a test may put a mock in its place)
         # a click's details thread outlives the test's TMDb and asks the real one; the tests of the details take it back
         self.stub._library_load_details = mock.Mock()
+
+    def stop_downloads(self, queue):
+        """A heart starts a real download thread. Left running, it asks for the rows to be refreshed after the test's
+        database is closed and its GLib.idle_add is real again, so a later test's main loop runs that."""
+        queue.cancel_keys(list(queue.states()), wait=5)
+        self.assertTrue(queue.wait_idle(10))
 
     def run_idle(self):
         pending, self.idle[:] = list(self.idle), []
@@ -137,6 +144,21 @@ class LibraryCase(TmpConfigCase):
         self.store.mark('movie:4', 'track', 5.0)
         self.store.mark('tv:5', 'track', 6.0, (2, 5))
         self.store.mark('movie:6', 'seen', 7.0)
+
+
+class TestALibraryTestLeavesNoDownloadThread(unittest.TestCase):
+    def test_a_download_still_running_when_a_test_ends_is_waited_for(self):
+        queues = []
+
+        class Leaves(LibraryCase):
+            def runTest(self):
+                queues.append(self.stub.library_queue)
+                self.stub.library_queue.enqueue([rt.DownloadJob('movie:1', lambda control: time.sleep(0.3), 'movie:1')])
+
+        result = unittest.TestResult()
+        Leaves().run(result)
+        self.assertEqual((result.errors, result.failures), ([], []))
+        self.assertTrue(queues[0].wait_idle(0))
 
 
 @REAL_GTK

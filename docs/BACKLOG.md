@@ -14,7 +14,7 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 
 Tests:
 - [found] A real mpv in `TestAStreamPlaylistInARealMpv` gave no reply to `get_property` for over 3 s in one full run of seven (2026-12-24) and none of 100 runs of the test alone, half on a loaded CPU. The cause is not known; the test's read now waits 10 s. If it times out again, start that mpv with `--log-file` and keep the log.
-- [found] A full run prints a traceback from `_refresh_library_rows` (`sqlite3.ProgrammingError: Cannot operate on a closed database`): an idle callback or thread of one test runs after its database is closed. No test fails on it (2026-12-24).
+- [found] `test_the_watcher_follows_mpv_to_the_next_entry_and_mpv_is_quit_when_that_one_ends` (real mpv) reported nothing within 25 s in one full run (2026-12-24); the next full run and 31 runs of the test alone passed. The cause is not known.
 
 ## Needs the owner's desktop
 
