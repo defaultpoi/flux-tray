@@ -12,11 +12,6 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 
 ## To fix (triaged 2026-12-23)
 
-Playback and saving:
-
-Popup and lists:
-- [proposed] `flux-tray --version` and `flux-tray --report`: print the commit, memory use, the number of live accordions, the counts in `media.db` and the last 50 log lines with URLs masked, so a bug report says what is running. Today the app prints no version. **Owner, 2026-12-23: yes.**
-
 Tests:
 - [found] `TestAStreamPlaylistInARealMpv.test_an_entry_before_the_playing_one_is_removed_and_the_playing_one_is_not` timed out once on mpv's socket in a full run (2026-12-23) and passed three times alone.
 - [found] `test_dlqueue.TestRunningJobs.test_the_queue_says_when_a_job_is_queued_starts_and_ends` fails in about one full run in four, on the untouched code too (2026-12-11, at 9778b19): the first state it sees is `downloading` at 0%, not `queued`, when the queue's worker is quicker than the test. It also failed once on CI (Python 3.12, at 95c6d43, a change of labels only) and passed on a re-run of the job. The cause is in `DownloadQueue.enqueue` (`dlqueue.py`): it starts the worker inside its lock but calls `_changed()` after leaving it, so the worker can take the lock and announce `downloading` before `queued` is announced. Announcing `queued` before the worker may run (or a test that expects either order) would end it. A second test of the same race, `test_dlqueue.TestCancelling.test_a_key_that_was_cancelled_can_be_asked_for_again_while_the_old_job_winds_down`, failed on CI (Python 3.12, at fea2358, a change of docs only; the commit before it passed both jobs): its first state is `downloading`, not `queued`. On the untouched code (2026-12-13, Python 3.14, one core with four busy loops) it failed 71 times in 400 runs and the test above 45 in 400; not changed, as it is not what was asked.

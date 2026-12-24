@@ -1,6 +1,9 @@
-"""`python3 -m flux_tray` starts the tray app."""
+"""`python3 -m flux_tray` starts the tray app (`--version` and `--report` print and end: see report.py)."""
 
-from .app import main
+import sys
 
-if __name__ == '__main__':
+from .report import handled
+
+if __name__ == '__main__' and not handled(sys.argv[1:]):
+    from .app import main
     main()

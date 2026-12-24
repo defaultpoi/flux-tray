@@ -199,6 +199,8 @@ Everything lives in `~/.config/flux-tray/`:
 | `state.json.corrupt` | only if `state.json` could not be read as JSON when the app started: the app moves it here, starts with an empty one and never writes over this copy (a later corrupt file replaces it). Repair it by hand and rename it back, or delete it |
 | `notification.wav` | sound played on new items and when the timer ends (no sound if the file is absent); the single sound of new items (podcasts too) is skipped while an mpv window is fullscreen, the double sound of a live update is not |
 
+For a bug report: `flux-tray --report` prints the commit the app runs from, the memory each running tray uses, the number of rows in each table of `media.db` and the last 50 lines of the log with every address cut to its site (read them before you share them: titles stay). `flux-tray --version` prints the commit alone. Neither starts the app or writes anything.
+
 `config.conf` is INI-like:
 
 ```ini
@@ -470,6 +472,7 @@ flux_tray/
   config.py            config.conf: creation, every section reader, the single writer
   state.py             state.json load/save
   log.py               the log file (what went wrong) and the debug notes on stderr; hooks for uncaught errors
+  report.py            --version and --report, printed without GTK
   rules.py             item ids and ages, mute rules, highlight words, tooltip details
   windows.py           day/time windows for per-channel live schedules
   schedule.py          recurring timer actions: parsing, saving, occurrence maths

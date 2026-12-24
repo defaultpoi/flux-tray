@@ -7,6 +7,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
-from flux_tray.app import main  # noqa: E402
+from flux_tray.report import handled  # noqa: E402
 
-main()
+if not handled(sys.argv[1:]):  # --version and --report print and end, with no GTK
+    from flux_tray.app import main
+    main()
