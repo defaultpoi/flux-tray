@@ -96,7 +96,6 @@ class TestPopupRebuildRules(unittest.TestCase):
             self.position_popup = mock.Mock()
             self._fit_popup_width = mock.Mock()
             self._update_scroller_max_height = mock.Mock()
-            self._launcher_open = True
             self.old_popup = self.popup
 
         def build_popup_window(self):
@@ -108,15 +107,13 @@ class TestPopupRebuildRules(unittest.TestCase):
             stub.show_popup(auto=True)
         stub.refresh_list.assert_called_once()
         stub.old_popup.destroy.assert_not_called()
-        self.assertTrue(stub._launcher_open is True)
 
-    def test_manual_show_rebuilds_and_clears_the_launch_guard(self):
+    def test_manual_show_rebuilds_the_window(self):
         stub = self.Stub(visible=True)
         with mock.patch.object(rt, 'is_fullscreen_active', return_value=False), \
                 mock.patch.object(rt.threading, 'Thread') as thread:
             stub.show_popup()
         stub.old_popup.destroy.assert_called_once()
-        self.assertFalse(stub._launcher_open)
         stub.popup.show_all.assert_called_once()
         # a hand-opened popup looks for orphaned packages first, so the list it offers to remove is current
         thread.assert_called_once_with(target=stub.check_orphans_if_due, kwargs={'force': True}, daemon=True)

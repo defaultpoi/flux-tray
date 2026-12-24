@@ -56,7 +56,6 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin
         self.popup_width = WINDOW_WIDTH  # WINDOW_WIDTH, or wider when the weather bar needs it (see _fit_popup_width)
         self.listbox = None
         self.scroller = None
-        self._launcher_open = False
         self._highlight_words = DEFAULT_HIGHLIGHT_WORDS
         self._breaking_rows = []          # news rows that pulse (rebuilt with the list)
         self._breaking_on = False

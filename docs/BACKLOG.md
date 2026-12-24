@@ -17,7 +17,6 @@ Tests:
 - [found] A full run prints a traceback from `_refresh_library_rows` (`sqlite3.ProgrammingError: Cannot operate on a closed database`): an idle callback or thread of one test runs after its database is closed. No test fails on it (2026-12-24).
 
 Cleanup:
-- [found] `_launcher_open` (set by the Launch list, the feed menu and the media menus) had one reader, the popup's focus-out handler, which is gone: nothing reads it now, only tests assert it is set.
 - [found] No caller: `_pick_vidmoly` in `fsonline_one.py`, and its `fetch_new_episodes` and `fetch_new_movies` (the sitemap check was never wired in; F48).
 - [found] The dim colour of each pair in `ALERT_TEXT_COLORS` (`ui/weather.py`) is not used any more since the weather bar stopped pulsing.
 - [found] The hover no longer shows the age rating or the DVD date, but they are still read and kept: OMDb's `rated` and `dvd_released` (`omdb.py`), and TMDb's `rated` with the `content_ratings` it asks for (`tmdb.parse_details`, `tmdb.read_details`). Nothing reads them now; take them out (and the extra request for a show) if the owner does not want them back.

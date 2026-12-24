@@ -202,7 +202,6 @@ class FeedsMixin:
         scroller.add(box)
         popover.add(scroller)
         popover.connect('closed', self.on_launcher_closed)
-        self._launcher_open = True  # the same guard the Launch list uses: don't auto-close the popup under it
         scroller.show_all()
         popover.popup()
 

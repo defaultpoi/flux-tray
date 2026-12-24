@@ -548,7 +548,6 @@ class TestFeedMenuLayout(unittest.TestCase):
                 {'id': '3', 'feed_url': 'u2', 'title': 'c', 'link': 'l3', 'tags': ['Other']}],
                 'feed_links': {'u1': 'https://site.example/'}}
             self.on_launcher_closed = mock.Mock()
-            self._launcher_open = False
             for name in ('_feed_menu_open_all', '_feed_menu_open', '_feed_menu_mute', '_feed_menu_later'):
                 setattr(self, name, mock.Mock(name=name))
 
@@ -668,10 +667,9 @@ class TestFeedMenuLayout(unittest.TestCase):
         for label in text_labels:
             label.get_style_context.return_value.add_class.assert_called_with('menu-text')
 
-    def test_the_popup_is_kept_open_under_the_menu(self):
+    def test_the_menu_is_opened(self):
         stub = self.Stub()
         _, _, gtk = self.build(stub)
-        self.assertTrue(stub._launcher_open)
         gtk.Popover.new.return_value.popup.assert_called_once()
 
 

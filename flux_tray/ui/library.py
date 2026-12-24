@@ -1312,7 +1312,6 @@ class LibraryAccordion:
         popover = Gtk.Popover.new(button)
         popover.add(self._filter_content(popover))
         popover.connect('closed', self.parent.on_launcher_closed)
-        self.parent._launcher_open = True  # the guard the media menu uses: the popup stays under it
         popover.show_all()
         popover.popup()
 
@@ -1398,7 +1397,6 @@ class LibraryAccordion:
         popover = Gtk.Popover.new(button)
         popover.add(self._start_from_content(data, popover))
         popover.connect('closed', self.parent.on_launcher_closed)
-        self.parent._launcher_open = True  # the guard the media menu uses: the popup stays under it
         popover.show_all()
         popover.popup()
 

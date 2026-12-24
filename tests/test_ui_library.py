@@ -1561,11 +1561,12 @@ class TestTheFindBar(LibraryCase):
         self.assertEqual([r.discovery_item['title'] for r in again.discover_listbox.get_children()], ['Beta', 'Delta'])
         self.assertTrue(find_all(again._filter_content(mock.Mock()), rt.Gtk.RadioButton)[1].get_active())  # `Stars ↓` shows pressed
 
-    def test_the_filter_button_opens_a_popover_the_popup_stays_under(self):
+    def test_the_filter_button_opens_a_popover(self):
         button = find_buttons(self.accordion.discover_page)[0]
         self.stub.on_launcher_closed = mock.Mock()  # the popup's, which destroys the popover once it is closed
-        self.accordion._on_filter_clicked(button)
-        self.assertTrue(self.stub._launcher_open)
+        with mock.patch.object(rt.Gtk.Popover, 'popup') as popup:
+            self.accordion._on_filter_clicked(button)
+        popup.assert_called_once_with()
 
     def test_a_long_genre_is_cut_short_and_the_bar_stays_within_the_popup(self):
         self.stub.find_filter.genre = 'Documentary of Many Odd Words'

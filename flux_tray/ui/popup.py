@@ -170,12 +170,10 @@ class PopupMixin:
         scroller.add(box)
         popover.add(scroller)
         popover.connect('closed', self.on_launcher_closed)
-        self._launcher_open = True
         scroller.show_all()
         popover.popup()
 
     def on_launcher_closed(self, popover):
-        self._launcher_open = False
         GLib.idle_add(popover.destroy)
 
     def on_launcher_item_clicked(self, _item, command, popover):
@@ -479,7 +477,6 @@ class PopupMixin:
             return
         self._cancel_timer_slide_close()  # a close meant for the slide of the popup being replaced
         if self.popup is not None:
-            self._launcher_open = False  # its Launch list (if open) dies with the window
             for name in ('_media_accordion', '_podcast_accordion', '_music_accordion'):
                 accordion = getattr(self, name, None)
                 if accordion is not None:
@@ -1043,7 +1040,6 @@ class PopupMixin:
         scroller.add(content(popover))
         popover.add(scroller)
         popover.connect('closed', self.on_launcher_closed)
-        self._launcher_open = True  # the guard the Launch list and the feed menu use: the popup stays under it
         scroller.show_all()
         popover.popup()
 
