@@ -87,12 +87,12 @@ class TestParsingWhatTmdbGives(unittest.TestCase):
         self.assertEqual((details['imdb_id'], details['runtime'], details['tagline'], details['language']),
                          ('tt0137523', 139, 'Mischief. Mayhem. Soap.', 'en'))
         self.assertEqual(details['genres'], ['Drama', 'Thriller'])
-        self.assertIsNone(details['rated'])  # a film's age rating is OMDb's
+        self.assertNotIn('rated', details)  # no age rating is kept: the hover shows none
 
-    def test_the_details_of_the_owners_show_sample_have_its_imdb_id_and_age_rating_and_no_runtime_where_tmdb_gives_none(self):
+    def test_the_details_of_the_owners_show_sample_have_its_imdb_id_and_no_runtime_where_tmdb_gives_none(self):
         details = rt.parse_details(SAMPLES['/3/tv/1399'], 'tv')
-        self.assertEqual((details['imdb_id'], details['rated'], details['total_seasons'], details['total_episodes']),
-                         ('tt0944947', 'TV-MA', 8, 73))
+        self.assertEqual((details['imdb_id'], details['total_seasons'], details['total_episodes']),
+                         ('tt0944947', 8, 73))
         self.assertIsNone(details['runtime'])  # episode_run_time is empty in the sample, and the old hover showed none then
         self.assertEqual(details['genres'][:2], ['Sci-Fi & Fantasy', 'Drama'])
 
@@ -236,14 +236,14 @@ class TestTheCalls(unittest.TestCase):
                 rt.read_list(TOKEN, 99)
         self.assertIn('no list 99', str(caught.exception))
 
-    def test_details_ask_for_the_ids_and_credits_and_for_a_show_its_age_rating(self):
+    def test_details_ask_for_the_ids_and_credits_of_films_and_shows_alike(self):
         routes = {'/3/movie/550': SAMPLES['/3/movie/550'], '/3/tv/1399': SAMPLES['/3/tv/1399']}
         with serving(routes) as api:
             self.assertEqual(rt.read_details(TOKEN, 'movie', 550)['imdb_id'], 'tt0137523')
-            self.assertEqual(rt.read_details(TOKEN, 'tv', 1399)['rated'], 'TV-MA')
+            self.assertEqual(rt.read_details(TOKEN, 'tv', 1399)['imdb_id'], 'tt0944947')
             self.assertIsNone(rt.read_details(TOKEN, 'movie', 1))
         self.assertEqual(api.asked('/3/movie/550')[0][0], {'append_to_response': 'external_ids,credits'})
-        self.assertEqual(api.asked('/3/tv/1399')[0][0], {'append_to_response': 'external_ids,credits,content_ratings'})
+        self.assertEqual(api.asked('/3/tv/1399')[0][0], {'append_to_response': 'external_ids,credits'})
 
     def test_the_genres_of_films_and_shows_are_one_table_of_names(self):
         routes = {'/3/genre/movie/list': {'genres': [{'id': 18, 'name': 'Drama'}, {'id': 878, 'name': 'Science Fiction'}]},

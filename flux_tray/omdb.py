@@ -18,8 +18,8 @@ OMDB_URL = 'https://www.omdbapi.com/'
 MAX_OMDB_REPLY = 200_000  # bytes: one title is a few kilobytes
 OMDB_TIMEOUT = 10  # seconds
 # What OMDb adds to a title (TMDb's own director and cast stay; the rest of what OMDb says, TMDb says better).
-OMDB_FIELDS = ('imdb_rating', 'imdb_votes', 'metascore', 'ratings', 'rated', 'director', 'writer', 'actors', 'awards',
-               'dvd_released', 'box_office', 'production', 'website')
+OMDB_FIELDS = ('imdb_rating', 'imdb_votes', 'metascore', 'ratings', 'director', 'writer', 'actors', 'awards',
+               'box_office', 'production', 'website')
 
 
 class OmdbError(Exception):
@@ -81,9 +81,9 @@ def omdb_record(data):
 
     ratings = [r for r in data.get('Ratings') or [] if isinstance(r, dict) and r.get('Source') and r.get('Value')]
     record = {'imdb_rating': number('imdbRating', float), 'imdb_votes': text('imdbVotes'),
-              'metascore': number('Metascore', int), 'ratings': ratings, 'rated': text('Rated'),
+              'metascore': number('Metascore', int), 'ratings': ratings,
               'director': text('Director'), 'writer': text('Writer'), 'actors': text('Actors'), 'awards': text('Awards'),
-              'dvd_released': text('DVD'), 'box_office': text('BoxOffice'), 'production': text('Production'),
+              'box_office': text('BoxOffice'), 'production': text('Production'),
               'website': text('Website')}
     return {k: v for k, v in record.items() if v not in (None, [])}
 

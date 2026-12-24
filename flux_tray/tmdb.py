@@ -131,9 +131,8 @@ def _first_text(values):
 
 
 def parse_details(data, kind):
-    """What the hover wants of `/movie/{id}` or `/tv/{id}` (asked with `external_ids`, `credits` and, for a show,
-    `content_ratings`): {'imdb_id', 'genres' (names), 'runtime' (minutes or None), 'total_seasons', 'total_episodes',
-    'tagline', 'rated' (a show's US age rating), 'director', 'actors' (the first ten), 'language' (the original's code),
+    """What the hover wants of `/movie/{id}` or `/tv/{id}` (asked with `external_ids` and `credits`): {'imdb_id', 'genres' (names), 'runtime' (minutes or None), 'total_seasons', 'total_episodes',
+    'tagline', 'director', 'actors' (the first ten), 'language' (the original's code),
     'budget' and 'revenue' (a film's, in dollars: worldwide for the revenue; None when TMDb has 0, which is what it says for
     "not known", and for every show: the keys are always there)}.
     A film has its IMDb id at the top and in `external_ids`; a show's is only in `external_ids`."""
@@ -147,17 +146,12 @@ def parse_details(data, kind):
     credits_ = data.get('credits') if isinstance(data.get('credits'), dict) else {}
     crew = [c for c in credits_.get('crew') or [] if isinstance(c, dict)]
     cast = [c for c in credits_.get('cast') or [] if isinstance(c, dict)]
-    rated = None
-    ratings = data.get('content_ratings')
-    for entry in (ratings.get('results') if isinstance(ratings, dict) else None) or []:
-        if isinstance(entry, dict) and entry.get('iso_3166_1') == 'US' and entry.get('rating'):
-            rated = entry['rating']
     genres = [g['name'] for g in data.get('genres') or [] if isinstance(g, dict) and g.get('name')]
     return {'imdb_id': imdb_id if isinstance(imdb_id, str) and imdb_id else None, 'genres': genres,
             'runtime': runtime or None,
             'total_seasons': _number(data.get('number_of_seasons'), int, None),
             'total_episodes': _number(data.get('number_of_episodes'), int, None),
-            'tagline': data.get('tagline') or None, 'rated': rated,
+            'tagline': data.get('tagline') or None,
             'director': _first_text(c.get('name') for c in crew if c.get('job') == 'Director'),
             'actors': _first_text(c.get('name') for c in cast[:10]),
             'language': data.get('original_language') or None,
@@ -244,10 +238,8 @@ def read_list(token, list_id, sort_by=None):
 
 
 def read_details(token, kind, tmdb_id):
-    """`parse_details` of a title, or None where TMDb does not know it. One request: the IMDb id, the credits and (for a
-    show) the age rating ride along."""
-    extra = 'external_ids,credits' + (',content_ratings' if kind == 'tv' else '')
-    data = tmdb_get(TMDB_V3, f'/{kind}/{tmdb_id}', token, append_to_response=extra)
+    """`parse_details` of a title, or None where TMDb does not know it. One request: the IMDb id and the credits ride along."""
+    data = tmdb_get(TMDB_V3, f'/{kind}/{tmdb_id}', token, append_to_response='external_ids,credits')
     if data is None:
         return None
     if not isinstance(data, dict):

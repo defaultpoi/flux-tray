@@ -40,12 +40,12 @@ def serving(route):
 class TestTheRecord(unittest.TestCase):
     def test_what_omdb_adds_is_kept_and_not_available_is_left_out(self):
         record = rt.omdb_record(OMDB_HIT)
-        self.assertEqual((record['imdb_rating'], record['imdb_votes'], record['metascore'], record['rated']),
-                         (8.7, '2,000,000', 73, 'R'))
+        self.assertEqual((record['imdb_rating'], record['imdb_votes'], record['metascore']),
+                         (8.7, '2,000,000', 73))
         self.assertEqual((record['awards'], record['box_office'], record['writer']),
                          ('Won 4 Oscars', '$172,076,928', 'Lilly Wachowski, Lana Wachowski'))
         self.assertEqual(record['ratings'][1], {'Source': 'Rotten Tomatoes', 'Value': '83%'})
-        for left_out in ('dvd_released', 'production', 'website'):
+        for left_out in ('rated', 'dvd_released', 'production', 'website'):
             self.assertNotIn(left_out, record)
 
     def test_a_rating_that_is_not_a_number_is_not_kept(self):
