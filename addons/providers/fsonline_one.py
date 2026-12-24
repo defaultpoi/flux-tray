@@ -15,7 +15,6 @@ import unicodedata
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta
 
 import requests
 from bs4 import BeautifulSoup
@@ -37,142 +36,9 @@ SUBTITLE_LANGUAGES = ('ro', 'en')  # in order of preference: the first one on of
 _session = requests.Session()
 _session.headers.update({'User-Agent': USER_AGENT, 'Referer': BASE_URL})
 
-# --- Discovery feed (sitemap) ------------------------------------------------
+# --- The sitemap ------------------------------------------------------------
 
 NS = {'sm': 'http://www.sitemaps.org/schemas/sitemap/0.9'}
-MAX_SITEMAP_AGE = timedelta(hours=24)
-MAX_NEW_ITEMS_PER_CHECK = 20
-
-TYPE_MAP = {
-    'movies': ('film', 'movie'),
-    'series': ('serial', 'series'),
-}
-
-# Direct sitemap URLs for the first page of each type (used by find())
-SITEMAP_URLS = {
-    'movies': 'https://fsonline.one/sitemap/sitemap.php?type=movies&page=1',
-    'series': 'https://fsonline.one/sitemap/sitemap.php?type=series&page=1',
-    'episodes': 'https://fsonline.one/sitemap/sitemap.php?type=episodes&page=1',
-}
-
-# Cache for episodes/movies sitemap pages (separate from find cache)
-_sitemap_cache = {}  # (type, page) -> (timestamp, [(url, lastmod), ...])
-SITEMAP_CACHE_SECONDS = 300  # 5 minutes
-
-
-def _fetch_sitemap_with_lastmod(url):
-    """Fetch a sitemap page and return list of (url, lastmod_timestamp) tuples."""
-    try:
-        root = ET.fromstring(_fetch_sitemap(url))
-    except (OSError, ValueError, ET.ParseError):
-        return None
-    items = []
-    for url_elem in root.findall('sm:url', NS):
-        loc = url_elem.find('sm:loc', NS)
-        lastmod = url_elem.find('sm:lastmod', NS)
-        if loc is not None and loc.text:
-            url_text = loc.text.strip()
-            lastmod_ts = None
-            if lastmod is not None and lastmod.text:
-                try:
-                    lastmod_ts = datetime.fromisoformat(lastmod.text.strip().replace('Z', '+00:00')).timestamp()
-                except Exception:
-                    pass
-            items.append((url_text, lastmod_ts))
-    return items
-
-
-def _sitemap_page_with_lastmod(kind, page):
-    """Fetch a sitemap page with lastmod timestamps, cached for SITEMAP_CACHE_SECONDS."""
-    cached = _sitemap_cache.get((kind, page))
-    if cached and time.time() - cached[0] < SITEMAP_CACHE_SECONDS:
-        return cached[1]
-    url = f'{BASE_URL}/sitemap/sitemap.php?type={kind}&page={page}'
-    items = _fetch_sitemap_with_lastmod(url)
-    if items is not None:
-        _sitemap_cache[(kind, page)] = (time.time(), items)
-    return items
-
-
-def _extract_series_url(episode_url):
-    """Convert /episod/series-name-2024/s02-e06/ to /serial/series-name-2024-online-subtitrat/"""
-    # /episod/harlan-coben-s-final-twist-2026-online-subtitrat/s02-e06/
-    parts = episode_url.rstrip('/').split('/')
-    if len(parts) >= 5 and parts[3] == 'episod':
-        series_slug = parts[4]
-        # Remove season/episode from slug if present
-        series_slug = re.sub(r'/s\d+-e\d+.*$', '', series_slug)
-        # Slug from episode URL already has -online-subtitrat, don't add it again
-        if not series_slug.endswith('-online-subtitrat'):
-            series_slug = f'{series_slug}-online-subtitrat'
-        return f'{BASE_URL}/serial/{series_slug}/'
-    return None
-
-
-def _extract_movie_url(movie_url):
-    """Ensure movie URL is in correct format."""
-    # Movie URLs from sitemap are already in correct format
-    return movie_url if '/film/' in movie_url else None
-
-
-def fetch_new_episodes(since_timestamp, watch_titles):
-    """Returns set of series URLs that have new episodes since `since_timestamp`
-    and match titles in `watch_titles` (set of normalized titles).
-    Only reads pages until items are older than since_timestamp."""
-    new_series = set()
-    page = 1
-    while True:
-        items = _sitemap_page_with_lastmod('episodes', page)
-        if not items:
-            break
-        page_has_new = False
-        for ep_url, lastmod in items:
-            if lastmod and lastmod > since_timestamp:
-                page_has_new = True
-                series_url = _extract_series_url(ep_url)
-                if series_url:
-                    # Check if this series matches any watched title
-                    series_slug = series_url.rstrip('/').split('/')[-1]
-                    series_slug = re.sub(r'-online-subtitrat.*$', '', series_slug, flags=re.IGNORECASE)
-                    series_norm = _norm_title(series_slug)
-                    if series_norm in watch_titles:
-                        new_series.add(series_url)
-            else:
-                # Sitemap is sorted newest first, so we can stop
-                return new_series
-        if not page_has_new:
-            break
-        page += 1
-    return new_series
-
-
-def fetch_new_movies(since_timestamp, watch_titles):
-    """Returns set of movie URLs that are new since `since_timestamp`
-    and match titles in `watch_titles`."""
-    new_movies = set()
-    page = 1
-    while True:
-        items = _sitemap_page_with_lastmod('movies', page)
-        if not items:
-            break
-        page_has_new = False
-        for movie_url, lastmod in items:
-            if lastmod and lastmod > since_timestamp:
-                page_has_new = True
-                movie_url = _extract_movie_url(movie_url)
-                if movie_url:
-                    # Check if this movie matches any watched title
-                    movie_slug = movie_url.rstrip('/').split('/')[-1]
-                    movie_slug = re.sub(r'-online-subtitrat.*$', '', movie_slug, flags=re.IGNORECASE)
-                    movie_norm = _norm_title(movie_slug)
-                    if movie_norm in watch_titles:
-                        new_movies.add(movie_url)
-            else:
-                return new_movies
-        if not page_has_new:
-            break
-        page += 1
-    return new_movies
 
 
 def _norm_title(text):
@@ -183,7 +49,7 @@ def _norm_title(text):
 
 
 def _slug_parts(url):
-    """(normalised title, year or None) of a page's address, read as _slug_to_title reads it."""
+    """(normalised title, year or None) of a page's address, without the site's suffixes and quality marks."""
     slug = url.rstrip('/').split('/')[-1]
     slug = re.sub(r'-online-subtitrat.*$', '', slug, flags=re.IGNORECASE)
     slug = re.sub(r'-subtitrat.*$', '', slug, flags=re.IGNORECASE)
@@ -290,17 +156,6 @@ def _find(title, year, imdb_id, kind, tmdb_id, unreadable):
     return weak[0] if weak else None
 
 
-def _extract_quality_from_slug(url: str) -> str | None:
-    """Extract quality hint from URL slug (e.g., 'cam', 'ts', 'hd', 'dvdrip')."""
-    slug = url.rstrip('/').split('/')[-1].lower()
-    # Common quality markers in slug
-    quality_markers = ['cam', 'ts', 'tc', 'scr', 'dvdrip', 'webrip', 'bluray', 'hdrip', 'hdtv', 'hd']
-    for q in quality_markers:
-        if f'-{q}-' in slug or slug.endswith(f'-{q}') or f'-{q}.' in slug:
-            return q.upper()
-    return None
-
-
 # find(): where a title is on this site. The sitemap lists the pages newest first; a title that is
 # being looked for is a recent one, so a few pages are enough, and each is read once an hour.
 MAX_FIND_PAGES = 12
@@ -317,34 +172,6 @@ def _fetch_sitemap(url):
     })
     with urllib.request.urlopen(req, timeout=10) as resp:
         return resp.read().decode('utf-8')
-
-
-def _parse_lastmod(text):
-    if not text:
-        return None
-    try:
-        return datetime.fromisoformat(text.replace('Z', '+00:00'))
-    except Exception:
-        return None
-
-
-def _slug_to_title(url, item_type):
-    """Convert URL slug to display title.
-    Movie: '[movie-name] [movie-year]'
-    Series: '[show-name] [year] [s01e04] - [episode-name]' (but for discovery we only have series URL, not episode)
-    """
-    slug = url.rstrip('/').split('/')[-1]
-    slug = re.sub(r'-online-subtitrat.*$', '', slug, flags=re.IGNORECASE)
-    slug = re.sub(r'-subtitrat.*$', '', slug, flags=re.IGNORECASE)
-    # Strip quality markers from slug before extracting year (cam, ts, hd, etc.)
-    quality_markers = ['cam', 'ts', 'tc', 'scr', 'dvdrip', 'webrip', 'bluray', 'hdrip', 'hdtv', 'hd']
-    for q in quality_markers:
-        slug = re.sub(rf'-{q}(-|$)', r'\1', slug, flags=re.IGNORECASE)
-    year_match = re.search(r'[-_](20\d{2}|19\d{2})$', slug)
-    year = f' ({year_match.group(1)})' if year_match else ''
-    slug = re.sub(r'[-_](20\d{2}|19\d{2})$', '', slug)
-    base = slug.replace('-', ' ').replace('_', ' ').title()
-    return base + year
 
 
 # --- Media source handling ---------------------------------------------------
@@ -381,15 +208,6 @@ def _get_servers(token: str, content_type: str) -> list:
     if isinstance(servers, dict) and servers.get('error'):
         raise ValueError(f"Server error: {servers['error']}")
     return servers if isinstance(servers, list) else ([servers] if servers else [])
-
-
-def _pick_vidmoly(servers: list) -> dict | None:
-    """Prefer vidmoly/kaembed.net (no Selenium needed)."""
-    for s in servers:
-        link = s.get('link', '')
-        if 'vidmoly' in link or 'kaembed' in link:
-            return s
-    return servers[0] if servers else None
 
 
 def _servers_to_try(servers: list) -> list:
