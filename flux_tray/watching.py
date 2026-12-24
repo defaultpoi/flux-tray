@@ -41,6 +41,24 @@ def stream_words(stream, playing):
     return 'stream', 'ready', 'Click to play from the site'
 
 
+def download_words(state):
+    """(stats, marker colour key, hint) of a row whose file is being downloaded or failed to be, or None. `state` is the
+    job's entry in the downloads."""
+    kind = (state or {}).get('state')
+    if kind == 'downloading' and state.get('browser') == 'starting':  # a window is being opened for the owner (see browsercatch.py)
+        return 'opening browser', 'busy', 'Opening the browser window'
+    if kind == 'downloading' and state.get('browser'):
+        return 'press play', 'busy', 'Waiting for the browser: press play in its window'
+    if kind == 'downloading':
+        return f"{state.get('percent', 0)}%", 'busy', 'Downloading (a click plays it from the site)'
+    if kind == 'queued':
+        return 'queued', 'busy', 'Waiting to download (a click plays it from the site)'
+    if kind == 'failed':
+        again = 'not tried again by itself; a click plays it from the site' if state.get('by_hand') else 'retried at the next check; a click plays it from the site'
+        return 'failed', 'failed', f"Download failed: {state.get('error') or 'unknown error'} ({again})"
+    return None
+
+
 def watch_row_view(name, episode, counts, state, ready, playing, error, last, total_episodes=None, names=(), stream=None):
     """What a title's row in Watch shows: (name, next episode text, stats text, tooltip, marker colour key).
 
@@ -62,22 +80,11 @@ def watch_row_view(name, episode, counts, state, ready, playing, error, last, to
     label = episode_label(episode, total_episodes)
     shown = clean_title(episode.get('title'), (name, *names))
     text = ' '.join(p for p in (label, '' if shown.lower() == name.lower() else shown) if p)  # a film is its name only
-    kind = (state or {}).get('state')
+    download = download_words(state)
     if stream:
         stats, color, hint = stream_words(stream, playing)
-    elif kind == 'downloading' and state.get('browser') == 'starting':  # a window is being opened for the owner (see browsercatch.py)
-        stats, color, hint = 'opening browser', 'busy', 'Opening the browser window'
-    elif kind == 'downloading' and state.get('browser'):
-        stats, color, hint = 'press play', 'busy', 'Waiting for the browser: press play in its window'
-    elif kind == 'downloading':
-        stats, color = f"{state.get('percent', 0)}%", 'busy'
-        hint = 'Downloading (a click plays it from the site)'
-    elif kind == 'queued':
-        stats, color, hint = 'queued', 'busy', 'Waiting to download (a click plays it from the site)'
-    elif kind == 'failed':
-        stats, color = 'failed', 'failed'
-        again = 'not tried again by itself; a click plays it from the site' if state.get('by_hand') else 'retried at the next check; a click plays it from the site'
-        hint = f"Download failed: {state.get('error') or 'unknown error'} ({again})"
+    elif download:
+        stats, color, hint = download
     elif ready and not playing:
         stats, color, hint = 'ready', 'ready', 'Click to play'
     else:

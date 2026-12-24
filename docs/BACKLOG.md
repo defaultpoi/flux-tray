@@ -15,7 +15,6 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 Playback and saving:
 
 Popup and lists:
-- [proposed] A favourite film in Seen downloads with no sign of it in the popup: its row could say the percent, `queued` or `failed` as a Watch row does (2026-12-22). **Owner, 2026-12-23: yes, the row says it as a Watch row does.**
 - [proposed] A saved song's tags are what yt-dlp knows of the page (`--embed-metadata`): the artist and title the popup shows (split from the title, or the channel with ` - Topic` cut) are not written into the file. Writing them (`--parse-metadata`) would make another player show the same names. **Owner, 2026-12-23: yes, new saves only.**
 - [proposed] `flux-tray --version` and `flux-tray --report`: print the commit, memory use, the number of live accordions, the counts in `media.db` and the last 50 log lines with URLs masked, so a bug report says what is running. Today the app prints no version. **Owner, 2026-12-23: yes.**
 
@@ -36,6 +35,7 @@ Cleanup:
 
 ## Needs the owner's desktop
 
+- [found] The popup given its height back when an open list is collapsed (2026-12-24) was run under Xvfb with no window manager, not on XFCE.
 - [found] Downloads by `yt-dlp` and `ffmpeg` are not started in their own process group: whether quitting during one leaves a child behind is unchecked on a desktop (XFCE-VALIDATION, section 4).
 - [found] About 40 KB of memory per popup rebuild and 2 KB per news item kept in `state.json` still accumulate.
 - [found] The popup now counts the Watch tab's rows as "other things" (`library_watch_keys` in `refresh_list`): with `engine=new` it asked the old, empty list, so a popup opened by hand with only Watch rows said "No unread items" above them; now it does not. Seen in the tests and the golden files, not on the desktop.

@@ -384,6 +384,49 @@ class TestSeenIsMadeAgain(LibraryCase):
 
 
 @REAL_GTK
+class TestTheDownloadOfAFavouriteInSeen(LibraryCase):
+    def setUp(self):
+        super().setUp()
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
+        self.fill()
+        self.state = None
+        self.stub.library_download_words = lambda key: self.state
+        self.accordion = rt.LibraryAccordion(self.stub)
+        self.accordion.build()
+        self.accordion.expand()
+
+    def row(self):
+        return self.accordion.dismissed_listbox.get_children()[0]
+
+    def test_the_row_says_how_far_it_is_and_the_same_row_follows_the_download(self):
+        row = self.row()
+        plain = row.line_label.get_text() if row.line_label else ''
+        for self.state in (('queued', 'Waiting'), ('45%', 'Downloading'), ('failed', 'Download failed: x')):
+            self.accordion.refresh_watch_rows()
+            self.assertTrue(self.row().line_label.get_text().startswith(self.state[0]), self.state)
+            self.assertEqual(self.row().get_tooltip_text(), self.state[1])
+        row = self.row()
+        self.state = ('failed again', 'x')
+        self.accordion.refresh_watch_rows()
+        self.assertIs(self.row(), row)
+        self.state = None
+        self.accordion.refresh_watch_rows()
+        self.assertEqual(self.row().line_label.get_text() if self.row().line_label else '', plain)
+
+
+class TestTheWordsOfADownload(LibraryCase):
+    def test_they_are_said_of_a_favourite_film_only(self):
+        self.fill()
+        episode = {'id': 'e1'}
+        self.stub.library.episodes = lambda key: [episode]
+        self.stub.library.is_favourite = lambda key: True
+        self.stub.library_queue = mock.Mock(state=mock.Mock(return_value={'state': 'downloading', 'percent': 45}))
+        self.assertEqual(self.stub.library_download_words('movie:6')[0], '45%')
+        self.stub.library.is_favourite = lambda key: False
+        self.assertIsNone(self.stub.library_download_words('movie:6'))
+
+
+@REAL_GTK
 @unittest.skipUnless(shutil.which('xdotool') and os.environ.get('DISPLAY'), 'needs xdotool and a display')
 class TestARealMiddleClick(LibraryCase):
     """docs/FAVOURITES-PLAN.md, F3, with a real X pointer (xdotool under Xvfb, no window manager): a middle click on a row of Find

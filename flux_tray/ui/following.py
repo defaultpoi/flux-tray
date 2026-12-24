@@ -27,7 +27,7 @@ from ..providers import NoProvider, episode_rows, find_page, normalize_files, no
 from ..screen import media_target_size, remember_screen_size
 from ..streamwindow import StreamSession, plan_window
 from ..tmdb import TmdbError, read_follow
-from ..watching import is_listed_in_watch, watch_row_view
+from ..watching import download_words, is_listed_in_watch, watch_row_view
 from .rows import describe_media_error
 
 
@@ -940,6 +940,17 @@ class FollowingMixin:
         counts = self.library.watch_counts() if counts is None else counts
         busy = {k[0] for k, status in self.library_queue.states().items() if status.get('state') in ('queued', 'downloading')}
         return [key for key in self.library.watch_keys() if is_listed_in_watch(counts.get(key, (0, 0, 0)), key in busy)]
+
+    def library_download_words(self, key):
+        """(stats, hint) of the download of a favourite film, in a Watch row's words, or None when nothing is to be said."""
+        episode = next(iter(self.library.episodes(key)), None)
+        if episode is None or not self.library.is_favourite(key):
+            return None
+        state = self.library_queue.state((key, episode['id']))
+        if state and (key, episode['id']) in self._library_by_hand:
+            state['by_hand'] = True
+        words = download_words(state)
+        return (words[0], words[2]) if words else None
 
     def library_row_view(self, key, counts):
         """(name, text, stats, tooltip, colour) of a title's row in Watch."""

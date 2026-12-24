@@ -710,6 +710,7 @@ class LibraryAccordion:
             genre_label.set_max_width_chars(60)
             genre_box.pack_start(genre_label, False, False, 0)
         text_box.pack_start(genre_box, True, True, 0)
+        row.line_label = genre_label if genre else None
 
         box.pack_start(text_box, True, True, 0)
 
@@ -957,12 +958,38 @@ class LibraryAccordion:
         after it failed, the second line is what that says (`library_replays`)."""
         item = item or discover_item(data, self.parent.library.genres(), today())
         said = self.parent.library_replays.get(data['key'])
-        row = self._library_row(data, {**item, 'line': said} if said else item)
-        row.seen_item = item  # as it was without the replay's words, to make the row again
+        download = None
+        if data['type'] == 'movie' and not said:
+            download = self.parent.library_download_words(data['key'])
+        line = said or ' \u00b7 '.join(part for part in (download and download[0], item['line']) if part)
+        row = self._library_row(data, {**item, 'line': line})
+        row.seen_item = item  # as it was without the replay's and the download's words, to make the row again
+        row.download = download
+        if download:
+            row.set_tooltip_text(download[1])
         if data['type'] == 'movie':
             row.library_heart = self._heart_button(data['key'])
             row.get_child().pack_start(row.library_heart, False, False, 0)
         return row
+
+    def refresh_seen_downloads(self):
+        """The rows of Seen brought in line with the downloads (a download ticks often): the words are changed in place, so
+        that the hover stays on its row."""
+        if not self._built:
+            return
+        for row in self.dismissed_listbox.get_children():
+            if not hasattr(row, 'library_heart') or self.parent.library_replays.get(row.discovery_item['_cache_key']):
+                continue
+            download = self.parent.library_download_words(row.discovery_item['_cache_key'])
+            if download == row.download:
+                continue
+            line = ' \u00b7 '.join(part for part in (download and download[0], row.seen_item['line']) if part)
+            if row.line_label is None or not line:  # a row with no second line has no label to change
+                self.refresh_seen_row(row.discovery_item['_cache_key'])
+                continue
+            row.download = download
+            row.line_label.set_text(line)
+            row.set_tooltip_text(download[1] if download else None)
 
     def _build_seen_bar(self):
         """The bar above Seen's list: the switch All | \u2665, the order of All, and while the first narrows the list
@@ -1462,6 +1489,7 @@ class LibraryAccordion:
     def refresh_watch_rows(self):
         """The Watch rows brought in line in place (a download ticks often); made again when the titles listed changed."""
         parent = self.parent
+        self.refresh_seen_downloads()
         counts = parent.library.watch_counts()
         rows = [row for row in self.watch_listbox.get_children() if hasattr(row, 'library_key')]
         if [row.library_key for row in rows] != parent.library_watch_keys(counts):
