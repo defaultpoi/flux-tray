@@ -1,4 +1,5 @@
 import json
+import json
 import os
 import shutil
 import stat
@@ -658,6 +659,14 @@ class TestAudioWithTheRealYtDlp(unittest.TestCase):
         self.assertIn('TAG:title=song', tags)  # --embed-metadata wrote what yt-dlp knows of it
         self.assertTrue(seen)
         self.assertEqual(seen[-1][0], len(self.body))
+
+    def test_the_artist_and_title_the_popup_shows_are_the_tags(self):
+        artist, song = 'AC\\DC: 100% \'Live\'', '-Track \\1 (%(id)s): é'
+        path = rt.download_ytdlp_audio(self.url, os.path.join(self.dir, 'Mix', 'tagged'), tags=(artist, song))
+        tags = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format_tags', '-of', 'json', path],
+                              capture_output=True, text=True, encoding='utf-8').stdout
+        found = json.loads(tags)['format']['tags']
+        self.assertEqual((found['artist'], found['title']), (artist, song))
 
     def test_a_song_that_is_not_there_is_an_error_with_a_reason(self):
         with self.assertRaises(ValueError) as caught:

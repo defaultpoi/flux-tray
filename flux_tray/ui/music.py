@@ -16,7 +16,7 @@ from ..log import _log
 from ..mediafiles import partial_files
 from ..music import (
     SAVED, SAVED_NAME, downloaded_song, find_playing_track, needs_network, playable, playing_tip, playlist_row_view, read_playlist,
-    saved_basepath, music_source_kind, track_can_be_saved, track_label, track_row_view, write_saved_m3u,
+    saved_basepath, music_source_kind, track_can_be_saved, track_label, track_names, track_row_view, write_saved_m3u,
 )
 from ..network import run_when_online
 from ..ytdlp import download_ytdlp_audio
@@ -121,7 +121,8 @@ class MusicMixin:
         path = downloaded_song(base)
         if path is None:
             try:
-                path = download_ytdlp_audio(song['url'], base, control.progress, control.cancelled, load_media_settings()['ytdlp'])
+                path = download_ytdlp_audio(song['url'], base, control.progress, control.cancelled, load_media_settings()['ytdlp'],
+                                           tags=track_names(song))
             except Exception:
                 if control.cancelled():
                     for partial in partial_files(base):

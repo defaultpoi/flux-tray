@@ -356,11 +356,25 @@ def list_ytdlp_tracks(url, extra_args=()):
     return title, tracks
 
 
-def download_ytdlp_audio(url, base, progress=None, cancelled=None, extra_args=()):
+def _tag_args(tags):
+    """The arguments that write (artist, title) into the file in place of what the page calls them; an empty one is left to
+    the page. Each value is given as the replacement of a regular expression, where only a backslash means something."""
+    arguments = []
+    for name, value in zip(('artist', 'title'), tags):
+        if value:
+            arguments += ['--parse-metadata', f'%(id)s:(?s)(?P<meta_{name}>.*)',
+                          '--replace-in-metadata', f'meta_{name}', r'(?s)\A.*\Z', value.replace('\\', '\\\\')]
+    return arguments
+
+
+def download_ytdlp_audio(url, base, progress=None, cancelled=None, extra_args=(), tags=()):
     """Downloads the best audio of a song to `base` + its extension, as the site has it (no re-encoding), with its tags
-    written into the file when ffmpeg is installed. Returns the path. `extra_args` come later and win."""
+    written into the file when ffmpeg is installed. Returns the path. `tags` is (artist, title) as the app names the song.
+    `extra_args` come later and win."""
     env = topgrade_env()
     os.makedirs(os.path.dirname(base), exist_ok=True)
     # --embed-metadata is done by ffmpeg, and without it yt-dlp fails after the file is saved: the song is saved without its tags
     arguments = AUDIO_DOWNLOAD_ARGS if shutil.which('ffmpeg', path=env.get('PATH')) else [a for a in AUDIO_DOWNLOAD_ARGS if a != '--embed-metadata']
+    if '--embed-metadata' in arguments:
+        arguments = arguments + _tag_args(tags)
     return _run_download(_download_command(env, base, url, arguments, extra_args), env, progress, cancelled)

@@ -405,7 +405,10 @@ class TestSavingSongs(MusicUiCase):
         self.control = types.SimpleNamespace(progress=lambda done, total: None, cancelled=lambda: False)
         self.downloads = []
 
-        def download(url, base, progress=None, cancelled=None, extra_args=()):
+        self.tags = []
+
+        def download(url, base, progress=None, cancelled=None, extra_args=(), tags=()):
+            self.tags.append(tags)
             self.downloads.append((url, base, list(extra_args)))
             os.makedirs(os.path.dirname(base), exist_ok=True)
             open(base + '.opus', 'wb').write(b'audio')
@@ -418,6 +421,11 @@ class TestSavingSongs(MusicUiCase):
     def heart(self, track_id, source=MIX):
         self.stub.on_music_heart_clicked(source, track_id)
         self.wait_for_queue()
+
+    def test_a_new_save_is_given_the_names_the_popup_shows_as_its_tags(self):
+        track = self.stub.music.tracks(MIX)[0]
+        self.heart(track['id'])
+        self.assertEqual(self.tags, [rt.track_names(track)])
 
     def test_the_heart_saves_the_song_into_the_folder_of_its_playlist_and_writes_saved_m3u(self):
         self.heart('a')

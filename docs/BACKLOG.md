@@ -15,7 +15,6 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 Playback and saving:
 
 Popup and lists:
-- [proposed] A saved song's tags are what yt-dlp knows of the page (`--embed-metadata`): the artist and title the popup shows (split from the title, or the channel with ` - Topic` cut) are not written into the file. Writing them (`--parse-metadata`) would make another player show the same names. **Owner, 2026-12-23: yes, new saves only.**
 - [proposed] `flux-tray --version` and `flux-tray --report`: print the commit, memory use, the number of live accordions, the counts in `media.db` and the last 50 log lines with URLs masked, so a bug report says what is running. Today the app prints no version. **Owner, 2026-12-23: yes.**
 
 Tests:

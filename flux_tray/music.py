@@ -157,15 +157,21 @@ def _title_names_its_singer(title):
 
 
 def track_label(track):
-    """'Artist - Title', or the title alone; the name of the song is cleaned (see clean_song_title) and the channel that is not
+    """'Artist - Title', or the title alone (see track_names): what the rows, the tooltip, the player's title, `Saved.m3u`
+    and the name of a saved file say."""
+    artist, title = track_names(track)
+    return f'{artist} - {title}' if artist else title
+
+
+def track_names(track):
+    """(artist, title), the artist '' when none is known; the name of the song is cleaned (see clean_song_title) and the channel that is not
     the singer is left out (see _title_names_its_singer; not for a file on this computer, whose artist was read from its name).
-    The one place that says what a song is called: the rows, the tooltip, the player's title, `Saved.m3u` and the name of a
-    saved file all come from here."""
+    The one place that says what a song is called: the labels and the tags of a saved file come from here."""
     title, artist = clean_song_title(track.get('title')), (track.get('artist') or '').strip()
     if artist and track.get('site') != 'local' and _title_names_its_singer(title):
         artist = ''
     artist, title = split_artist_title(title, artist)
-    return f'{artist} - {title}' if artist else title
+    return artist, title
 
 
 def _clean_tracks(tracks):
