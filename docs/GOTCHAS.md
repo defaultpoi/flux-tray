@@ -38,6 +38,10 @@ Read before touching GTK threads, popups, mpv, ffmpeg, yt-dlp, feedparser or any
   mpv asked for a piece with a 44-character path, Python's was 152 with a query; the host refused the short one, 403). mpv
   is given a local copy (`hls.local_copy`). ffmpeg, which saves favourites, gets the same copy from a server on 127.0.0.1
   (`hls._Served`), not a file: its CLI refuses `-headers` for a local file, and over HTTP it sends them on to the pieces.
+- A connection reset inside a piece of a stream: FFmpeg goes on to the next piece, 10 to 20 s of the film are gone (the
+  owner's mpv log, 2026-12-24). `demuxer-lavf-o=reconnect=1,…` (`playback.STREAM_RETRY`) asks for the rest; it reaches the
+  pieces because mpv reads the playlist from a file. Of two options of one `loadfile` entry with the same name mpv keeps
+  the last, `-append` ones too. A local copy also needs `cache=yes`: mpv read 1 s ahead of it, not 95 s.
 - Mock-heavy UI tests are brittle, and most failures after feature work are stub
   fixtures (stubs borrow real methods: `class Stub: method = rt.FluxTray.method`).
   New logic gets pure tests; UI gets a few behaviour tests plus a real-GTK run.

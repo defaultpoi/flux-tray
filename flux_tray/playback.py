@@ -306,10 +306,21 @@ def mpv_stream_options(headers=None, subs=(), ytdl=None, ytdl_path=None):
     return options
 
 
+# What FFmpeg is told for the pieces of a stream: ask again, from the byte it stopped at, when the connection is cut.
+# Without it the rest of that piece is skipped, 10 to 20 seconds of the film.
+STREAM_RETRY = ('reconnect=1', 'reconnect_streamed=1', 'reconnect_on_network_error=1', 'reconnect_delay_max=5')
+
+
 def _only_as_a_stream(url, ytdl):
-    """For an HLS address mpv asks itself (no `ytdl`): the options that keep it one entry. When ffmpeg cannot load the
-    first segment, mpv otherwise reads the playlist as a list of files and runs through every segment as an entry."""
-    return ['demuxer=lavf'] if ytdl is None and is_hls(url) else []
+    """For an HLS address mpv asks itself (no `ytdl`): the options that keep it one entry and whole. When ffmpeg cannot
+    load the first segment, mpv otherwise reads the playlist as a list of files and runs through every segment as an entry.
+    See STREAM_RETRY for a piece that is cut. A local copy of a playlist is a file to mpv, which then reads about a second
+    ahead: it is told to keep the buffer it has for the network."""
+    if ytdl is not None or not (is_hls(url) or is_local_copy(url)):
+        return []
+    # one value: of two options of an entry that have the same name, mpv keeps the last
+    retry = f'demuxer-lavf-o={_mpv_option_value(",".join(STREAM_RETRY))}'
+    return ['demuxer=lavf', retry] + (['cache=yes'] if is_local_copy(url) else [])
 
 
 def play_stream(url, title, headers=None, subs=(), stop_at_end=True, start=None, on_finished=None, on_stopped=None, sleep_seconds=0,

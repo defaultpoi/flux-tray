@@ -1,9 +1,11 @@
+import os
 import threading
 import unittest
 from unittest import mock
 
 from facade import rt
 from helpers import TmpConfigCase
+from flux_tray import hls
 
 
 class FakeStreamlinkProc:
@@ -1365,7 +1367,7 @@ class TestPlayStream(unittest.TestCase):
         played, load, retire = self.play(headers={'Referer': 'https://e.example/'}, subs=[{'url': 'https://s.example/ro.vtt'}])
         self.assertTrue(played)
         load.assert_called_once_with('https://h.example/v.m3u8', 'Delta', stop_at_end=True,
-                                     extra_options=rt.mpv_stream_options({'Referer': 'https://e.example/'}, [{'url': 'https://s.example/ro.vtt'}]) + ['demuxer=lavf'])
+                                     extra_options=rt.mpv_stream_options({'Referer': 'https://e.example/'}, [{'url': 'https://s.example/ro.vtt'}]) + rt._only_as_a_stream('https://e.example/index.m3u8', None))
         retire.assert_called_once_with()
 
     def test_without_mpv_it_is_not_played_and_no_other_player_is_tried(self):
@@ -1475,7 +1477,7 @@ class TestAppendingAStream(unittest.TestCase):
         result, calls = self.append(headers={'Referer': self.REFERER, 'X-Token': 'a,b:c'}, subs=subs)
         self.assertTrue(result)
         title = 'Echo \u00b7 S01E02 Name'
-        options = ','.join([f'force-media-title={rt._mpv_option_value(title)}', 'keep-open=always'] + rt.mpv_stream_options({'Referer': self.REFERER, 'X-Token': 'a,b:c'}, subs) + ['demuxer=lavf'])
+        options = ','.join([f'force-media-title={rt._mpv_option_value(title)}', 'keep-open=always'] + rt.mpv_stream_options({'Referer': self.REFERER, 'X-Token': 'a,b:c'}, subs) + rt._only_as_a_stream('https://e.example/index.m3u8', None))
         self.assertEqual(calls, [[['loadfile', 'https://h.example/v.m3u8?t=1,2:3', 'append-play', -1, options]]])
         self.assertIn('ytdl=no', options)
         self.assertIn(f'referrer={rt._mpv_option_value(self.REFERER)}', options)
@@ -1567,6 +1569,97 @@ class TestThePlaylistOfMpv(unittest.TestCase):
         playlist = [{'filename': 'a', 'current': False}, {'filename': 'b', 'current': True}]
         with mock.patch.object(rt, 'mpv_playlist', return_value=playlist), mock.patch.object(rt, '_mpv_ipc', return_value=False):
             self.assertFalse(rt.mpv_remove_entry('a'))
+
+
+class TestOptionsOfAStreamThatIsCut(unittest.TestCase):
+    def test_every_hls_stream_is_asked_for_again_when_cut(self):
+        options = rt._only_as_a_stream('https://e.example/index.m3u8', None)
+        self.assertIn(f'demuxer-lavf-o={rt._mpv_option_value(",".join(rt.STREAM_RETRY))}', options)
+        self.assertNotIn('cache=yes', options)  # mpv buffers what comes from the network by itself
+
+    def test_a_local_copy_keeps_the_buffer_of_a_network_stream(self):
+        copy = os.path.join(hls.PLAYLIST_COPIES, 'a.m3u8')
+        self.assertIn('cache=yes', rt._only_as_a_stream(copy, None))
+
+
+@unittest.skipUnless(__import__('shutil').which('mpv') and __import__('shutil').which('ffmpeg'), 'mpv and ffmpeg are not installed')
+class TestACutPieceInARealMpv(unittest.TestCase):
+    """A connection that is closed halfway through a piece: mpv asks for the rest of it instead of skipping it."""
+
+    def test_the_rest_of_the_piece_is_asked_for_and_read_ahead(self):
+        import http.server
+        import json
+        import re
+        import shutil
+        import socket
+        import struct
+        import subprocess
+        import tempfile
+        import threading
+        import time
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=duration=20:size=160x90:rate=10',
+                        '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '20', '-f', 'hls', '-hls_time', '4',
+                        '-hls_playlist_type', 'vod', os.path.join(folder, 'index.m3u8')], check=True)
+        asked = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = 'HTTP/1.1'
+
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                with open(folder + self.path, 'rb') as piece:
+                    data = piece.read()
+                wanted = self.headers.get('Range')
+                start = int(re.match(r'bytes=(\d+)', wanted)[1]) if wanted else 0
+                cut = self.path == '/index1.ts' and not any(path == self.path for path, _ in asked)
+                asked.append((self.path, start))
+                self.send_response(206 if start else 200)
+                if start:
+                    self.send_header('Content-Range', f'bytes {start}-{len(data) - 1}/{len(data)}')
+                self.send_header('Accept-Ranges', 'bytes')
+                self.send_header('Content-Length', str(len(data) - start))
+                self.end_headers()
+                self.wfile.write(data[start:len(data) // 2] if cut else data[start:])
+                if cut:  # reset, as the video server did: a close in good order is another thing to FFmpeg
+                    time.sleep(0.3)
+                    self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+                    self.connection.close()
+                    self.close_connection = True
+
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=lambda: server.serve_forever(poll_interval=0.01), daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with open(os.path.join(folder, 'index.m3u8')) as playlist:
+            text = re.sub(r'(?m)^(index\d+\.ts)$', rf'http://127.0.0.1:{server.server_port}/\1', playlist.read())
+        copy = os.path.join(folder, 'copy.m3u8')
+        with open(copy, 'w') as written:
+            written.write(text)
+        path = folder + '/mpv.sock'
+        proc = subprocess.Popen(['mpv', '--no-config', '--idle=yes', '--force-window=no', '--vo=null', '--ao=null', '--pause=yes',
+                                 f'--input-ipc-server={path}'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.terminate)
+        deadline = time.monotonic() + 10
+        while not os.path.exists(path) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        with mock.patch.object(rt.hls, 'PLAYLIST_COPIES', folder):
+            options = ','.join(rt._only_as_a_stream(copy, None))
+        connection = socket.socket(socket.AF_UNIX)
+        self.addCleanup(connection.close)
+        connection.connect(path)
+        connection.sendall(json.dumps({'command': ['loadfile', copy, 'replace', -1, options]}).encode() + b'\n')
+        # paused: only the buffer makes mpv go as far as the last piece
+        while not any(name == '/index4.ts' for name, _ in asked) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        starts = [start for name, start in asked if name == '/index1.ts']
+        self.assertEqual((len(starts), starts[0]), (2, 0), asked)
+        self.assertGreater(starts[1], 0)
+        self.assertIn('/index4.ts', [name for name, _ in asked])
 
 
 @unittest.skipUnless(__import__('shutil').which('mpv') and __import__('shutil').which('ffmpeg'), 'mpv and ffmpeg are not installed')
