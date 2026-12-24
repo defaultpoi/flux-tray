@@ -495,6 +495,7 @@ class PopupMixin:
             self.mode_buttons = {}
         self.weather_view = 'today'
         self.orphans_expanded = False
+        self._close_waits = False
         self.probe_connectivity()  # fresh answer for the indicator while the popup is open
         if not auto:  # the orphaned-packages list is cheap to refresh and must be current before anyone removes from it
             threading.Thread(target=self.check_orphans_if_due, kwargs={'force': True}, daemon=True).start()
@@ -614,6 +615,11 @@ class PopupMixin:
         self._refresh_media_accordions()
         close_popup = (should_hide and not keep_open and not self.orphan_status and not self.update_summary
                        and not self._media_tab_open())
+        # a popup that would have closed but for the open Movies list closes when that list is collapsed
+        if not should_hide:
+            self._close_waits = False
+        elif popup_already_visible and not keep_open and self._media_tab_open():
+            self._close_waits = True
 
         if should_hide:
             row = Gtk.ListBoxRow()
@@ -975,6 +981,7 @@ class PopupMixin:
         one that was open. It is the revealers that are watched, so an accordion opened by code does the same as a click."""
         for accordion in self._media_accordions():
             accordion.revealer.connect('notify::reveal-child', self._on_accordion_revealed)
+            accordion.revealer.connect('notify::child-revealed', self._fit_popup_height)  # told when the slide has ended
 
     def _on_accordion_revealed(self, revealer, _pspec):
         opened = revealer.get_reveal_child()
@@ -983,6 +990,19 @@ class PopupMixin:
                 _mark_header_open(accordion.header_button, opened)  # the header of the open list is the selected tab
             elif opened:
                 accordion.collapse()
+        if (not opened and getattr(self, '_close_waits', False) and self.popup
+                and not any(a.revealer.get_reveal_child() for a in self._media_accordions())):
+            self._close_waits = False
+            if not self.orphan_status and not self.update_summary:
+                self.popup.hide()
+
+    def _fit_popup_height(self, *_args):
+        """A window grows for a list that is opened but does not shrink by itself when it is closed: once the slide that
+        closed the last one has ended, the popup is given the height its content asks for. Not while one is open: its
+        content asks for more than the screen holds when the list above is long."""
+        if self.popup and self.popup.get_visible() and not any(a.revealer.get_reveal_child() for a in self._media_accordions()):
+            content = self.popup.get_child()
+            self.popup.resize(self.popup_width, content.get_preferred_height_for_width(self.popup_width)[1])
 
     def _refresh_media_accordions(self):
         """Rebuilds the rows of the Media, Podcasts and Music accordions (the Podcasts one appears or goes away)."""

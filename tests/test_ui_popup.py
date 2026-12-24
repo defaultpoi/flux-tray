@@ -1499,6 +1499,8 @@ class AccordionPopup:
     _media_accordions = rt.FluxTray._media_accordions
     _link_accordions = rt.FluxTray._link_accordions
     _on_accordion_revealed = rt.FluxTray._on_accordion_revealed
+    _fit_popup_height = rt.FluxTray._fit_popup_height
+    popup = None
     _pack_accordions = rt.FluxTray._pack_accordions
     _build_accordion_row = rt.FluxTray._build_accordion_row
 
@@ -1802,3 +1804,74 @@ class TestEscapeInThePopup(unittest.TestCase):
         self.assertFalse(handled)
         window.hide.assert_not_called()
         accordion.take_escape.assert_not_called()
+
+
+class TestAPopupThatWaitedForTheMoviesList(unittest.TestCase):
+    """The popup stays under the open Movies list when the last news item is read, and closes when it is collapsed."""
+
+    class Stub(TestRefreshListOrphans.Stub):
+        _media_accordions = rt.FluxTray._media_accordions
+        _on_accordion_revealed = rt.FluxTray._on_accordion_revealed
+
+        def __init__(self):
+            super().__init__({'unread': []}, popup_visible=True)
+            self.media_accordion_revealer = mock.Mock(get_reveal_child=mock.Mock(return_value=True))
+            self._media_accordion.revealer = self.media_accordion_revealer
+            self._podcast_accordion.revealer.get_reveal_child.return_value = False
+
+    def setUp(self):
+        self.stub = self.Stub()
+        TestRefreshListOrphans.refresh(None, self.stub)
+
+    def collapse(self):
+        revealer = self.stub.media_accordion_revealer
+        revealer.get_reveal_child.return_value = False
+        self.stub._on_accordion_revealed(revealer, None)
+
+    def test_collapsing_it_closes_the_popup(self):
+        self.stub.popup.hide.assert_not_called()
+        self.collapse()
+        self.stub.popup.hide.assert_called_once_with()
+
+    def test_opening_another_list_instead_does_not(self):
+        self.stub._podcast_accordion.revealer.get_reveal_child.return_value = True
+        self.collapse()
+        self.stub.popup.hide.assert_not_called()
+
+    def test_news_that_came_meanwhile_keeps_it_open(self):
+        self.stub.state['unread'] = [{'id': '1', 'feed_url': 'u', 'title': 't', 'link': ''}]
+        with mock.patch.object(rt, 'group_unread_by_feed', return_value=[]):
+            TestRefreshListOrphans.refresh(None, self.stub)
+        self.collapse()
+        self.stub.popup.hide.assert_not_called()
+
+
+@REAL_GTK
+class TestThePopupShrinksWithItsLists(unittest.TestCase):
+    def setUp(self):
+        self.app = AccordionPopup()
+        self.addCleanup(self.app.dispose)
+        outer = rt.Gtk.Box(orientation=rt.Gtk.Orientation.VERTICAL)
+        self.app._pack_accordions(outer)
+        self.app.popup = rt.Gtk.Window(type=rt.Gtk.WindowType.POPUP)
+        self.addCleanup(self.app.popup.destroy)
+        self.app.popup_width = 400
+        self.app.popup.set_default_size(400, -1)
+        self.app.popup.add(outer)
+        self.app.popup.show_all()
+
+    def settle(self):
+        end = time.monotonic() + 0.6  # longer than the slide
+        while time.monotonic() < end:
+            rt.Gtk.main_iteration_do(False)
+            time.sleep(0.01)
+
+    def test_collapsing_the_open_list_gives_the_height_back(self):
+        self.settle()
+        closed = self.app.popup.get_size()[1]
+        self.app._media_accordion.header_button.clicked()
+        self.settle()
+        self.assertGreater(self.app.popup.get_size()[1], closed + 100)
+        self.app._media_accordion.header_button.clicked()
+        self.settle()
+        self.assertEqual(self.app.popup.get_size()[1], closed)
