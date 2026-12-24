@@ -329,7 +329,7 @@ class FindFilter:
         rated)."""
         if self.kind != 'all' and item['type'] != self.kind:
             return False
-        if self.genre and self.genre not in item['genre']:
+        if self.genre and self.genre not in filter_genres(item['genre']):
             return False
         return self.stars is None or (item['stars'] is not None and item['stars'] >= self.stars)
 
@@ -362,10 +362,19 @@ def search_notice(query, found, left_out):
     return f'{left_out} more {"is" if left_out == 1 else "are"} already in Track or Seen.'
 
 
+# TMDb names a show's genres in pairs that a film has as two: the filter counts each pair as both
+GENRE_PARTS = {'Action & Adventure': ('Action', 'Adventure'), 'Sci-Fi & Fantasy': ('Science Fiction', 'Fantasy')}
+
+
+def filter_genres(names):
+    """The genres a title of these genre names is found under in Find's filter."""
+    return {part for name in names for part in GENRE_PARTS.get(name, (name,))}
+
+
 def find_genres(items, kind):
     """The genre names of the titles of `kind` (`all` for every one) among `items` of `discover_item`, in alphabetical order,
     accents and capitals not counted."""
-    names = {name for item in items if kind == 'all' or item['type'] == kind for name in item['genre']}
+    names = {name for item in items if kind == 'all' or item['type'] == kind for name in filter_genres(item['genre'])}
     return sorted(names, key=lambda name: unicodedata.normalize('NFKD', name).encode('ascii', 'ignore').decode().lower())
 
 

@@ -733,6 +733,21 @@ class TestTheOmdbDay(unittest.TestCase):
         self.assertIsNone(rt.omdb_limit_notice(0, 0, 0))  # a limit of 0 is the owner's: no requests at all
 
 
+class TestTheGenresOfAShowInTheFilter(unittest.TestCase):
+    ITEMS = [{'type': 'series', 'stars': 8.0, 'genre': ['Action & Adventure', 'Sci-Fi & Fantasy', 'War & Politics']}]
+
+    def test_a_pair_is_offered_as_its_two_film_genres(self):
+        self.assertEqual(rt.find_genres(self.ITEMS, 'all'), ['Action', 'Adventure', 'Fantasy', 'Science Fiction', 'War & Politics'])
+
+    def test_a_show_is_listed_under_each_of_them(self):
+        narrowed = rt.FindFilter()
+        for genre in ('Action', 'Adventure', 'Science Fiction', 'Fantasy', 'War & Politics'):
+            narrowed.genre = genre
+            self.assertTrue(narrowed.matches(self.ITEMS[0]), genre)
+        narrowed.genre = 'Drama'
+        self.assertFalse(narrowed.matches(self.ITEMS[0]))
+
+
 class TestTheFindFilter(unittest.TestCase):
     """What Find is narrowed to: the kind, one genre, a minimum of stars; the three together."""
 
