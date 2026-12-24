@@ -89,6 +89,7 @@ class DownloadQueue:
     def enqueue(self, jobs, front=False):
         """Queues jobs at the back, or at the front in the order given. A key already waiting, or running and not
         cancelled, is left as it is. A failed one is tried again. Returns the keys that were queued."""
+        worker = None
         with self._cond:
             taken = {job.key for job in self._pending}
             if self._current and not self._current[1].is_set():
@@ -106,9 +107,12 @@ class DownloadQueue:
                 if not (self._current and self._current[0].key == job.key):  # (a cancelled one still winding down keeps its state)
                     self._status[job.key] = {'state': 'queued'}
             if self._thread is None:
-                self._thread = threading.Thread(target=self._work, name='dlqueue', daemon=True)
-                self._thread.start()
-        self._changed()
+                self._thread = worker = threading.Thread(target=self._work, name='dlqueue', daemon=True)
+        try:
+            self._changed()  # before the worker runs, so that `queued` is told before `downloading`
+        finally:
+            if worker:
+                worker.start()
         return [job.key for job in fresh]
 
     def cancel_keys(self, keys, wait=0):

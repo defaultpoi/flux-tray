@@ -162,6 +162,18 @@ class TestRunningJobs(QueueCase):
         self.assertIn({'state': 'downloading', 'percent': 0}, states)
         self.assertIsNone(states[-1])
 
+    def test_queued_is_told_before_the_worker_can_say_it_downloads_however_slowly_it_is_taken(self):
+        seen, caller = [], threading.current_thread()
+
+        def on_change():
+            if threading.current_thread() is caller:
+                time.sleep(0.2)  # long enough for a worker that was already started to take the job
+            seen.append(queue.state('a'))
+        queue = rt.DownloadQueue(on_change=on_change)
+        queue.enqueue([job('a')])
+        self.assertTrue(queue.wait_idle(WAIT))
+        self.assertEqual(seen[0], {'state': 'queued'})
+
     def test_wait_idle_gives_up_after_its_timeout(self):
         gate = self.gate()
         self.queue.enqueue([job('a', gate)])
