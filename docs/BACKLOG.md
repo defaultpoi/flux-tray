@@ -17,7 +17,6 @@ Tests:
 - [found] A full run prints a traceback from `_refresh_library_rows` (`sqlite3.ProgrammingError: Cannot operate on a closed database`): an idle callback or thread of one test runs after its database is closed. No test fails on it (2026-12-24).
 
 Cleanup:
-- [found] The quality badge is green for `HD` and red for anything else, so `BLURAY` and `WEBRIP`, which fsonline also reports, are red.
 - [found] Six calls read or write text in the locale's encoding, not UTF-8: `ytdlp.py` (three `subprocess` calls with `text=True`), `hls.py`, `state.py`, `config.py` (found with `-X warn_default_encoding`, 2026-12-17). Harmless on a UTF-8 desktop, and 3.15 makes UTF-8 the default; add `encoding='utf-8'` when touching those lines.
 
 ## Needs the owner's desktop

@@ -83,8 +83,6 @@ row.breaking-on { background: #ffc9c9; }
 .timer-status label.missed-text, label.missed-text { color: #b3261e; font-weight: bold; }
 .timer-status label { color: #333333; font-size: 11px; }
 .live-badge { color: #b3261e; font-weight: bold; font-size: 10px; padding: 0 4px; }
-.quality-hd { background: #2e8b57; color: #ffffff; border-radius: 4px; font-size: 10px; font-weight: bold; }
-.quality-low { background: #c0392b; color: #ffffff; border-radius: 4px; font-size: 10px; font-weight: bold; }
 """
 
 

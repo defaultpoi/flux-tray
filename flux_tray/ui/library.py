@@ -714,18 +714,6 @@ class LibraryAccordion:
 
         box.pack_start(text_box, True, True, 0)
 
-        # Show quality badge for movies (from fsonline plugin)
-        if item.get('type') == 'movie' and item.get('quality'):
-            quality = item['quality'].upper()
-            quality_label = Gtk.Label(label=f'  {quality}  ')
-            quality_label.set_margin_start(6)
-            quality_label.set_margin_end(6)
-            if quality == 'HD':
-                quality_label.get_style_context().add_class('quality-hd')
-            else:
-                quality_label.get_style_context().add_class('quality-low')
-            box.pack_start(quality_label, False, False, 0)
-
         row.add(box)
         return row
 
