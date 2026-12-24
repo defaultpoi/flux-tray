@@ -1450,10 +1450,11 @@ class LibraryAccordion:
         self._update_tab_counts()
 
     def refresh_following(self):
-        """The Watch and Track tabs made again, with the counts: a title came, went or was found."""
+        """The Watch, Track and Seen tabs made again, with the counts: a title came, went or was found."""
         self._refresh_watch_tab()
         if self._built:
             self._refresh_track_tab()
+            self._refresh_dismissed_tab()
         self._update_tab_counts()
         self._update_header_label()
         return False

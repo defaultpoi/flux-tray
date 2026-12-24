@@ -371,6 +371,19 @@ def site_episode(season, number, title=None):
 
 
 @REAL_GTK
+class TestSeenIsMadeAgain(LibraryCase):
+    def test_a_title_that_comes_to_seen_while_the_accordion_is_open_gets_its_row(self):
+        self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
+        self.fill()
+        accordion = rt.LibraryAccordion(self.stub)
+        accordion.build()
+        accordion.expand()
+        self.store.mark('movie:4', 'seen', 8.0)
+        accordion.refresh_following()
+        self.assertEqual([r.discovery_item['title'] for r in accordion.dismissed_listbox.get_children()], ['Delta', 'Zulu'])
+
+
+@REAL_GTK
 @unittest.skipUnless(shutil.which('xdotool') and os.environ.get('DISPLAY'), 'needs xdotool and a display')
 class TestARealMiddleClick(LibraryCase):
     """docs/FAVOURITES-PLAN.md, F3, with a real X pointer (xdotool under Xvfb, no window manager): a middle click on a row of Find

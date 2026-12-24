@@ -15,7 +15,6 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 Playback and saving:
 
 Popup and lists:
-- [found] The Seen tab is not made again when a title comes to it while the accordion is open (a film removed after it was watched, *Stop tracking* in a Watch row's menu): `refresh_following` makes Watch and Track again, not Seen, so a row shows only at the next `refresh()` (the popup rebuilt); the tab's count in its label is right at once. Read in the code, not seen on the desktop.
 - [proposed] A favourite film in Seen downloads with no sign of it in the popup: its row could say the percent, `queued` or `failed` as a Watch row does (2026-12-22). **Owner, 2026-12-23: yes, the row says it as a Watch row does.**
 - [found] The genre menu of Find's filter lists TMDb's names as they are, so a series' `Action & Adventure` and `Sci-Fi & Fantasy` stand next to a film's `Action`, `Adventure` and `Science Fiction`, and a genre lists only titles that have exactly that one (2026-12-12). Folding them needs a table of names, which is the owner's to decide; not changed. **Owner, 2026-12-23: fold: `Action & Adventure` counts as Action and as Adventure, `Sci-Fi & Fantasy` as Science Fiction and as Fantasy; other names stay.**
 - [proposed] A saved song's tags are what yt-dlp knows of the page (`--embed-metadata`): the artist and title the popup shows (split from the title, or the channel with ` - Topic` cut) are not written into the file. Writing them (`--parse-metadata`) would make another player show the same names. **Owner, 2026-12-23: yes, new saves only.**
