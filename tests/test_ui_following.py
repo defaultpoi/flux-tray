@@ -118,6 +118,7 @@ class FollowingCase(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.registry = FakeRegistry()
         self.stub = Stub(self.db, self.registry)
+        self.stub._library_load_details = mock.Mock()  # its thread outlives the test and asks the real TMDb
         self.store = self.stub.library
         self.queue = self.stub.library_queue  # (a test may put a mock in its place)
         self.addCleanup(self.cancel_downloads)

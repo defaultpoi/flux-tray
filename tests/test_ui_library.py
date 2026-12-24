@@ -12,6 +12,7 @@ from unittest import mock
 from facade import rt
 from fakes_tmdb import FakeApi, load_samples, result, without_markers
 from helpers import TmpConfigCase
+from flux_tray.ui import rows as ui_rows
 from test_ui_popup import with_real_popup_builders
 
 SAMPLES = load_samples()
@@ -97,7 +98,9 @@ class LibraryCase(TmpConfigCase):
         super().setUp()
         self.idle, self.logs = [], []
         for patcher in (mock.patch.object(rt.GLib, 'idle_add', side_effect=lambda f, *a: self.idle.append((f, a))),
-                        mock.patch.object(rt, '_log', side_effect=self.logs.append)):
+                        mock.patch.object(rt, '_log', side_effect=self.logs.append),
+                        # the hover's poster thread would fetch from the real TMDb and queue its picture in a later test
+                        mock.patch.object(ui_rows, 'threading', types.SimpleNamespace(Thread=mock.Mock()))):
             patcher.start()
             self.addCleanup(patcher.stop)
         rt._rate_limited_until[0] = 0.0
@@ -105,6 +108,8 @@ class LibraryCase(TmpConfigCase):
         self.addCleanup(self.db.close)
         self.store = rt.LibraryStore(self.db)
         self.stub = Stub(self.store)
+        # a click's details thread outlives the test's TMDb and asks the real one; the tests of the details take it back
+        self.stub._library_load_details = mock.Mock()
 
     def run_idle(self):
         pending, self.idle[:] = list(self.idle), []
@@ -921,6 +926,7 @@ class TestTheHover(LibraryCase):
 class TestTheDetailsOfAHoveredTitle(LibraryCase):
     def setUp(self):
         super().setUp()
+        del self.stub._library_load_details
         self.conf(f'[movies]\ntmdb_key={TOKEN}\nomdb_key={OMDB_KEY}\n')
         self.store.upsert_titles([title('movie', 550, 'Fight Club', date='1999-10-15')], 1.0)
         self.raw = without_markers(copy.deepcopy(SAMPLES['/3/movie/550']))
