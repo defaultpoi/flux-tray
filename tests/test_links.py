@@ -12,7 +12,7 @@ class TestIsWebUrl(unittest.TestCase):
             self.assertTrue(rt.is_web_url(url), url)
 
     def test_other_schemes_are_not(self):
-        for url in ('file:///etc/passwd', 'javascript:alert(1)', 'ssh://host', 'smb://host/share',
+        for url in ('file:///etc/passwd', 'file://host/path', 'javascript:alert(1)', 'ssh://host', 'smb://host/share',
                     'ftp://example.com/x', 'data:text/html,hi', 'mailto:a@example.com', 'about:blank'):
             self.assertFalse(rt.is_web_url(url), url)
 
