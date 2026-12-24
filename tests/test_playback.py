@@ -1659,7 +1659,7 @@ class TestPlayStreamInARealMpv(unittest.TestCase):
     def property(self, name):
         import socket
         conn = socket.socket(socket.AF_UNIX)
-        conn.settimeout(3)
+        conn.settimeout(10)  # (in a full run mpv has been silent for over 3 s)
         conn.connect(self.sock)
         try:
             conn.sendall(self.json.dumps({'command': ['get_property', name], 'request_id': 7}).encode() + b'\n')

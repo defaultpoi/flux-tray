@@ -13,7 +13,8 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 ## To fix (triaged 2026-12-23)
 
 Tests:
-- [found] `TestAStreamPlaylistInARealMpv.test_an_entry_before_the_playing_one_is_removed_and_the_playing_one_is_not` timed out once on mpv's socket in a full run (2026-12-23) and passed three times alone.
+- [found] A real mpv in `TestAStreamPlaylistInARealMpv` gave no reply to `get_property` for over 3 s in one full run of seven (2026-12-24) and none of 100 runs of the test alone, half on a loaded CPU. The cause is not known; the test's read now waits 10 s. If it times out again, start that mpv with `--log-file` and keep the log.
+- [found] A full run prints a traceback from `_refresh_library_rows` (`sqlite3.ProgrammingError: Cannot operate on a closed database`): an idle callback or thread of one test runs after its database is closed. No test fails on it (2026-12-24).
 
 Cleanup:
 - [found] `_launcher_open` (set by the Launch list, the feed menu and the media menus) had one reader, the popup's focus-out handler, which is gone: nothing reads it now, only tests assert it is set.
