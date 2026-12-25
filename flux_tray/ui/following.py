@@ -5,6 +5,7 @@ this is the part that runs the checks and the downloads in their threads and ans
 """
 
 import os
+import re
 import threading
 import time
 
@@ -484,14 +485,26 @@ class FollowingMixin:
         GLib.idle_add(self._refresh_library_rows)
 
     def _stream_thread(self, key, episode_id, session=None):
+        failure = None
         try:
             said = self._stream_episode(key, episode_id, session)
-        except Exception as error:  # the network, a plugin's bug: one sentence on the row, and no address in the log
-            _log(f'library: an episode could not be played from its site: {type(error).__name__}')
-            said = describe_media_error(error)
+        except Exception as error:  # the network, a plugin's bug: one sentence on the row
+            failure, said = error, describe_media_error(error)
         GLib.idle_add(self._stream_ended, key, said)
+        if failure is not None:  # (after the row's end is asked for: the log line reads the database)
+            self._log_stream_failure(key, episode_id, failure)
         if not said and session is not None:
             self._stream_window_start(session)  # the click is answered: the next episodes are got meanwhile
+
+    def _log_stream_failure(self, key, episode_id, error):
+        """Which episode, and why: a ValueError is a provider's own sentence (what each server said), so it is logged, with
+        any address in it cut to its host. Of another error only the kind is."""
+        name = self._library_names(key)[0]
+        label = episode_label(self.library.episode(key, episode_id) or {})
+        why = type(error).__name__
+        if isinstance(error, ValueError):
+            why += ': ' + re.sub(r'https?://(?:[^/\s\'"@]*@)?([^/\s\'"?#():;,]+)(?:[^\s\'"();]*[^\s\'"();:,.])?', r'\1', describe_media_error(error))
+        _log(f'library: {" ".join(p for p in (name, label) if p)} could not be played from its site: {why}')
 
     def _stream_ended(self, key, said):
         self._library_streaming.discard(key)

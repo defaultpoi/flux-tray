@@ -2476,6 +2476,15 @@ class TestPlayingFromTheSite(Episodes):
         self.assertTrue(any('RuntimeError' in line for line in self.logs), self.logs)
         self.assertFalse(any('secret.example' in line or 'token=abc' in line for line in self.logs), self.logs)
 
+    def test_the_log_names_the_episode_and_what_each_server_said_with_hosts_only(self):
+        def refused(episode):
+            raise ValueError('No server gave a stream (embed.example: HTTP 403; https://user@cdn.example/a/b.m3u8?k=1: no stream)')
+        self.use(refused)
+        self.click()
+        name = self.store.title(self.echo)['title']
+        self.assertIn(f'library: {name} S01E01 could not be played from its site: ValueError: '
+                      'No server gave a stream (embed.example: HTTP 403; cdn.example: no stream)', self.logs)
+
     def test_a_provider_that_says_why_not_in_its_own_words_has_them_shown(self):
         def refused(episode):
             raise ValueError('this source saves its films itself: it cannot play one from the site')

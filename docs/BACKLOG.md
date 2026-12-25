@@ -7,6 +7,7 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 
 ## Asked, open
 
+- [owner] An episode of a series (S03E07, 2026-12-25) says "No server gave a stream" in the app and plays in the browser. The log now keeps what each server said; open until that line (or the row's hover) is here, then the fix.
 - [owner] Films that only mfw09.org has (2026-12-08): built, S0 to S5 of [BROWSER-STREAM-PLAN.md](BROWSER-STREAM-PLAN.md); open is the desktop check (XFCE-VALIDATION section 3, the film with the window; Playwright installed as the README says). The owner keeps the window that opens by itself (2026-12-23).
 - [owner] `[media]` becomes `[movies]` (2026-12-14): built ([STREAM-PLAN.md](STREAM-PLAN.md)); the `mode` setting of `[movies]` was removed again by [FAVOURITE-SAVE-PLAN.md](FAVOURITE-SAVE-PLAN.md). Open: the desktop checks of the rename and of the stream window (XFCE-VALIDATION sections 3 and 4).
 
