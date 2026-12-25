@@ -22,12 +22,12 @@ from ..links import is_web_url
 from ..log import _log
 from ..mediafiles import clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files, resolve_files
 from ..playback import (
-    clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, mpv_append_stream, mpv_playlist, mpv_remove_entry,
+    clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, mpv_append_stream, mpv_move_entry, mpv_playlist, mpv_remove_entry,
     play_media_file, play_stream, playing_media_episode, resume_point, set_media_playing,
 )
 from ..providers import NoProvider, episode_rows, find_page, normalize_files, normalize_resolution, normalize_saved
 from ..screen import media_target_size, remember_screen_size
-from ..streamwindow import StreamSession, plan_window
+from ..streamwindow import StreamSession, current_entry, entry_to_stand_before, plan_season
 from ..tmdb import TmdbError, read_follow
 from ..watching import download_words, is_listed_in_watch, watch_row_view
 from .rows import describe_media_error
@@ -559,7 +559,7 @@ class FollowingMixin:
             clear_media_playing(key, episode_id)
         return said
 
-    # ---- the window of the playlist, `ahead` after the playing episode and `behind` before it ----------------
+    # ---- the playlist: the season of the playing episode --------------------------------------------------
 
     def _follow_stream_playback(self, session, new_path):
         """Called by the watcher (a thread) when mpv went on, or back, to the entry at `new_path`. An entry of the session that
@@ -604,36 +604,32 @@ class FollowingMixin:
                     return
 
     def _stream_window_pass(self, session):
-        """One look at mpv's playlist (docs/STREAM-PLAN.md, fork 6): the entries before the playing one beyond the `behind`
-        nearest to it are removed (none when `behind` is not set), then the next episodes to watch are appended, one at a
-        time (the file of one that is on disk, else what its provider gives), until `ahead` entries follow the playing one. Nothing is appended after a
-        *previous* (there are enough ahead) and nothing ahead is removed. Does nothing when the click that made `session` is
-        not the latest or when mpv plays something that is not the session's."""
-        settings = load_media_settings()
-        ahead, behind = settings['ahead'], settings['behind']
-        if session is not self._library_session or (ahead <= 0 and behind is None):
-            return
-        entries = mpv_playlist()
-        plan = plan_window(entries, session.addresses, ahead, behind) if entries is not None else None
-        if plan is None:
-            return
-        for address in plan['remove']:
-            mpv_remove_entry(address)
-        missing = plan['missing']
-        while missing > 0 and session is self._library_session:
-            taken = session.asked_for()  # (an episode that was left out is taken too, so the next one is asked for in its place)
-            episode = next((e for e in self.library.next_unwatched(session.key, len(taken) + 1, plan['last']) if e['id'] not in taken), None)
-            if episode is None:
-                return  # the title has no more episodes to watch
-            appended = self._stream_append(session, episode)
-            if appended is None:
+        """Fills mpv's playlist with the season of the episode that plays and one episode on each side of it (`plan_season`),
+        one at a time (the file of one that is on disk, else what its provider gives), those ahead first; what belongs to
+        another season is taken out. The list is read again before every step, so a *next* into another season meanwhile
+        changes what is fetched. Does nothing when the click that made `session` is not the latest or when mpv plays
+        something that is not the session's. (`ahead` and `behind` say what is downloaded and kept, not what is listed.)"""
+        tried = set()
+        while session is self._library_session:
+            entries = mpv_playlist()
+            episodes = self.library.episodes(session.key)
+            plan = plan_season(entries, session.addresses, episodes, session.skipped) if entries is not None else None
+            if plan is None:
+                return
+            for address in plan['remove']:
+                if mpv_remove_entry(address):
+                    session.forget(address)  # (so it is asked for again when its season is come back to)
+            wanted = next((i for i in plan['missing'] if i not in tried), None)
+            if wanted is None:
+                return
+            tried.add(wanted)
+            if self._stream_append(session, next(e for e in episodes if e['id'] == wanted)) is None:
                 return  # mpv would not take it (it is gone), or another click took over: nothing more is asked of the site
-            missing -= bool(appended)
 
     def _stream_append(self, session, episode):
-        """Appends one episode to mpv's playlist under its title: its file when it is on disk, else what its provider gives,
-        with its headers and subtitles. True when it was appended; False when it was left out (the provider failed or asks for
-        a browser window, which must not open while another episode plays; the next one takes its place in the count; the log
+        """Puts one episode into mpv's playlist, at its place in watching order, under its title: its file when it is on disk, else what its provider gives,
+        with its headers and subtitles. True when it was put in; False when it was left out (the provider failed or asks for
+        a browser window, which must not open while another episode plays; the log
         has the kind of error and no address), None when mpv would not take it, is not on an entry of the session any more, or
         another click has taken over meanwhile."""
         saved = episode['video'] if self._library_file_ready(episode) else None
@@ -652,8 +648,11 @@ class FollowingMixin:
                 _log(f'library: an episode could not be put in the stream playlist: {type(error).__name__}')
                 return False
         entries = mpv_playlist()  # looked up and asked for again: the site took seconds, and mpv may have changed in them
-        if session is not self._library_session or entries is None or plan_window(entries, session.addresses, 0, None) is None:
+        if session is not self._library_session or entries is None or current_entry(entries, session.addresses) is None:
             return None  # an mpv that is gone, or on something else, or on nothing (its stream failed): appending to one that is idle would start the entry
+        if (saved or address) in session.addresses:  # two episodes at one address (a double one): an address says one episode
+            session.skipped.add(episode['id'])
+            return False
         session.add(address, episode['id'])  # before mpv has it, as for the first one: the watcher is quick
         title = self._library_play_title(session.key, episode)
         if saved:
@@ -663,6 +662,10 @@ class FollowingMixin:
         if not taken:
             session.forget(address)
             return None
+        entries = mpv_playlist() or []
+        later = entry_to_stand_before(entries, session.addresses, [e['id'] for e in self.library.episodes(session.key)], episode['id'])
+        if later is not None:
+            mpv_move_entry(saved or address, later)
         return True
 
     # ---- a favourite film is played again, from its site ----------------------------

@@ -95,7 +95,7 @@ def ensure_config():
             "# Podcasts are in [podcasts], below.\n"
             "# path=<folder> downloads go to (default ~/videos)\n"
             "# interval=<minutes> between checks (default 60, minimum 10)\n"
-            "# ahead=<n> episodes put in mpv's list after the one you click, and unwatched episodes kept downloaded\n"
+            "# ahead=<n> unwatched episodes kept downloaded\n"
             "# per podcast in mode=save (default 2)\n"
             "# screen=<width>x<height> the video size to download: the best that fits it, or the\n"
             "# smallest there is when none does (default: the monitor's own size)\n"

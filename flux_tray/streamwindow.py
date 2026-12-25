@@ -32,18 +32,40 @@ class StreamSession:
         return set(self.addresses.values()) | self.skipped
 
 
-def plan_window(entries, known, ahead, behind):
-    """What mpv's playlist needs for a window of `ahead` entries after the one that plays and `behind` before it, both leaving
-    the playing one out. `entries` is `playback.mpv_playlist()`'s answer and `known` the session's {address: episode id}: an
-    entry that is not the session's is neither counted nor removed. None when the entry mpv is on is not the session's (mpv
-    plays something else, or nothing). Else {'remove': the addresses of the entries before the playing one beyond the `behind`
-    nearest to it (none when `behind` is None), 'missing': how many entries are to be appended so that `ahead` follow the
-    playing one (none when there are as many already, or more, as after a *previous*), 'last': the id of the episode of the
-    last entry that is the session's, the playing one when none follows}."""
-    current = next((i for i, entry in enumerate(entries) if entry['current']), None)
-    if current is None or entries[current]['filename'] not in known:
+def current_entry(entries, known):
+    """The address of the entry mpv is on when it is one of the session's (`known` is its {address: episode id}), else None:
+    mpv plays something else, or nothing."""
+    address = next((entry['filename'] for entry in entries if entry['current']), None)
+    return address if address in known else None
+
+
+def plan_season(entries, known, episodes, skipped):
+    """What mpv's playlist needs to hold the whole season of the episode that plays, with the nearest episode before that
+    season and the nearest after it, so that *previous* and *next* cross into another one. `entries` is
+    `playback.mpv_playlist()`'s answer, `episodes` the title's in watching order and `skipped` the ids that cannot be put
+    in. None when the entry mpv is on is not the session's. Else {'remove': the addresses of the session's entries that do
+    not belong (never the playing one), 'missing': the ids still to put in, those after the playing one first, then those
+    before it, the nearest first}."""
+    playing = current_entry(entries, known)
+    order = [e['id'] for e in episodes]
+    if playing is None or known[playing] not in order:
         return None
-    before = [entry['filename'] for entry in entries[:current] if entry['filename'] in known]
-    after = [entry['filename'] for entry in entries[current + 1:] if entry['filename'] in known]
-    remove = [] if behind is None else before[:max(0, len(before) - behind)]
-    return {'remove': remove, 'missing': max(0, ahead - len(after)), 'last': known[(after or [entries[current]['filename']])[-1]]}
+    at = order.index(known[playing])
+    season = [i for i, e in enumerate(episodes) if e['season'] == episodes[at]['season']]
+    wanted = [order[i] for i in season if order[i] not in skipped or i == at]
+    before = next((i for i in reversed(order[:season[0]]) if i not in skipped), None)
+    after = next((i for i in order[season[-1] + 1:] if i not in skipped), None)
+    wanted = [i for i in (before, *wanted, after) if i is not None]
+    addresses = [entry['filename'] for entry in entries if entry['filename'] in known]
+    present = {known[address] for address in addresses}
+    here = wanted.index(order[at])
+    return {'remove': [a for a in addresses if a != playing and known[a] not in wanted],
+            'missing': [i for i in wanted[here + 1:] + wanted[:here][::-1] if i not in present]}
+
+
+def entry_to_stand_before(entries, known, order, episode_id):
+    """The address of the first of the session's entries whose episode comes after `episode_id` in `order`: an entry of
+    that episode belongs before it. None when there is none: it belongs at the end."""
+    place = order.index(episode_id)
+    return next((entry['filename'] for entry in entries
+                 if known.get(entry['filename']) in order and order.index(known[entry['filename']]) > place), None)

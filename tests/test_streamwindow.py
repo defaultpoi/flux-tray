@@ -8,54 +8,40 @@ def playlist(*items):
     return [{'filename': item.strip('*'), 'current': item.startswith('*')} for item in items]
 
 
-class TestPlanWindow(unittest.TestCase):
-    """docs/STREAM-PLAN.md, fork 6 and M3: `ahead` entries after the playing one, `behind` before it, the rest taken out."""
+class TestPlanSeason(unittest.TestCase):
+    """The playlist holds the season of the playing episode, and the nearest episode on each side of it."""
 
+    EPISODES = [{'id': n, 'season': 1 if n <= 3 else 2 if n <= 6 else 3} for n in range(1, 10)]
     KNOWN = {f'a{n}': n for n in range(1, 10)}
 
-    def plan(self, items, ahead=2, behind=1, known=None):
-        return rt.plan_window(playlist(*items), self.KNOWN if known is None else known, ahead, behind)
+    def plan(self, items, skipped=()):
+        return rt.plan_season(playlist(*items), self.KNOWN, self.EPISODES, set(skipped))
 
-    def test_at_the_start_the_next_ahead_are_missing_and_nothing_is_removed(self):
-        self.assertEqual(self.plan(['*a1']), {'remove': [], 'missing': 2, 'last': 1})
+    def test_the_season_and_one_on_each_side_those_ahead_first_then_back(self):
+        self.assertEqual(self.plan(['*a5']), {'remove': [], 'missing': [6, 7, 4, 3]})
 
-    def test_the_window_the_owner_described_is_complete_and_asks_for_nothing(self):
-        self.assertEqual(self.plan(['a2', '*a3', 'a4', 'a5']), {'remove': [], 'missing': 0, 'last': 5})
+    def test_the_first_season_has_nothing_before_it(self):
+        self.assertEqual(self.plan(['*a1']), {'remove': [], 'missing': [2, 3, 4]})
 
-    def test_going_on_removes_the_oldest_before_and_asks_for_one_more(self):
-        self.assertEqual(self.plan(['a2', 'a3', '*a4', 'a5']), {'remove': ['a2'], 'missing': 1, 'last': 5})
+    def test_going_into_the_next_season_takes_the_old_one_out_but_for_its_last(self):
+        self.assertEqual(self.plan(['a1', 'a2', 'a3', '*a4']), {'remove': ['a1', 'a2'], 'missing': [5, 6, 7]})
 
-    def test_going_on_twice_before_the_window_was_made_asks_for_both(self):
-        self.assertEqual(self.plan(['a1', 'a2', '*a3']), {'remove': ['a1'], 'missing': 2, 'last': 3})
-        self.assertEqual(self.plan(['a1', 'a2', 'a3', '*a4']), {'remove': ['a1', 'a2'], 'missing': 2, 'last': 4})
+    def test_going_back_into_the_season_before_brings_it_and_takes_the_later_one_out(self):
+        self.assertEqual(self.plan(['*a3', 'a4', 'a5', 'a6', 'a7']), {'remove': ['a5', 'a6', 'a7'], 'missing': [2, 1]})
 
-    def test_the_entries_beyond_behind_are_the_ones_furthest_from_the_playing_one(self):
-        self.assertEqual(self.plan(['a1', 'a2', 'a3', '*a4', 'a5', 'a6'], behind=2)['remove'], ['a1'])
-        self.assertEqual(self.plan(['a1', 'a2', 'a3', '*a4', 'a5', 'a6'], behind=1)['remove'], ['a1', 'a2'])
-
-    def test_without_behind_nothing_is_ever_removed(self):
-        self.assertEqual(self.plan(['a1', 'a2', 'a3', 'a4', '*a5'], behind=None)['remove'], [])
-
-    def test_behind_zero_removes_everything_before_the_playing_one(self):
-        self.assertEqual(self.plan(['a1', 'a2', '*a3'], behind=0)['remove'], ['a1', 'a2'])
-
-    def test_ahead_zero_asks_for_nothing_and_the_last_is_the_playing_one(self):
-        self.assertEqual(self.plan(['a1', '*a2'], ahead=0), {'remove': [], 'missing': 0, 'last': 2})
-
-    def test_after_a_previous_nothing_is_asked_for_and_nothing_ahead_is_removed(self):
-        plan = self.plan(['a3', '*a4', 'a5', 'a6'])
-        self.assertEqual((plan['remove'], plan['missing']), ([], 0))
-        plan = self.plan(['*a3', 'a4', 'a5', 'a6'])  # (back one more: three ahead, more than the window wants)
-        self.assertEqual((plan['remove'], plan['missing'], plan['last']), ([], 0, 6))
-
-    def test_an_entry_that_is_not_the_sessions_is_neither_counted_nor_removed(self):
-        plan = self.plan(['other', 'a2', '*a3', 'also-other'], known={'a2': 2, 'a3': 3}, behind=0)
-        self.assertEqual(plan, {'remove': ['a2'], 'missing': 2, 'last': 3})
+    def test_what_cannot_be_put_in_is_passed_over_also_at_the_edges(self):
+        self.assertEqual(self.plan(['*a5'], skipped={4, 3, 7}), {'remove': [], 'missing': [6, 8, 2]})
 
     def test_when_mpv_is_on_something_else_there_is_no_plan(self):
-        self.assertIsNone(self.plan(['a1', '*other', 'a2']))
-        self.assertIsNone(self.plan(['a1', 'a2']))  # (on nothing)
+        self.assertIsNone(self.plan(['a1', '*other']))
+        self.assertIsNone(self.plan(['a1']))
         self.assertIsNone(self.plan([]))
+
+    def test_where_an_entry_stands(self):
+        entries, order = playlist('*a2', 'a4', 'other'), [e['id'] for e in self.EPISODES]
+        self.assertEqual(rt.entry_to_stand_before(entries, self.KNOWN, order, 3), 'a4')
+        self.assertEqual(rt.entry_to_stand_before(entries, self.KNOWN, order, 1), 'a2')
+        self.assertIsNone(rt.entry_to_stand_before(entries, self.KNOWN, order, 9))
 
 
 class TestStreamSession(unittest.TestCase):

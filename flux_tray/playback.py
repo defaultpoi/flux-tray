@@ -388,6 +388,15 @@ def mpv_remove_entry(address):
     return False
 
 
+def mpv_move_entry(address, before):
+    """Puts the entry that has `address` in the shared mpv's playlist just before the one that has `before`
+    (`playlist-move`). True when it was moved. What plays is not touched."""
+    names = [entry['filename'] for entry in mpv_playlist() or ()]
+    if address not in names or before not in names:
+        return False
+    return _mpv_ipc([['playlist-move', names.index(address), names.index(before)]])
+
+
 def mpv_append_playlist(path, title, stop_at_end=False):
     """Appends a file to the shared mpv's playlist via IPC, under its own title.
     Used for series: when a new episode is downloaded or when starting a series,
