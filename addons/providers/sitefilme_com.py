@@ -198,12 +198,25 @@ def _looks_romanian(text: str) -> bool:
     return bool(words & romanian_words)
 
 
+def _is_missing(address, page):
+    """True only when the server says there is nothing at `address`."""
+    try:
+        with _session.get(address, headers={'User-Agent': USER_AGENT, 'Referer': page}, timeout=30, stream=True) as resp:
+            return resp.status_code == 404
+    except Exception:
+        return False
+
+
 def list_episodes(source: str):
     """Return (title, episodes) for a movie URL: one episode, whose stream is only
     looked up when it is downloaded."""
-    soup, _html = _get_soup_and_html(source)
+    soup, html = _get_soup_and_html(source)
     title = _get_title(soup)
-    return title, [{'id': source, 'title': title, 'ref': source}]
+    episode = {'id': source, 'title': title, 'ref': source}
+    _stream, subtitle = _media_addresses(html)
+    if subtitle and _is_missing(subtitle, source):
+        episode['no_subs'] = True  # the app leaves it out of Watch until there are some
+    return title, [episode]
 
 
 def _media_addresses(html):

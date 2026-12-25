@@ -92,8 +92,7 @@ class TestFsonlineResolve(unittest.TestCase):
         self.assertEqual(got['video']['url'], 'https://cdn.example/b.m3u8')
         self.assertEqual(got['video']['headers']['Referer'], self.OTHER['link'])  # the stream is asked for as the server that has it
         self.assertEqual(self.asked, [self.KAEMBED['link'], self.OTHER['link']])
-        self.assertEqual(got['subs'], [])  # this server names no subtitles, so none are asked for
-        self.fetch_subtitles.assert_not_called()
+        self.assertEqual(got['subs'][0]['lang'], 'ro')  # the server that plays names none: the other's are taken
 
     def test_a_server_whose_video_cannot_be_had_is_passed_over_for_the_next(self):
         self.serve(self.KAEMBED, self.OTHER)
@@ -209,6 +208,26 @@ class TestFsonlineResolve(unittest.TestCase):
         self.serve()
         with self.assertRaisesRegex(ValueError, 'No vidmoly server found'):
             self.resolve()
+
+    def test_a_film_no_server_has_subtitles_for_is_marked(self):
+        self.serve(self.KAEMBED, self.OTHER)
+        with mock.patch.object(self.plugin, '_extract_quality', return_value='HD'), \
+                mock.patch.object(self.plugin, '_get_movie_title', return_value='Dune'), \
+                mock.patch.object(self.plugin, '_extract_external_ids', return_value={}):
+            self.assertNotIn('no_subs', self.plugin.list_episodes(self.PAGE)[1][0])
+            self.fetch_subtitles.return_value = []
+            self.assertTrue(self.plugin.list_episodes(self.PAGE)[1][0]['no_subs'])
+            self.fetch_subtitles.side_effect = self.http_error(500)  # not found out: nothing is hidden for it
+            self.assertNotIn('no_subs', self.plugin.list_episodes(self.PAGE)[1][0])
+
+    def test_the_newest_episodes_without_subtitles_are_marked_and_no_older_one_is_asked(self):
+        links = ''.join(f'<a href="/episod/echo/s1-e{n}/">Episod {n}</a>' for n in (1, 2, 3, 4))
+        import bs4
+        self.get_soup.return_value = bs4.BeautifulSoup(links, 'html.parser')
+        with mock.patch.object(self.plugin, '_has_no_subtitles', side_effect=lambda url, soup=None: url.endswith(('e3/', 'e4/'))) as asked:
+            episodes = self.plugin.list_episodes('https://fsonline.example/seriale/echo/')[1]
+        self.assertEqual([e.get('no_subs', False) for e in episodes], [False, False, True, True])
+        self.assertEqual(asked.call_count, 3)
 
 
 @unittest.skipUnless(HAVE_PLUGIN_DEPENDENCIES, 'the site plugins need requests and beautifulsoup4 (CI installs them)')

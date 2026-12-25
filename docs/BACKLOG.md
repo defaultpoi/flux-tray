@@ -14,7 +14,6 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 
 Streams:
 - [found] A stream with several subtitles, or with several headers besides Referer and User-Agent, gets only the last of each: `mpv_stream_options` gives one `sub-files-append` (`http-header-fields-append`) each and mpv keeps the last of two options with one name (seen with two subtitles on 0.42, 2026-12-24).
-- [found] Saving a stream (`download_hls`): a connection reset inside a piece leaves that part out of the file and ffmpeg exits 0 (FFmpeg 6.1 and 9.1, 2026-12-24). `-reconnect` on the command does not reach the pieces while the playlist is read over HTTP.
 
 Tests:
 - [found] A real mpv in `TestAStreamPlaylistInARealMpv` gave no reply to `get_property` for over 3 s in one full run of seven (2026-12-24) and none of 100 runs of the test alone, half on a loaded CPU. The cause is not known; the test's read now waits 10 s. If it times out again, start that mpv with `--log-file` and keep the log.

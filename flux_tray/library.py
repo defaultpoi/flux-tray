@@ -9,6 +9,7 @@ and the queue list changes a mark only when the list itself changed since it was
 
 import datetime as _dt
 import json
+import os
 import re
 import time
 import unicodedata
@@ -129,6 +130,10 @@ LIBRARY_MIGRATIONS = (
     ALTER TABLE lib_marks ADD COLUMN watched REAL;
     UPDATE lib_marks SET watched = (SELECT MAX(played) FROM lib_episodes e WHERE e.title = lib_marks.key AND e.played > 0)
         WHERE state = 'track';
+    """,
+    # A title whose film, or whose newest episodes, a site has without subtitles yet.
+    """
+    ALTER TABLE lib_follow ADD COLUMN no_subs INTEGER NOT NULL DEFAULT 0;
     """,
 )
 
@@ -465,7 +470,7 @@ def follow_due(asked, status, kind, now):
 def look_wait(status, next_air, today_, interval, no_copy=False):
     """Seconds to wait before a site is asked again for the episodes of a show it has: at every check (`interval` apart)
     from the day before the next air date to three days after it, a week for a show that has ended, a day otherwise.
-    `no_copy`, for a film the site has a page for and lists no copy of, makes it NO_COPY_WAIT (a week if TMDb says it
+    `no_copy`, for a film the site has a page for and lists no copy of, or a title whose subtitles are waited for, makes it NO_COPY_WAIT (a week if TMDb says it
     was cancelled): the copy is what is waited for, and a day is long to wait for it."""
     if status in ENDED:
         return WEEK
@@ -486,7 +491,7 @@ def look_due(follow, today_, now, interval, listed=None):
         return True
     if not follow.get('page'):
         return now - looked >= interval
-    no_copy = follow.get('type') == 'movie' and listed == 0
+    no_copy = bool(follow.get('no_subs')) or follow.get('type') == 'movie' and listed == 0
     return now - looked >= look_wait(follow.get('status') or '', follow.get('next_air') or '', today_, interval, no_copy)
 
 
@@ -781,7 +786,7 @@ class LibraryStore:
         never asked) and where it is to be started: [dict]."""
         rows = self.db.all(
             'SELECT t.key, t.type, t.tmdb_id, t.title, t.year, t.date, t.imdb_id, m.start_season, m.start_episode, '
-            'f.status, f.next_air, f.seasons, f.asked, f.provider, f.page, f.page_title, f.looked, '
+            'f.status, f.next_air, f.seasons, f.asked, f.provider, f.page, f.page_title, f.looked, f.no_subs, '
             '(f.key IS NOT NULL) AS has_follow FROM lib_marks m JOIN lib_titles t ON t.key = m.key '
             "LEFT JOIN lib_follow f ON f.key = t.key WHERE m.state = 'track' ORDER BY m.changed DESC, t.key")
         found = []
@@ -810,6 +815,20 @@ class LibraryStore:
         self.db.run('INSERT INTO lib_follow (key) VALUES (?) ON CONFLICT (key) DO NOTHING', (key,))
         self.db.run('UPDATE lib_follow SET provider = ?, page = ?, page_title = ?, looked = ? WHERE key = ?',
                     (provider, page, page_title or '', when, key))
+
+    def with_subtitles(self, key, episodes):
+        """`episodes` (`providers.episode_rows`) without those the site has no subtitles for, and whether any was left out.
+        A title that is Romanian needs none, and an episode whose file is here stays."""
+        if self.db.value('SELECT lang FROM lib_titles WHERE key = ?', (key,)) == 'ro':
+            return episodes, False
+        here = {r['id'] for r in self.db.all('SELECT id, video FROM lib_episodes WHERE title = ?', (key,))
+                if r['video'] and os.path.exists(r['video'])}
+        kept = [e for e in episodes if not e['data'].get('no_subs') or e['id'] in here]
+        return kept, len(kept) < len(episodes)
+
+    def set_no_subs(self, key, waiting):
+        """Notes that subtitles are waited for (`with_subtitles`)."""
+        self.db.run('UPDATE lib_follow SET no_subs = ? WHERE key = ?', (int(waiting), key))
 
     def set_looked(self, key, when):
         """A site was asked about the title at `when` (and had nothing new, or nothing at all)."""

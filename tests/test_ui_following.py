@@ -379,6 +379,35 @@ class TestAFilmASiteHasNoCopyOf(FollowingCase):
         self.stub.note_request_failure.assert_not_called()
 
 
+class TestATitleWithoutSubtitles(FollowingCase):
+    """A film, or a new episode, the site has no subtitles for is not listed in Watch until there are some."""
+
+    def film(self, **extra):
+        key = self.track('movie', 4, 'Delta')
+        self.listing = {FILM_PAGE: ('Delta', [{**film_episode(), **extra}])}
+        self.registry.add('one', {'Delta': FILM_PAGE}, self.listing)
+        return key
+
+    def line(self, key):
+        row = next(f for f in self.store.following() if f['key'] == key)
+        return rt.track_line(row, self.store.counts(key)[2], '2030-01-01')
+
+    def test_it_waits_in_track_and_comes_to_watch_when_they_are_there(self):
+        film = self.film(no_subs=True)
+        self.follow()
+        self.assertEqual((self.store.watch_keys(), self.line(film)), ([], 'On one - no subs yet'))
+        self.listing[FILM_PAGE] = ('Delta', [film_episode()])
+        self.store.set_looked(film, time.time() - 7 * 3600)  # asked again after hours, not a day
+        self.follow()
+        self.assertEqual((self.store.watch_keys(), self.line(film)), ([film], 'On one - ready'))
+
+    def test_a_romanian_film_needs_none(self):
+        film = self.film(no_subs=True)
+        self.store.db.run("UPDATE lib_titles SET lang = 'ro' WHERE key = ?", (film,))
+        self.follow()
+        self.assertEqual(self.store.watch_keys(), [film])
+
+
 class TestPassesOfTheFollowing(FollowingCase):
     def test_a_pass_asked_for_while_one_runs_is_not_lost(self):
         started, release, calls = threading.Event(), threading.Event(), []

@@ -346,6 +346,37 @@ def _extract_external_ids(soup: BeautifulSoup) -> dict:
     return ids
 
 
+def _subtitles_of(servers: list) -> list | None:
+    """The one subtitle of the first server that offers one (`_fetch_subtitles`), [] when no server does, None when that
+    could not be found out."""
+    unknown = not servers
+    for server in servers:
+        sub_api = _extract_subtitle_url(server)
+        if not sub_api:
+            continue
+        try:
+            found = _fetch_subtitles(sub_api)
+        except Exception:
+            unknown = True
+            continue
+        if found:
+            return found
+    return None if unknown else []
+
+
+def _has_no_subtitles(url: str, soup: BeautifulSoup | None = None) -> bool:
+    """True only when the page of a film or an episode was read and none of its servers offers a subtitle."""
+    try:
+        soup = soup or _get_soup(url)
+        servers = _get_servers(_extract_token(soup), 'movie' if '/film/' in url else 'episode')
+        return _subtitles_of(_servers_to_try(servers)) == []
+    except Exception:
+        return False
+
+
+NEWEST_ASKED = 12  # episodes, from the newest back, that are asked for subtitles until one has them
+
+
 def _extract_quality(soup: BeautifulSoup) -> str | None:
     """Extract quality from btn-quality button on the page.
     Returns 'HD', 'CAM', 'TS', 'CAM-TS-V2', etc. or None if not found."""
@@ -392,6 +423,8 @@ def list_episodes(source: str):
         title = _get_movie_title(soup)
         episode = {'id': source, 'title': title, 'ref': source}
         episode.update(external_ids)
+        if _has_no_subtitles(source, soup):
+            episode['no_subs'] = True  # the app leaves it out of Watch until there are some
         return title, [episode]
 
     title = _get_series_title(soup)
@@ -412,7 +445,12 @@ def list_episodes(source: str):
             }
             ep_data.update(external_ids)  # Add series-level IDs to each episode
             episodes.setdefault(full_url, ep_data)
-    return title, sorted(episodes.values(), key=lambda e: (e['season'], e['episode']))
+    ordered = sorted(episodes.values(), key=lambda e: (e['season'], e['episode']))
+    for episode in ordered[::-1][:NEWEST_ASKED]:  # subtitles come in the order of the episodes: the newest are without
+        if not _has_no_subtitles(episode['ref']):
+            break
+        episode['no_subs'] = True
+    return title, ordered
 
 
 def resolve(episode: dict):
@@ -449,10 +487,10 @@ def resolve(episode: dict):
         if trouble:
             failed.append(f'{host}: {trouble}')
             continue
-        sub_api = _extract_subtitle_url(server)
         return {
             'video': {'url': m3u8, 'ext': '.ts', 'headers': headers},
-            'subs': _fetch_subtitles(sub_api) if sub_api else [],
+            # the server that plays first; where it has no subtitle, another may
+            'subs': _subtitles_of([server] + [other for other in candidates if other is not server]) or [],
         }
     if browser:
         sub_api = _extract_subtitle_url(browser)

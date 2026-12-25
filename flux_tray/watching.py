@@ -107,7 +107,7 @@ def track_line(row, listed, today_, error=None):
         return 'Looking for a site…' + (f' (from {start})' if start else '')
     parts = [f'On {site_name(row["provider"])}']
     if row['type'] == 'movie':
-        parts.append('no HD copy yet' if not listed else 'ready')
+        parts.append('ready' if listed else 'no subs yet' if row.get('no_subs') else 'no HD copy yet')
     else:
         if start:
             parts.append(f'from {start}')
@@ -115,4 +115,6 @@ def track_line(row, listed, today_, error=None):
             parts.append('ended' if row['status'] == 'Ended' else 'cancelled')
         elif row['next_air'] and row['next_air'] >= today_:
             parts.append(f'next episode {row["next_air"]}')
+        if row.get('no_subs'):
+            parts.append('no subs yet')
     return ' - '.join(parts)
