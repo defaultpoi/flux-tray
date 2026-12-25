@@ -3058,7 +3058,6 @@ class TestTheStreamWindow(StreamWindowCase):
         self.assertFalse(any('secret.example' in line for line in self.logs))
 
 
-@unittest.skipUnless(shutil.which('mpv') and shutil.which('ffmpeg'), 'mpv and ffmpeg are not installed')
 class TestTheSeasonListedByName(TestTheStreamWindow):
     """With an mpv that can list an entry before its stream is known (`entries.lua`): the whole season is listed at once,
     and only what is next to the episode that plays is looked up."""
@@ -3115,6 +3114,7 @@ class TestTheSeasonListedByName(TestTheStreamWindow):
         self.assertFalse(self.watched(1, 2))
 
 
+@unittest.skipUnless(shutil.which('mpv') and shutil.which('ffmpeg'), 'mpv and ffmpeg are not installed')
 class TestTheStreamWindowInARealMpv(FollowingCase):
     """M3 with nothing mocked but the provider and the clock of the watcher: a click puts the season in a real mpv, served only
     to the right headers, and as the owner goes on (`playlist-next`) the row and the marks follow; a *previous* changes nothing."""
