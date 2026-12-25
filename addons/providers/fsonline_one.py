@@ -29,6 +29,8 @@ USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
 # Players whose own page runs a check that only a person in a browser window can pass: when no other server gives a stream and
 # one of these has the title, `resolve` asks the app for a window on it (docs/BROWSER-STREAM-PLAN.md). Nothing here solves or skips that check.
 BROWSER_HOSTS = ('mfw09.org',)
+# The same kind of player under any host name, known by the title of its page: a script app with no stream in it.
+BROWSER_PAGE_TITLE = re.compile(r'<title>\s*Byse Frontend\s*</title>', re.IGNORECASE)
 STREAM_USER_AGENT = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
                      '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')
 SUBTITLE_LANGUAGES = ('ro', 'en')  # in order of preference: the first one on offer is saved (<name>.ro.vtt), the rest are not
@@ -289,6 +291,10 @@ def _fetch_subtitles(sub_api_url: str) -> list:
     return []
 
 
+class _NeedsBrowser(Exception):
+    """A player's page that is known to give its stream to a browser only (BROWSER_PAGE_TITLE)."""
+
+
 def _extract_vidmoly_m3u8(embed_url: str) -> str | None:
     """Extract m3u8 from vidmoly/kaembed.net embed page (regex, no Selenium)."""
     resp = _session.get(embed_url, timeout=30)
@@ -307,6 +313,8 @@ def _extract_vidmoly_m3u8(embed_url: str) -> str | None:
     if m:
         return m.group(1)
 
+    if BROWSER_PAGE_TITLE.search(html):
+        raise _NeedsBrowser
     return None
 
 
@@ -508,7 +516,8 @@ class NoStream(ValueError):
 
 def resolve(episode: dict):
     """The stream and subtitles of an episode, looked up when it is downloaded: the first server that gives a stream whose first piece can be had wins.
-    When none does, but a server of BROWSER_HOSTS lists the title and its page has no stream to read, the answer is a
+    When none does, but a server of BROWSER_HOSTS lists the title and its page has no stream to read, or a server's page
+    is titled as BROWSER_PAGE_TITLE says, the answer is a
     request for a browser window on that player instead, {'browser': {'page': the player, 'referer': the title's page, 'ext': '.ts'},
     'subs': [...]}, in which the owner presses play (providers.normalize_resolution, docs/BROWSER-STREAM-PLAN.md)."""
     url = episode.get('ref') or episode['url']
@@ -521,12 +530,16 @@ def resolve(episode: dict):
         raise ValueError('No vidmoly server found')
 
     failed = []  # what each server said, for the message when none has the stream (hosts only, no addresses)
-    browser = None  # the first server of BROWSER_HOSTS whose page has no stream to read: the last resort
+    browser = None  # the first server whose player needs a browser window: the last resort
     for server in candidates:
         embed_url = server['link']
         host = urllib.parse.urlparse(embed_url).netloc or 'a server'
         try:
             m3u8 = _extract_vidmoly_m3u8(embed_url)
+        except _NeedsBrowser:
+            failed.append(f'{host}: no stream in its page')
+            browser = browser or server
+            continue
         except Exception as error:  # down, or without this title: another server may have it
             failed.append(f'{host}: {_why_it_failed(error)}')
             continue

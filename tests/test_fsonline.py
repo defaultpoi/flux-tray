@@ -42,6 +42,7 @@ class TestFsonlineResolve(unittest.TestCase):
         self.plugin = fsonline_one
         self.requests = requests
         self.default_hosts = fsonline_one.BROWSER_HOSTS
+        self.real_extract = fsonline_one._extract_vidmoly_m3u8
         self.streams = {}  # embed address -> a stream, an exception to raise, or None for a page without one
         self.asked = []
         self.troubles = {}  # stream address -> what is wrong with its video
@@ -158,6 +159,20 @@ class TestFsonlineResolve(unittest.TestCase):
             self.resolve()
         self.assertIn('kaembed.example: no stream in its page', str(caught.exception))
         self.assertIn('other.example: no stream in its page', str(caught.exception))
+
+    def test_a_player_app_under_any_host_name_is_known_by_its_title_and_asked_for_as_a_window(self):
+        app = {'link': 'https://zz9random.example/e/abc'}
+        page = mock.Mock(text='<html><head><title>Byse Frontend</title></head><body><div id="root"></div></body></html>')
+        real = self.real_extract
+        self.serve(self.KAEMBED, app)
+        self.extract_vidmoly_m3u8.side_effect = lambda url: self.streams[url] if url in self.streams else real(url)
+        self.streams = {self.KAEMBED['link']: None}
+        with mock.patch.object(self.plugin._session, 'get', return_value=page):
+            self.assertEqual(self.resolve()['browser']['page'], app['link'])
+            page.text = '<title>Some other player</title>'
+            with self.assertRaises(ValueError) as caught:
+                self.resolve()
+        self.assertIn('zz9random.example: no stream in its page', str(caught.exception))
 
     def test_a_named_player_that_failed_in_another_way_is_not_opened_in_a_window(self):
         self.serve(self.BROWSER)
