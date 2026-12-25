@@ -2485,6 +2485,22 @@ class TestPlayingFromTheSite(Episodes):
         self.assertIn(f'library: {name} S01E01 could not be played from its site: ValueError: '
                       'No server gave a stream (embed.example: HTTP 403; cdn.example: no stream)', self.logs)
 
+    def test_an_error_that_can_report_has_its_report_written_to_a_file(self):
+        class Reporting(ValueError):
+            def report(self):
+                return 'status: 404\nwhat the server said\n'
+
+        def refused(episode):
+            raise Reporting('No server gave a stream')
+        self.use(refused)
+        self.addCleanup(lambda: os.path.exists(rt.FAILED_SERVER_FILE) and os.remove(rt.FAILED_SERVER_FILE))
+        self.click()
+        end = time.time() + 5
+        while time.time() < end and not any('what the servers answered' in line for line in self.logs):
+            time.sleep(0.01)
+        with open(rt.FAILED_SERVER_FILE, encoding='utf-8') as report:
+            self.assertEqual(report.read(), 'status: 404\nwhat the server said\n')
+
     def test_a_provider_that_says_why_not_in_its_own_words_has_them_shown(self):
         def refused(episode):
             raise ValueError('this source saves its films itself: it cannot play one from the site')

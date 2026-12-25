@@ -231,6 +231,32 @@ class TestFsonlineResolve(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_PLUGIN_DEPENDENCIES, 'the site plugins need requests and beautifulsoup4 (CI installs them)')
+class TestTheReportOfServersThatGaveNoStream(unittest.TestCase):
+    def test_it_asks_every_server_three_ways_and_says_what_came_back(self):
+        plugin_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'addons', 'providers')
+        if plugin_path not in sys.path:
+            sys.path.insert(0, plugin_path)
+        import fsonline_one
+
+        answer = mock.MagicMock(status_code=404, url='https://embed.example/gone', history=[], headers={'server': 'edge'})
+        answer.iter_content.return_value = [b'<html>\nplayer = {file: "x.m3u8"}\n']
+        get = mock.Mock(return_value=answer)
+        servers = [{'link': 'https://embed.example/e/1'}, {'link': 'https://other.example/e/2'}]
+        error = fsonline_one.NoStream('No server gave a stream (x)', 'https://fsonline.example/episod/a', servers)
+        with mock.patch.object(fsonline_one._session, 'get', get), mock.patch.object(fsonline_one.requests, 'get', get):
+            text = error.report()
+        self.assertIsInstance(error, ValueError)
+        self.assertEqual([c.args[0] for c in get.call_args_list], [servers[0]['link']] * 3 + [servers[1]['link']] * 3)
+        self.assertEqual(get.call_args_list[2].kwargs['headers']['Referer'], 'https://fsonline.example/episod/a')
+        for piece in ('title page: https://fsonline.example/episod/a', 'status: 404', 'server: edge', 'file: "x.m3u8"'):
+            self.assertIn(piece, text)
+
+        get.side_effect = OSError('down')
+        with mock.patch.object(fsonline_one._session, 'get', get), mock.patch.object(fsonline_one.requests, 'get', get):
+            self.assertIn('no answer: OSError: down', error.report())
+
+
+@unittest.skipUnless(HAVE_PLUGIN_DEPENDENCIES, 'the site plugins need requests and beautifulsoup4 (CI installs them)')
 class TestWhetherTheVideoOfAStreamCanBeHad(unittest.TestCase):
     MASTER = b'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow/index.m3u8\n'
     MEDIA = b'#EXTM3U\n#EXTINF:20,\ns1.ts\n'

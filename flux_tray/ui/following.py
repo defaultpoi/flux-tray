@@ -11,9 +11,10 @@ import time
 
 from ..browsercatch import catch_stream
 from ..config import load_media_settings, tmdb_key
+from ..constants import FAILED_SERVER_FILE
 from ..desktop import move_to_trash, primary_monitor_size
 from ..dlqueue import DownloadJob, DownloadQueue
-from ..fileutil import remove_empty_dirs
+from ..fileutil import remove_empty_dirs, write_atomic
 from ..gi_env import Gdk, GLib, Gtk, Pango
 from ..hls import DownloadCancelled, local_copy, variant_to_play
 from ..library import follow_due, is_released, look_due, preview_episode, today
@@ -505,6 +506,14 @@ class FollowingMixin:
         if isinstance(error, ValueError):
             why += ': ' + re.sub(r'https?://(?:[^/\s\'"@]*@)?([^/\s\'"?#():;,]+)(?:[^\s\'"();]*[^\s\'"();:,.])?', r'\1', describe_media_error(error))
         _log(f'library: {" ".join(p for p in (name, label) if p)} could not be played from its site: {why}')
+        report = getattr(error, 'report', None)  # a provider's error that can say more: it asks the servers again
+        if callable(report):
+            try:
+                text = report()
+                write_atomic(FAILED_SERVER_FILE, lambda f: f.write(text))
+                _log(f'library: what the servers answered is in {FAILED_SERVER_FILE}')
+            except Exception as failed:
+                _log(f'library: what the servers answered could not be saved: {type(failed).__name__}')
 
     def _stream_ended(self, key, said):
         self._library_streaming.discard(key)

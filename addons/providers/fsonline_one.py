@@ -453,6 +453,59 @@ def list_episodes(source: str):
     return title, ordered
 
 
+# --- What the servers answered, when none gave a stream ----------------------
+
+REPORT_BODY = 6000  # characters of one answer that are kept
+REPORT_HINTS = re.compile(r'm3u8|\.mp4|sources?\s*:|file\s*:|<iframe|<script[^>]+src=|eval\(function|fetch\(|/api/', re.IGNORECASE)
+
+
+def _report_answer(url: str, headers: dict, session) -> str:
+    """One request and what came back: the status, where it ended, a few headers, the lines that may name the stream and the
+    start of the answer."""
+    try:
+        resp = session.get(url, headers=headers, timeout=15, stream=True)
+        with resp:
+            body = b''
+            for chunk in resp.iter_content(8192):
+                body += chunk
+                if len(body) >= 500_000:
+                    break
+    except Exception as error:
+        return f'no answer: {type(error).__name__}: {error}'
+    text = body.decode('utf-8', 'replace')
+    lines = [f'status: {resp.status_code}', f'ended at: {resp.url}']
+    if resp.history:
+        lines.append('redirects: ' + ', '.join(str(step.status_code) for step in resp.history))
+    lines += [f'{name}: {resp.headers[name]}' for name in ('server', 'content-type', 'set-cookie', 'cf-mitigated') if name in resp.headers]
+    lines.append(f'length: {len(text)}')
+    hints = [line.strip()[:300] for line in text.splitlines() if REPORT_HINTS.search(line)]
+    lines += ['--- lines that may name the stream ---', *hints[:25], '--- start of the answer ---', text[:REPORT_BODY]]
+    return '\n'.join(lines)
+
+
+class NoStream(ValueError):
+    """No server gave a stream. `report()` asks each of them again and says what came back, for whoever has to find out why
+    (the app writes it to a file). It makes requests, so it is only for after the failure has been said."""
+
+    def __init__(self, message: str, page: str, servers: list):
+        super().__init__(message)
+        self.page, self.servers = page, servers
+
+    def report(self) -> str:
+        parts = [str(self), f'title page: {self.page}']
+        browser = {'User-Agent': STREAM_USER_AGENT, 'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8',
+                   'Accept-Language': 'en-US,en;q=0.5'}
+        for server in self.servers:
+            link = server['link']
+            parts.append(f'\n===== server: {json.dumps(server, ensure_ascii=False)[:600]}')
+            for how, headers, session in (
+                    ('as the app asks', {}, _session),
+                    ('as a browser, from the site', {**browser, 'Referer': BASE_URL + '/', 'Sec-Fetch-Dest': 'iframe'}, requests),
+                    ('as a browser, from the title page', {**browser, 'Referer': self.page, 'Sec-Fetch-Dest': 'iframe'}, requests)):
+                parts.append(f'\n## {how}\n{_report_answer(link, headers, session)}')
+        return '\n'.join(parts) + '\n'
+
+
 def resolve(episode: dict):
     """The stream and subtitles of an episode, looked up when it is downloaded: the first server that gives a stream whose first piece can be had wins.
     When none does, but a server of BROWSER_HOSTS lists the title and its page has no stream to read, the answer is a
@@ -496,4 +549,4 @@ def resolve(episode: dict):
         sub_api = _extract_subtitle_url(browser)
         return {'browser': {'page': browser['link'], 'referer': url, 'ext': '.ts'},  # '.ts', as for the streams it reads itself
                 'subs': _fetch_subtitles(sub_api) if sub_api else []}
-    raise ValueError('No server gave a stream (' + '; '.join(failed) + ')')
+    raise NoStream('No server gave a stream (' + '; '.join(failed) + ')', url, candidates)
