@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 from facade import rt
+from flux_tray import hls
 from helpers import open_pipes, watched_children
 
 
@@ -63,6 +64,7 @@ class Playlists:
 
     def __init__(self, routes, referer=None):
         self.routes, self.referer, self.header_log, self.paths = routes, referer, [], []
+        self.cuts = {}  # path -> how many more times its connection ends halfway
         site = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -80,10 +82,16 @@ class Playlists:
                     self.send_error(404)
                     return
                 body = body.encode() if isinstance(body, str) else body
-                self.send_response(200)
-                self.send_header('Content-Length', str(len(body)))
+                wanted = self.headers.get('Range')
+                start = int(wanted[len('bytes='):-1]) if wanted else 0
+                self.send_response(206 if wanted else 200)
+                self.send_header('Content-Length', str(len(body) - start))
                 self.end_headers()
-                self.wfile.write(body)
+                if site.cuts.get(self.path, 0):
+                    site.cuts[self.path] -= 1
+                    self.wfile.write(body[start:start + (len(body) - start) // 2])
+                    return  # HTTP/1.0: the connection is closed, short of its length
+                self.wfile.write(body[start:])
 
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         threading.Thread(target=lambda: self.server.serve_forever(poll_interval=0.01), daemon=True).start()
@@ -509,6 +517,42 @@ class TestWithTheRealFfmpeg(unittest.TestCase):
         streams = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', dest],
                                  capture_output=True, text=True).stdout.split()
         self.assertEqual(sorted(streams), ['aac', 'h264'])  # copied, not re-encoded
+
+    def frames(self, path):
+        return int(subprocess.run(['ffprobe', '-v', 'error', '-count_frames', '-select_streams', 'v', '-show_entries',
+                                   'stream=nb_read_frames', '-of', 'csv=p=0', path], capture_output=True, text=True).stdout)
+
+    def test_a_piece_that_is_cut_is_asked_for_again_and_nothing_is_missing(self):
+        piece = '/index2.ts'
+        self.stream.site.cuts[piece] = 1
+        self.addCleanup(self.stream.site.cuts.clear)
+        before = len(self.stream.site.paths)
+        dest = os.path.join(self.dir, 'x.mkv')
+        with mock.patch.object(hls, 'PIECE_WAIT_SECONDS', 0):
+            rt.download_hls(self.stream.base + '/index.m3u8', dest, headers={'Referer': RealStream.REFERER})
+        self.assertEqual(self.frames(dest), 120)
+        self.assertEqual(self.stream.site.paths[before:].count(piece), 2)
+
+    def test_a_piece_that_cannot_be_had_whole_fails_the_download(self):
+        self.stream.site.cuts['/index2.ts'] = 1000
+        self.addCleanup(self.stream.site.cuts.clear)
+        with mock.patch.object(hls, 'PIECE_WAIT_SECONDS', 0), mock.patch.object(hls, 'PIECE_TRIES', 2):
+            with mock.patch.object(hls, '_fetch_piece', side_effect=OSError('cut')):
+                with self.assertRaisesRegex(ValueError, 'a part of the stream'):
+                    rt.download_hls(self.stream.base + '/index.m3u8', os.path.join(self.dir, 'x.mkv'),
+                                    headers={'Referer': RealStream.REFERER})
+        self.assertEqual(os.listdir(self.dir), [])
+
+    def test_a_cut_piece_is_taken_up_where_it_stopped_and_given_up_after_the_tries(self):
+        headers = {'Referer': RealStream.REFERER}
+        whole = self.stream.site.routes['/index2.ts']
+        self.addCleanup(self.stream.site.cuts.clear)
+        with mock.patch.object(hls, 'PIECE_WAIT_SECONDS', 0):
+            self.stream.site.cuts['/index2.ts'] = 2
+            self.assertEqual(hls._fetch_piece(self.stream.base + '/index2.ts', headers), whole)
+            self.stream.site.cuts['/index2.ts'] = 1000
+            with self.assertRaises(OSError):
+                hls._fetch_piece(self.stream.base + '/index2.ts', headers)
 
     def test_the_real_ffmpeg_leaves_nothing_open(self):
         dest = os.path.join(self.dir, 'x.mkv')

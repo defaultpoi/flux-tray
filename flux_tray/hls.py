@@ -8,6 +8,7 @@ that appears under its final name only when it is complete.
 
 import contextlib
 import hashlib
+import http.client
 import http.server
 import os
 import re
@@ -143,34 +144,84 @@ def _whole_addresses(text, base_url):
     return '\n'.join(lines) + '\n'
 
 
-class _Served:
-    """`text` as a playlist at an address of this computer, until the block ends. ffmpeg is given this and not a file: it
-    sends the headers it is told on to the pieces only when the playlist itself came over HTTP."""
+PIECE_TRIES, PIECE_WAIT_SECONDS = 4, 1.0
 
-    def __init__(self, text):
-        body = text.encode()
-        path = f'/{secrets.token_urlsafe(16)}.m3u8'
+
+def _fetch_piece(url, headers):
+    """The bytes of one piece of a stream, whole. A connection that is cut is asked again, from the byte it stopped at
+    where the server can do that. OSError when it cannot be had whole."""
+    data = bytearray()
+    for attempt in range(PIECE_TRIES):
+        if attempt:
+            time.sleep(PIECE_WAIT_SECONDS * attempt)
+        wanted = {'Range': f'bytes={len(data)}-'} if data else {}
+        request = urllib.request.Request(url, headers={'User-Agent': DEFAULT_USER_AGENT, **headers, **wanted})
+        try:
+            with urllib.request.urlopen(request, timeout=PLAYLIST_TIMEOUT_SECONDS) as response:
+                if response.status != 206:  # the whole piece again
+                    data.clear()
+                length = response.headers.get('Content-Length')
+                received = 0
+                while chunk := response.read(65536):
+                    data += chunk
+                    received += len(chunk)
+            if length is None or received >= int(length):  # read(n) does not say that a connection ended early
+                return bytes(data)
+        except (OSError, http.client.HTTPException, ValueError):
+            pass
+    raise OSError('a piece of the stream was cut off')
+
+
+class _Served:
+    """The playlist `text` at an address of this computer, until the block ends. ffmpeg is given this and not a file: it
+    sends the headers it is told on to the pieces only when the playlist itself came over HTTP. The pieces are served
+    from here too (`_fetch_piece`): ffmpeg leaves out the rest of a piece whose connection is cut and reports success.
+    `lost` holds the pieces that could not be had."""
+
+    def __init__(self, text, headers):
+        token = secrets.token_urlsafe(16)
+        path = f'/{token}.m3u8'
+        pieces, lines = {}, []
+        ranges = '#EXT-X-BYTERANGE' in text  # parts of one big file: left to ffmpeg
+        for line in text.splitlines():
+            if line.strip() and not line.startswith('#') and not ranges:
+                name = f'/{token}-{len(pieces)}{os.path.splitext(urllib.parse.urlsplit(line).path)[1]}'
+                pieces[name], line = line, name
+            lines.append(line)
+        body = ('\n'.join(lines) + '\n').encode()
+        self.lost = lost = set()
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                if self.path != path:
+                if self.path == path:
+                    data, kind = body, 'application/vnd.apple.mpegurl'
+                elif self.path in pieces:
+                    try:
+                        data, kind = _fetch_piece(pieces[self.path], headers), 'application/octet-stream'
+                    except OSError:
+                        lost.add(self.path)
+                        self.send_error(502)
+                        return
+                    lost.discard(self.path)
+                else:
                     self.send_error(404)
                     return
                 self.send_response(200)
-                self.send_header('Content-Type', 'application/vnd.apple.mpegurl')
-                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Content-Type', kind)
+                self.send_header('Content-Length', str(len(data)))
                 self.end_headers()
-                self.wfile.write(body)
+                with contextlib.suppress(ConnectionError):  # ffmpeg was stopped
+                    self.wfile.write(data)
 
             def log_message(self, *_args):
                 pass
 
-        self.server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+        self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         self.address = f'http://127.0.0.1:{self.server.server_port}{path}'
 
     def __enter__(self):
         threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True).start()
-        return self.address
+        return self
 
     def __exit__(self, *_error):
         self.server.shutdown()
@@ -212,7 +263,7 @@ def _ffmpeg_error_text(lines):
     return (useful[-1] if useful else 'ffmpeg failed')[:300]
 
 
-def _run_ffmpeg(ffmpeg, url, dest, extension, headers, env, total, progress, cancelled, stall_seconds):
+def _run_ffmpeg(ffmpeg, url, dest, extension, headers, env, total, progress, cancelled, stall_seconds, lost=()):
     """The ffmpeg run of `download_hls`: copies the stream at `url` into dest + '.part' and renames it when it is whole."""
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     part = dest + '.part'
@@ -259,6 +310,8 @@ def _run_ffmpeg(ffmpeg, url, dest, extension, headers, env, total, progress, can
                 reported = int(seen[0])
                 progress(reported, int(total) if total else None)
         reader.join(timeout=5)
+        if lost:
+            raise ValueError('a part of the stream could not be downloaded')
         if proc.returncode != 0:
             raise ValueError(_ffmpeg_error_text(list(tail)))
         if not os.path.exists(part) or os.path.getsize(part) == 0:
@@ -307,10 +360,12 @@ def download_hls(url, dest, headers=None, progress=None, cancelled=None, stall_s
         raise DownloadCancelled()
 
     whole = _whole_addresses(text, url)  # ffmpeg is given what this program was answered, see local_copy
-    with _Served(whole) if whole else contextlib.nullcontext(url) as address:
+    with _Served(whole, headers) if whole else contextlib.nullcontext() as served:
+        address = served.address if served else url
         if whole:  # a proxy of the environment must not be asked for an address of this computer
             env['no_proxy'] = ','.join(p for p in (env.get('no_proxy'), '127.0.0.1') if p)
-        _run_ffmpeg(ffmpeg, address, dest, extension, headers, env, total, progress, cancelled, stall_seconds)
+        _run_ffmpeg(ffmpeg, address, dest, extension, headers, env, total, progress, cancelled, stall_seconds,
+                    served.lost if served else ())
     if progress and total:
         progress(int(total), int(total))
     return dest

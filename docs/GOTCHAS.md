@@ -42,6 +42,8 @@ Read before touching GTK threads, popups, mpv, ffmpeg, yt-dlp, feedparser or any
   owner's mpv log, 2026-12-24). `demuxer-lavf-o=reconnect=1,…` (`playback.STREAM_RETRY`) asks for the rest; it reaches the
   pieces because mpv reads the playlist from a file. Of two options of one `loadfile` entry with the same name mpv keeps
   the last, `-append` ones too. A local copy also needs `cache=yes`: mpv read 1 s ahead of it, not 95 s.
+- Saving has the same hole and `ffmpeg` exits 0; its CLI's `-reconnect` does not reach the pieces (6.1 and 9.1). So the
+  server of `hls._Served` fetches each piece itself (`_fetch_piece`) and the download fails when one cannot be had whole.
 - Mock-heavy UI tests are brittle, and most failures after feature work are stub
   fixtures (stubs borrow real methods: `class Stub: method = rt.FluxTray.method`).
   New logic gets pure tests; UI gets a few behaviour tests plus a real-GTK run.
