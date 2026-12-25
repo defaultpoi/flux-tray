@@ -405,6 +405,9 @@ class FollowingMixin:
             if title and title['type'] == 'movie':
                 self._library_film_watched(key)
         elif info.get('position') is not None:  # nothing seen means nothing to change
+            if counts_as_watched(percent, remaining):  # got to the end, and too little of it was played: the numbers say why
+                _log(f'library: an episode reached {percent:.0f}% and was not counted as watched: {played:.0f} s played of '
+                     f'{duration:.0f} s, started at {start or 0:.0f} s, stopped at {info["position"]:.0f} s')
             self.library.set_resume(key, episode_id, resume_point(info['position'], watched=False))
         clear_media_playing(key, episode_id)  # only if mpv has not gone on to another episode, which keeps its own mark
         GLib.idle_add(self._refresh_library_rows)

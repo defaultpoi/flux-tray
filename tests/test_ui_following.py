@@ -2485,6 +2485,13 @@ class TestPlayingFromTheSite(Episodes):
         self.assertIn(f'library: {name} S01E01 could not be played from its site: ValueError: '
                       'No server gave a stream (embed.example: HTTP 403; cdn.example: no stream)', self.logs)
 
+    def test_a_finished_episode_that_too_little_of_was_played_leaves_its_numbers_in_the_log(self):
+        first = self.store.next_unwatched(self.echo, 1)[0]['id']
+        self.app._on_library_played(self.echo, first, 99.0, 1.0, {'position': 2500.0, 'played': 60.0, 'duration': 2520.0})
+        self.assertIn('library: an episode reached 99% and was not counted as watched: 60 s played of 2520 s, '
+                      'started at 0 s, stopped at 2500 s', self.logs)
+        self.assertEqual(self.store.next_unwatched(self.echo, 1)[0]['id'], first)
+
     def test_an_error_that_can_report_has_its_report_written_to_a_file(self):
         class Reporting(ValueError):
             def report(self):
