@@ -11,6 +11,7 @@ import time
 
 from ..browsercatch import catch_stream
 from ..config import load_media_settings, tmdb_key
+from ..tmdb import read_season_names
 from ..constants import FAILED_SERVER_FILE
 from ..desktop import move_to_trash, primary_monitor_size
 from ..dlqueue import DownloadJob, DownloadQueue
@@ -22,12 +23,12 @@ from ..links import is_web_url
 from ..log import _log
 from ..mediafiles import clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files, resolve_files
 from ..playback import (
-    clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, mpv_append_stream, mpv_move_entry, mpv_playlist, mpv_remove_entry,
+    clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, mpv_append_stream, mpv_add_entries, mpv_entry_data, mpv_give_entry, mpv_load_script, mpv_move_entry, mpv_playlist, mpv_remove_entry,
     play_media_file, play_stream, playing_media_episode, resume_point, set_media_playing,
 )
 from ..providers import NoProvider, episode_rows, find_page, normalize_files, normalize_resolution, normalize_saved
 from ..screen import media_target_size, remember_screen_size
-from ..streamwindow import StreamSession, current_entry, entry_to_stand_before, plan_season
+from ..streamwindow import LISTED, StreamSession, current_entry, entry_to_stand_before, plan_season
 from ..tmdb import TmdbError, read_follow
 from ..watching import download_words, is_listed_in_watch, watch_row_view
 from .rows import describe_media_error
@@ -393,6 +394,10 @@ class FollowingMixin:
         goes to Seen. Otherwise the place is remembered for the next time. `session` is the one of the click that played it,
         which knows which episode each address or file that mpv went on to was."""
         info = info or {}
+        if session is not None and episode_id in session.skipped:  # the still screen that says why: no mark, no place
+            clear_media_playing(key, episode_id)
+            GLib.idle_add(self._refresh_library_rows)
+            return False
         played, duration = info.get('played'), info.get('duration')
         fraction = (played + (start or 0.0)) / duration if isinstance(played, (int, float)) and duration else None
         # An episode mpv could not load has no position: mpv goes on to the next entry by itself, which is not a *next*.
@@ -418,6 +423,8 @@ class FollowingMixin:
         seen): that counts as watching it. Going back to an earlier one, or to a file of another title, does not. The entry
         mpv went on to is an address or a file of the `session`."""
         if not went_on_to or session is None:
+            return False
+        if episode_id in session.skipped:  # it showed why it cannot be played: nothing of it was seen
             return False
         ids = [e['id'] for e in self.library.episodes(key)]
         later = session.episode_of(went_on_to)
@@ -550,8 +557,11 @@ class FollowingMixin:
         files = self._stream_files(kind, found, lambda text: self._stream_say(key, STREAM_STAGE_OF.get(text, 'looking')))
         start, stopped = episode['resume'], {}
         set_media_playing(key, episode_id)
-        said = self._play_files(files, self._library_play_title(key, episode), known=lambda address: session.add(address, episode_id),
-                                start=start, on_stopped=stopped.update, sleep_seconds=load_media_settings()['sleep'],
+        listed = session.listed(episode_id)
+        session.add(listed, episode_id)
+        session.given.add(listed)
+        said = self._play_files(files, self._stream_list_title(session, episode), known=lambda address: session.add(address, episode_id),
+                                listed_as=listed, start=start, on_stopped=stopped.update, sleep_seconds=load_media_settings()['sleep'],
                                 on_finished=lambda percent, remaining: GLib.idle_add(
                                     self._on_library_played, key, episode_id, percent, remaining, dict(stopped), start, session),
                                 follow=lambda new_path: self._follow_library_playback(key, session, new_path))
@@ -609,7 +619,10 @@ class FollowingMixin:
         another season is taken out. The list is read again before every step, so a *next* into another season meanwhile
         changes what is fetched. Does nothing when the click that made `session` is not the latest or when mpv plays
         something that is not the session's. (`ahead` and `behind` say what is downloaded and kept, not what is listed.)"""
-        tried = set()
+        if mpv_load_script():
+            self._stream_list_pass(session)
+            return
+        tried = set()  # an mpv without Lua: every episode is looked up before it is listed
         while session is self._library_session:
             entries = mpv_playlist()
             episodes = self.library.episodes(session.key)
@@ -625,6 +638,81 @@ class FollowingMixin:
             tried.add(wanted)
             if self._stream_append(session, next(e for e in episodes if e['id'] == wanted)) is None:
                 return  # mpv would not take it (it is gone), or another click took over: nothing more is asked of the site
+
+    def _stream_list_pass(self, session):
+        """The season is listed by name at once; a stream is looked up only for the entry mpv is on, the one after it and
+        the one before it, and told to mpv (`entries.lua`, which waits on an entry that has none yet)."""
+        while session is self._library_session:
+            entries = mpv_playlist()
+            episodes = self.library.episodes(session.key)
+            plan = plan_season(entries, session.addresses, episodes, set()) if entries is not None else None
+            if plan is None:
+                return
+            for address in plan['remove']:
+                mpv_remove_entry(address)
+            by_id = {e['id']: e for e in episodes}
+            if plan['missing']:
+                if not self._stream_list(session, [by_id[i] for i in plan['missing']], [e['id'] for e in episodes]):
+                    return
+                continue  # the list is read again
+            at = next(n for n, entry in enumerate(entries) if entry['current'])
+            near = [entries[n]['filename'] for n in (at, at + 1, at - 1) if 0 <= n < len(entries)]
+            wanted = next((a for a in near if a.startswith(LISTED) and a not in session.given and a in session.addresses), None)
+            if wanted is None:
+                return
+            data = self._stream_look_up(session, by_id[session.episode_of(wanted)])
+            if session is not self._library_session:
+                return
+            session.given.add(wanted)
+            if not mpv_give_entry(wanted, data):
+                return
+
+    def _stream_list(self, session, episodes, order):
+        """Puts these episodes in mpv's list, each at its place in `order`: the file of one that is on disk, else the
+        address it is listed under. False when mpv would not take them."""
+        entries = []
+        for episode in episodes:
+            address = episode['video'] if self._library_file_ready(episode) else session.listed(episode['id'])
+            session.add(address, episode['id'])
+            entries.append((address, self._stream_list_title(session, episode)))
+        if not mpv_add_entries(entries):
+            return False
+        for address, _title in entries:
+            later = entry_to_stand_before(mpv_playlist() or [], session.addresses, order, session.episode_of(address))
+            if later is not None:
+                mpv_move_entry(address, later)
+        return True
+
+    def _stream_list_title(self, session, episode):
+        """The title of an episode in mpv's list, with TMDb's name for it where there is one, else the site's."""
+        season, token = episode.get('season'), tmdb_key()
+        kind, _, number = session.key.partition(':')
+        if season is not None and season not in session.names:
+            session.names[season] = {}
+            if token and kind == 'tv' and number.isdigit():
+                try:
+                    session.names[season] = read_season_names(token, number, season)
+                except Exception as error:  # the site's names do
+                    _log(f'library: TMDb did not give the episode names: {type(error).__name__}')
+        name = session.names.get(season, {}).get(episode.get('episode'))
+        return self._library_play_title(session.key, {**episode, 'title': name} if name else episode)
+
+    def _stream_look_up(self, session, episode):
+        """What mpv is told for a listed episode: its stream, or why there is none ({'why'}; the id is then skipped, so
+        that the screen that says so is never counted as watching it)."""
+        session.skipped.discard(episode['id'])
+        try:
+            kind, found = self._replay_resolve(episode)
+            if kind != 'browser' and is_web_url(found['video']['url']):
+                headers = found['video'].get('headers')
+                address = local_copy(variant_to_play(found['video']['url'], headers, media_target_size()), headers)
+                return mpv_entry_data(address, self._stream_list_title(session, episode), headers, found['subs'])
+            why = 'This episode needs a browser window: open it from the app'
+        except Exception as error:
+            _log(f'library: an episode could not be put in the stream playlist: {type(error).__name__}')
+            why = 'This episode could not be had from the site: open it from the app'
+        session.skipped.add(episode['id'])
+        return {'why': why}
 
     def _stream_append(self, session, episode):
         """Puts one episode into mpv's playlist, at its place in watching order, under its title: its file when it is on disk, else what its provider gives,

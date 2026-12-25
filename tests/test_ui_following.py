@@ -2297,6 +2297,7 @@ class TestPlayingFromTheSite(Episodes):
         super().setUp()
         self.resolved, self.gate = [], None
         self.play = self.patch('play_stream', mock.Mock(return_value=True))
+        self.patch('read_season_names', mock.Mock(return_value={}))  # (no test asks TMDb)
         self.patch('variant_to_play', mock.Mock(side_effect=lambda url, headers=None, screen=None: url))
         self.addCleanup(rt.clear_media_playing, self.echo, self.ident(1))
         self.addCleanup(rt.clear_media_playing, self.echo, self.ident(2))
@@ -2705,6 +2706,9 @@ class StreamWindowCase(FollowingCase):
 
     def setUp(self):
         super().setUp()
+        names = mock.patch.object(rt, 'read_season_names', return_value={})  # (no test asks TMDb)
+        names.start()
+        self.addCleanup(names.stop)
         self.settings.update(ahead=2, behind=1)
         self.echo = self.track('tv', 5, 'Echo')
         self.film = self.track('movie', 4, 'Delta')
@@ -3055,6 +3059,62 @@ class TestTheStreamWindow(StreamWindowCase):
 
 
 @unittest.skipUnless(shutil.which('mpv') and shutil.which('ffmpeg'), 'mpv and ffmpeg are not installed')
+class TestTheSeasonListedByName(TestTheStreamWindow):
+    """With an mpv that can list an entry before its stream is known (`entries.lua`): the whole season is listed at once,
+    and only what is next to the episode that plays is looked up."""
+
+    def setUp(self):
+        if not any(word in self._testMethodName for word in ('listed_and_only', 'going_on_looks', 'stays_listed_says')):
+            self.skipTest('run by TestTheStreamWindow')
+        super().setUp()
+        self.listed, self.told = [], {}
+        for name, value in (('mpv_load_script', mock.Mock(return_value=True)), ('mpv_add_entries', self.add_entries),
+                            ('mpv_give_entry', self.give), ('tmdb_key', mock.Mock(return_value='key')),
+                            ('read_season_names', mock.Mock(side_effect=lambda token, tmdb_id, season: {2: f'Tmdb {season}.2'}))):
+            patcher = mock.patch.object(rt, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def add_entries(self, entries):
+        self.listed += entries
+        self.mpv.entries += [address for address, _title in entries]
+        return True
+
+    def give(self, address, data):
+        self.told[address] = data
+        return True
+
+    def address_of(self, season, number):
+        return self.session().listed(self.ident(season, number))
+
+    def test_the_season_is_listed_and_only_the_next_episode_is_looked_up(self):
+        self.click()
+        order = [(1, 1), (1, 2), (1, 3), (1, 4), (2, 1)]
+        self.assertEqual(self.mpv.entries[1:], [self.address_of(*n) for n in order[1:]])
+        self.assertEqual(self.resolved, [self.ident(1, 1), self.ident(1, 2)])
+        self.assertEqual(self.told[self.address_of(1, 2)]['url'], self.address(1, 2))
+        titles = [title for _address, title in self.listed]
+        self.assertIn('Tmdb 1.2', titles[0])
+        self.assertIn('Name 13', titles[1])  # (TMDb has no name for it: the site's)
+
+    def test_going_on_looks_up_what_is_then_next_and_nothing_twice(self):
+        self.click()
+        self.go_to(1)
+        self.assertEqual(self.resolved, [self.ident(1, n) for n in (1, 2, 3)])
+        self.go_to(3)  # a jump: that one first, then what is on each side of it
+        self.assertEqual(self.resolved[3:], [self.ident(1, 4), self.ident(2, 1)])
+        self.assertEqual(len(self.resolved), len(set(self.resolved)))
+
+    def test_one_that_cannot_be_had_stays_listed_says_why_and_is_never_counted(self):
+        self.browser = {self.ident(1, 2)}
+        self.click()
+        self.assertEqual(len(self.mpv.entries), 5)
+        self.assertIn('browser window', self.told[self.address_of(1, 2)]['why'])
+        self.go_to(1, position=0.0, duration=None, played=0.0)
+        self.go_to(2, position=0.0, duration=None, played=0.0)
+        self.assertFalse(self.watched(1, 2))
+
+
 class TestTheStreamWindowInARealMpv(FollowingCase):
     """M3 with nothing mocked but the provider and the clock of the watcher: a click puts the season in a real mpv, served only
     to the right headers, and as the owner goes on (`playlist-next`) the row and the marks follow; a *previous* changes nothing."""

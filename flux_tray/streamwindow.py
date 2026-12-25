@@ -3,6 +3,9 @@ which episode of the title that was clicked, and what the window of `ahead` and 
 `ui/following.py` runs it (it asks the provider for the episodes and `playback.py` puts them in mpv)."""
 
 import threading
+import uuid
+
+LISTED = 'flux://'  # an entry listed by name, whose stream is looked up when mpv comes near it (entries.lua)
 
 
 class StreamSession:
@@ -13,9 +16,16 @@ class StreamSession:
         self.key = key
         self.addresses = {}  # the address or file path mpv was given -> the id of the episode it plays (not the provider's: the version picked for the screen)
         self.skipped = set()  # ids of episodes left out of the list: a browser window was asked for, or the provider failed; not asked again by this session
+        self.token = uuid.uuid4().hex[:12]
+        self.given = set()  # listed addresses whose stream (or why there is none) mpv has been told
+        self.names = {}  # season -> {episode number: TMDb's name for it}
         self.lock = threading.Lock()  # guards the two flags below
         self.running = False  # a thread is making the window
         self.again = False  # the window was asked for again while it was being made
+
+    def listed(self, episode_id):
+        """The address an episode is listed under before its stream is known: the same each time it is asked."""
+        return f'{LISTED}{self.token}/{uuid.uuid5(uuid.NAMESPACE_URL, str(episode_id)).hex[:12]}'
 
     def add(self, address, episode_id):
         self.addresses[address] = episode_id
