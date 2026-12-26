@@ -986,6 +986,22 @@ class TestWhenToAskAgain(unittest.TestCase):
         show = {**film, 'type': 'tv', 'status': 'Returning Series'}
         self.assertFalse(rt.look_due({**show, 'looked': now - 3600 * 6}, '2026-12-05', now, interval, listed=0))  # a show: a day
 
+    def test_an_ended_show_that_lacks_an_episode_or_subtitles_is_looked_at_like_a_running_one(self):
+        now, interval = 1_000_000.0, 3600
+        show = {'type': 'tv', 'page': 'https://site/x', 'status': 'Ended', 'next_air': '', 'seasons': [[1, 8]]}
+
+        def due(ago, listed, **more):
+            return rt.look_due({**show, 'looked': now - ago, **more}, '2026-12-05', now, interval, listed=listed)
+
+        self.assertFalse(due(rt.DAY - 60, 7))
+        self.assertTrue(due(rt.DAY, 7))
+        self.assertFalse(due(rt.DAY, 8))  # all there: a week
+        self.assertTrue(due(rt.WEEK, 8))
+        self.assertFalse(due(rt.DAY, None))  # not known: as before
+        self.assertFalse(due(rt.DAY, 7, seasons=[]))  # TMDb counts nothing: as before
+        self.assertTrue(due(6 * 3600, 7, no_subs=1))
+        self.assertFalse(due(6 * 3600 - 60, 7, no_subs=1))
+
     def test_a_title_that_is_not_out_yet_is_not_looked_for(self):
         self.assertFalse(rt.is_released('2026-12-16', '2026-12-05'))
         self.assertTrue(rt.is_released('2026-12-05', '2026-12-05'))

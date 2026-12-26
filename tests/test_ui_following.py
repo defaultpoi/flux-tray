@@ -193,6 +193,17 @@ class TestFollowing(FollowingCase):
         self.follow()
         self.assertEqual([a for a in self.registry.asked if a[0] == 'list'].__len__(), 2)
 
+    def test_the_last_episode_of_a_show_tmdb_already_calls_ended_is_read_within_a_day(self):
+        self.read_follow.return_value = self.info(status='Ended', seasons=[[1, 4]])
+        special = site_episode(0, 1)  # not in TMDb's count, so it does not stand in for the missing episode
+        first = [site_episode(1, n) for n in (1, 2, 3)]
+        self.registry.add('one', {'Echo': ECHO_PAGE}, {ECHO_PAGE: ('Echo', [special] + first)})
+        self.follow()
+        self.registry.add('one', {'Echo': ECHO_PAGE}, {ECHO_PAGE: ('Echo', [special] + first + [site_episode(1, 4)])})
+        self.store.set_looked(self.echo, time.time() - rt.DAY - 60)
+        self.follow()
+        self.assertEqual(self.store.counts(self.echo), (5, 1, 5))
+
     def test_near_the_air_date_it_is_read_at_every_check(self):
         self.read_follow.return_value = self.info(next_air=rt.today())
         self.follow()

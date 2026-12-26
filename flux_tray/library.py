@@ -484,7 +484,9 @@ def look_wait(status, next_air, today_, interval, no_copy=False):
 def look_due(follow, today_, now, interval, listed=None):
     """True when a site is to be asked for a tracked title: where it is not found yet, at every check; where it is, by
     `look_wait`. `follow` is the title's `lib_follow` row as a dict (None before it has one), `listed` how many episodes
-    a site lists for it (a film with none is one the site has no HD copy of yet; None when not known)."""
+    a site lists for it (a film with none is one the site has no HD copy of yet; a show's specials are not
+    counted; None when not known). A show that has ended and lacks episodes TMDb counts, or subtitles, is asked for like
+    a running one: TMDb can call it ended before its last episode is out."""
     follow = follow or {}
     looked = follow.get('looked')
     if looked is None or looked > now:
@@ -492,7 +494,12 @@ def look_due(follow, today_, now, interval, listed=None):
     if not follow.get('page'):
         return now - looked >= interval
     no_copy = bool(follow.get('no_subs')) or follow.get('type') == 'movie' and listed == 0
-    return now - looked >= look_wait(follow.get('status') or '', follow.get('next_air') or '', today_, interval, no_copy)
+    status = follow.get('status') or ''
+    if status in ENDED and follow.get('type') != 'movie':
+        total = sum(count for _season, count in follow.get('seasons') or ())
+        if follow.get('no_subs') or listed is not None and listed < total:
+            status = ''
+    return now - looked >= look_wait(status, follow.get('next_air') or '', today_, interval, no_copy)
 
 
 def is_before(season, episode, start):
