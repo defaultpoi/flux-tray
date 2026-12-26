@@ -17,9 +17,9 @@ from ..desktop import move_to_trash, primary_monitor_size
 from ..dlqueue import DownloadJob, DownloadQueue
 from ..fileutil import remove_empty_dirs, write_atomic
 from ..gi_env import Gdk, GLib, Gtk, Pango
-from ..hls import DownloadCancelled, local_copy, variant_to_play
+from ..hls import DownloadCancelled, local_copy, variant_to_play, PLACEHOLDER_SECONDS, stream_seconds
 from ..library import follow_due, is_released, look_due, preview_episode, today
-from ..links import is_web_url
+from ..links import is_web_url, open_link
 from ..log import _log
 from ..mediafiles import clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files, resolve_files
 from ..playback import (
@@ -324,18 +324,23 @@ class FollowingMixin:
         A cancel closes the window and is no failure."""
         try:
             caught = catch_stream(request, cancelled=control.cancelled, state=lambda stage: control.set(browser=stage))
+            files = self._files_of_caught_stream(caught, request)
         except ValueError:
             if not control.cancelled():
                 self._library_by_hand.add((key, episode_id))
             raise
         finally:
             control.set(browser=None)
-        return self._files_of_caught_stream(caught, request)
+        return files
 
     @staticmethod
     def _files_of_caught_stream(caught, request):
         """What `normalize_files` makes of the stream a window caught: its headers, the provider's `ext` and its subtitles."""
         video = {'url': caught['url'], 'headers': caught['headers']}
+        seconds = stream_seconds(video['url'], video['headers'], media_target_size())
+        if 0 < seconds < PLACEHOLDER_SECONDS:  # its "open this in a regular browser" still: not to be saved or counted
+            raise ValueError(f'The player refused: it sent a {seconds:.0f} second clip instead of the video. '
+                             'Right-click the row to open it in your browser')
         if 'ext' in request:  # what the provider says its streams are saved as, as for a stream it gives itself
             video['ext'] = request['ext']
         return normalize_files({'video': video, 'subs': request['subs']})
@@ -1070,11 +1075,32 @@ class FollowingMixin:
             undo.set_tooltip_text(f'Puts "{shown}" back as not watched.')
             undo.connect('clicked', self._library_menu_unwatch, popover, key, last['id'])
             box.pack_start(undo, False, False, 0)
+        page = self._library_episode_page(key)
+        if page:
+            browser = Gtk.Button(label='Open in browser')
+            browser.set_tooltip_text("Opens the episode's page on its site in your web browser.")
+            browser.connect('clicked', self._library_menu_browser, popover, page)
+            box.pack_start(browser, False, False, 0)
         stop = Gtk.Button(label='Stop tracking')
         stop.set_tooltip_text('Puts the title in Seen. Downloaded files stay on disk.')
         stop.connect('clicked', self._library_menu_stop, popover, key)
         box.pack_start(stop, False, False, 0)
         return box
+
+    def _library_episode_page(self, key):
+        """The web page of the episode the row would play, where its provider plays from pages; else None."""
+        episode = self._library_to_play(key) or self.library.last_watched(key)
+        try:
+            if not episode or not self.media_registry.provider_of(episode).resolve:
+                return None
+        except Exception:  # its plugin is not there
+            return None
+        page = episode.get('ref') or episode.get('url')
+        return page if isinstance(page, str) and is_web_url(page) else None
+
+    def _library_menu_browser(self, _button, popover, page):
+        popover.popdown()
+        open_link(page)
 
     def show_library_menu(self, row, event):
         """Popover on a Watch row (right-click)."""

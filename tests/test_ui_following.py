@@ -2492,6 +2492,13 @@ class TestPlayingFromTheSite(Episodes):
                       'started at 0 s, stopped at 2500 s', self.logs)
         self.assertEqual(self.store.next_unwatched(self.echo, 1)[0]['id'], first)
 
+    def test_the_menu_offers_the_episodes_page_in_the_browser(self):
+        page = self.stub._library_episode_page(self.echo)
+        self.assertEqual(page, site_episode(1, 1)['ref'])
+        opened = self.patch('open_link', mock.Mock())
+        self.stub._library_menu_browser(None, mock.Mock(), page)
+        opened.assert_called_once_with(page)
+
     def test_an_error_that_can_report_has_its_report_written_to_a_file(self):
         class Reporting(ValueError):
             def report(self):
@@ -3056,6 +3063,20 @@ class TestTheStreamWindow(StreamWindowCase):
         self.assertFalse(self.session().running)
         self.assertTrue(any('the stream playlist could not be kept: RuntimeError' in line for line in self.logs))
         self.assertFalse(any('secret.example' in line for line in self.logs))
+
+
+class TestAPlayerThatSendsAPlaceholder(unittest.TestCase):
+    CAUGHT = {'url': 'https://cdn.example/x.m3u8', 'headers': {}}
+
+    def test_a_clip_of_a_minute_is_refused_and_a_whole_or_unknown_length_is_not(self):
+        owner = rt.FollowingMixin
+        for seconds, refused in ((60.0, True), (2400.0, False), (0, False)):
+            with mock.patch.object(rt, 'stream_seconds', return_value=seconds):
+                if refused:
+                    with self.assertRaisesRegex(ValueError, 'refused'):
+                        owner._files_of_caught_stream(self.CAUGHT, {'subs': []})
+                else:
+                    self.assertEqual(owner._files_of_caught_stream(self.CAUGHT, {'subs': []})['video']['url'], self.CAUGHT['url'])
 
 
 class TestTheSeasonListedByName(TestTheStreamWindow):

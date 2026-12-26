@@ -238,6 +238,17 @@ def playlist_seconds(text):
     return sum(float(m) for m in _EXTINF_RE.findall(text))
 
 
+PLACEHOLDER_SECONDS = 120  # what a player sends in place of a video is shorter than this
+
+
+def stream_seconds(url, headers=None, screen=None):
+    """The length of the stream at `url`, of the version `screen` would get; 0 when it cannot be told."""
+    try:
+        return playlist_seconds(_fetch_text(variant_to_play(url, headers, screen), dict(headers or {})))
+    except Exception:  # whatever is wrong with it, playing it will say
+        return 0
+
+
 def _fetch_text(url, headers):
     if not is_web_url(url):  # urllib would also read file: and ftp: addresses, and a master playlist may name any
         raise ValueError('only http and https playlists are downloaded')
