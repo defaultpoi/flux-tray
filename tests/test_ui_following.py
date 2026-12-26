@@ -3140,6 +3140,9 @@ class TestTheStreamWindowInARealMpv(FollowingCase):
         super().setUp()
         test_playback.TestPlayStreamInARealMpv.setUp(self)  # the mpv, the socket, the requests the server has seen
         self.settings.update(ahead=2, behind=1)
+        names = mock.patch.object(rt, 'read_season_names', return_value={})  # (no test asks TMDb)
+        names.start()
+        self.addCleanup(names.stop)
         self.echo = self.track('tv', 5, 'Echo')
         headers = {'Referer': self.REFERER, 'User-Agent': self.AGENT, 'X-Token': self.TOKEN}
         self.asked = []
@@ -3188,6 +3191,18 @@ class TestTheStreamWindowInARealMpv(FollowingCase):
     def entries(self):
         return [entry['filename'] for entry in rt.mpv_playlist() or []]
 
+    def listed(self):
+        """The numbers of the episodes in mpv's list, in its order: whether an entry is listed by name (an mpv with Lua), by
+        the address of its stream or by its file."""
+        session = self.stub._library_session
+        found = [session.episode_of(address) for address in self.entries()] if session else []
+        return [int(i.rsplit('e', 1)[1]) for i in found if i]
+
+    def looked_up(self, by_name, at_once):
+        """The episodes the site was asked for: with entries listed by name only those next to what played, else all."""
+        numbers = by_name if rt._mpv_get_properties(['user-data/flux']).get('user-data/flux') else at_once
+        return [self.ident(n) for n in numbers]
+
     def pump(self, condition, timeout=20):
         """What the watcher and the window hand to the main loop is run here until `condition` holds."""
         end = time.time() + timeout
@@ -3213,14 +3228,14 @@ class TestTheStreamWindowInARealMpv(FollowingCase):
         for number in (1, 2):
             self.store.mark_watched(self.echo, self.ident(number), 1.0)
         self.stub.on_library_row_clicked(self.echo)
-        season = [self.address(n) for n in range(1, 7)]
-        self.assertTrue(self.pump(lambda: self.entries() == season), (self.entries(), self.logs))
+        season = list(range(1, 7))
+        self.assertTrue(self.pump(lambda: self.listed() == season), (self.entries(), self.logs))
         self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E03 Name 3'), 8), self.requests)
         self.assertEqual(self.property('playlist-pos'), 2)  # (the two before it were moved there, under what plays)
         self.press('playlist-next')
         self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E04 Name 4'), 8), self.requests)
         self.assertTrue(self.pump(lambda: self.watched(3)), self.logs)
-        self.assertEqual(self.entries(), season)
+        self.assertEqual(self.listed(), season)
         for path, headers in self.requests:  # every entry's playlist and segments, asked the way the site wants
             self.assertEqual((headers.get('Referer'), headers.get('User-Agent'), headers.get('X-Token')), (self.REFERER, self.AGENT, self.TOKEN), path)
 
@@ -3230,24 +3245,25 @@ class TestTheStreamWindowInARealMpv(FollowingCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.stub.on_library_row_clicked(self.echo)
-        season = [self.address(n) for n in range(1, 7)]
-        self.assertTrue(self.pump(lambda: self.entries() == season), (self.entries(), self.logs))
+        season = list(range(1, 7))
+        self.assertTrue(self.pump(lambda: self.listed() == season), (self.entries(), self.logs))
         self.press('playlist-next')
         self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E02 Name 2'), 8), self.requests)
         self.assertTrue(self.pump(lambda: self.watched(1)), self.logs)
         self.press('playlist-next')
         self.assertTrue(wait_until(lambda: (self.property_or_none('time-pos') or 0) >= 1.5 and self.property_or_none('media-title') == 'Echo \u00b7 S01E03 Name 3', 8))
+        self.assertTrue(self.pump(lambda: len(self.asked) >= len(self.looked_up(range(1, 5), range(1, 7)))), self.logs)
         self.press('playlist-prev')
         self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E02 Name 2'), 8), self.requests)
         self.assertTrue(self.pump(lambda: not self.watched(3) and self.store.episode(self.echo, self.ident(3))['resume'] is not None), self.logs)
         time.sleep(1.0)  # (a window that wrongly made itself again would have done it by now)
         self.run_idle()
-        self.assertEqual(self.entries(), season)
-        self.assertEqual(self.asked, [self.ident(n) for n in range(1, 7)])
+        self.assertEqual(self.listed(), season)
+        self.assertEqual(self.asked, self.looked_up(range(1, 5), range(1, 7)))
         self.assertTrue(self.watched(2))  # (watched when it was left for the third: playing it again changes nothing)
         self.press('playlist-next')  # forward again: the third is followed once more
         self.assertTrue(self.pump(lambda: rt.playing_media_episode(self.echo) == self.ident(3)), self.logs)
-        self.assertEqual(self.entries(), season)
+        self.assertEqual(self.listed(), season)
 
     def test_a_list_of_files_and_streams_is_followed_from_one_kind_to_the_other(self):
         paths = {}
@@ -3257,8 +3273,9 @@ class TestTheStreamWindowInARealMpv(FollowingCase):
                             paths[number]], check=True)
             self.store.set_file(self.echo, self.ident(number), paths[number])
         self.stub.on_library_row_clicked(self.echo)
-        season = [paths[1], self.address(2), paths[3]] + [self.address(n) for n in (4, 5, 6)]
-        self.assertTrue(self.pump(lambda: self.entries() == season), (self.entries(), self.logs))
+        season = list(range(1, 7))
+        self.assertTrue(self.pump(lambda: self.listed() == season), (self.entries(), self.logs))
+        self.assertEqual([self.entries()[0], self.entries()[2]], [paths[1], paths[3]])
         self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E01 Name 1'), 8))
         self.press('playlist-next')  # from a file to a stream
         self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E02 Name 2'), 8), self.requests)
@@ -3266,13 +3283,13 @@ class TestTheStreamWindowInARealMpv(FollowingCase):
         self.press('playlist-next')  # and from a stream to a file
         self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E03 Name 3'), 8))
         self.assertTrue(self.pump(lambda: self.watched(2)), self.logs)
-        self.assertEqual(self.entries(), season)
-        self.assertEqual(self.asked, [self.ident(n) for n in (2, 4, 5, 6)])  # the site is not asked about a saved one
+        self.assertEqual(self.listed(), season)
+        self.assertEqual(self.asked, self.looked_up((2, 4), (2, 4, 5, 6)))  # the site is not asked about a saved one
 
     def test_a_click_while_another_title_plays_replaces_the_whole_list_and_the_old_window_stops(self):
         self.stub.on_library_row_clicked(self.echo)
-        self.assertTrue(self.pump(lambda: len(self.entries()) == 6))
+        self.assertTrue(self.pump(lambda: self.listed() == list(range(1, 7))))
         self.pump(lambda: False, 0.5)  # (the click is over: the title can be clicked again)
         self.stub.on_library_row_clicked(self.echo)
-        self.assertTrue(self.pump(lambda: self.entries() == [self.address(n) for n in range(1, 7)] and self.asked.count(self.ident(1)) == 2))
+        self.assertTrue(self.pump(lambda: self.listed() == list(range(1, 7)) and self.asked.count(self.ident(1)) == 2))
         self.assertEqual(self.property('playlist-count'), 6)  # (not twelve: the second click started the list again)

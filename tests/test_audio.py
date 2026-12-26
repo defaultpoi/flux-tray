@@ -149,7 +149,7 @@ class TestWithTheRealMpv(unittest.TestCase):
 
     def test_a_shuffled_playlist_starts_with_the_track_that_was_clicked(self):
         rt.play(self.songs, start=2, shuffle=True)
-        status = self.until(lambda: (s := rt.player_status()) and s['count'] == 3 and s)
+        status = self.until(lambda: (s := rt.player_status()) and s['count'] == 3 and s['duration'] and s)  # (the track is loaded)
         self.assertEqual((status['title'], status['count']), ('Band - Song 2', 3))
 
     def test_a_playlist_that_ends_leaves_the_player_idle_and_one_that_is_looped_goes_round(self):

@@ -674,7 +674,10 @@ class FollowingMixin:
         for episode in episodes:
             address = episode['video'] if self._library_file_ready(episode) else session.listed(episode['id'])
             session.add(address, episode['id'])
-            entries.append((address, self._stream_list_title(session, episode)))
+            title = self._stream_list_title(session, episode)
+            entries.append((address, title))
+            if not address.startswith(LISTED):  # a saved file: mpv would else keep the title of what was clicked
+                mpv_give_entry(address, {'url': address, 'options': {'force-media-title': title}})
         if not mpv_add_entries(entries):
             return False
         for address, _title in entries:
@@ -712,7 +715,7 @@ class FollowingMixin:
             _log(f'library: an episode could not be put in the stream playlist: {type(error).__name__}')
             why = 'This episode could not be had from the site: open it from the app'
         session.skipped.add(episode['id'])
-        return {'why': why}
+        return {'why': why, 'options': {'force-media-title': self._stream_list_title(session, episode)}}
 
     def _stream_append(self, session, episode):
         """Puts one episode into mpv's playlist, at its place in watching order, under its title: its file when it is on disk, else what its provider gives,

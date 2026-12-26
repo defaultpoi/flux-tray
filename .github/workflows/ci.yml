@@ -12,7 +12,20 @@ jobs:
       - name: System libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb gir1.2-gtk-3.0 libgirepository1.0-dev libcairo2-dev pkg-config gcc ffmpeg
+          sudo apt-get install -y xvfb gir1.2-gtk-3.0 libgirepository1.0-dev libcairo2-dev pkg-config gcc ffmpeg meson ninja-build
+      - name: mpv 0.42 with Lua, as built before
+        id: mpv
+        uses: actions/cache@v4
+        with:
+          path: ~/mpv042
+          key: mpv-${{ runner.os }}-${{ hashFiles('tools/build-mpv.sh') }}
+      - name: Build mpv 0.42 with Lua
+        if: steps.mpv.outputs.cache-hit != 'true'
+        run: tools/build-mpv.sh ~/mpv042
+      - name: Put that mpv on PATH
+        run: |
+          echo "$HOME/mpv042/bin" >> "$GITHUB_PATH"
+          "$HOME/mpv042/bin/mpv" --version
       - name: Python ${{ matrix.python }} with PyGObject
         run: |
           pipx install uv

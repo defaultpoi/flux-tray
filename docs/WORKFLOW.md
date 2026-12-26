@@ -12,15 +12,15 @@ the sandbox, the whole script took about 40 s. It needs the system libraries, wh
 apt-get update && apt-get install -y xvfb gir1.2-gtk-3.0 libgirepository1.0-dev libcairo2-dev pkg-config gcc ffmpeg openbox xdotool imagemagick
 ```
 
-The one mpv the app supports is 0.42; the sandbox's apt mpv is older, so mpv comes from conda-forge (no root needed) and goes first on the `PATH`:
+The one mpv the app supports is 0.42, with Lua (`entries.lua` needs it). The sandbox's apt mpv is older and conda-forge's has
+no Lua, so it is built with the script CI uses (about two minutes; `meson ninja-build` from apt first) and goes first on the `PATH`:
 
 ```
-python3 -c "import urllib.request,tarfile,io;tarfile.open(fileobj=io.BytesIO(urllib.request.urlopen('https://conda.anaconda.org/conda-forge/linux-64/micromamba-2.10.0-0.tar.bz2').read()),mode='r:bz2').extract('bin/micromamba','/tmp/mm')"
-chmod +x /tmp/mm/bin/micromamba && MAMBA_ROOT_PREFIX=/tmp/mamba /tmp/mm/bin/micromamba create -y -q -p /tmp/mpv-env -c conda-forge --override-channels mpv=0.42
-export PATH=/tmp/mpv-env/bin:$PATH   # then: mpv --version says 0.42.0
+apt-get install -y meson ninja-build && tools/build-mpv.sh /tmp/mpv042
+export PATH=/tmp/mpv042/bin:$PATH   # then: mpv --version says 0.42.0
 ```
 
-(`micromamba-2.10.0-0` was the newest on 2026-12-17; the python in `.venv` is still `uv`'s 3.14, with GTK from apt as CI has it.)
+(`uv`'s 3.14 is still the python in `.venv`, with GTK from apt as CI has it.)
 
 A tool call is cut off after five minutes, and a background job started inside one is killed when the call ends. Start a long job
 detached and poll it in short calls: `(setsid nohup tools/check.sh setup >/tmp/setup.log 2>&1 &)`.
