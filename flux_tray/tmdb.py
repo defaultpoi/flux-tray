@@ -71,14 +71,6 @@ def tmdb_get(base, path, token, **params):
         raise TmdbError('TMDb did not answer with JSON') from error
 
 
-def read_season_names(token, tmdb_id, season):
-    """{episode number: name} of one season of a show; empty where TMDb has none."""
-    data = tmdb_get(TMDB_V3, f'/tv/{int(tmdb_id)}/season/{int(season)}', token)
-    episodes = data.get('episodes') if isinstance(data, dict) else None
-    return {e['episode_number']: ' '.join(e['name'].split())[:200] for e in episodes or ()
-            if isinstance(e, dict) and isinstance(e.get('episode_number'), int) and isinstance(e.get('name'), str)}
-
-
 # ---- what TMDb says of a title, made safe to keep --------------------------
 
 def title_key(kind, tmdb_id):

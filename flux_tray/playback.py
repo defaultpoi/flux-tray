@@ -7,7 +7,6 @@ import re
 import shutil
 import socket
 import subprocess
-import tempfile
 import threading
 import time as time_module
 import webbrowser
@@ -324,84 +323,8 @@ def _only_as_a_stream(url, ytdl):
     return ['demuxer=lavf', retry] + (['cache=yes'] if is_local_copy(url) else [])
 
 
-ENTRIES_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'entries.lua')
-
-
-def mpv_load_script():
-    """Loads `entries.lua` into the running shared mpv, once: with it an entry of the playlist can be listed by name before
-    its address is known. False when mpv is not reachable or was built without Lua."""
-    for attempt in range(20):
-        values = _mpv_get_properties(['user-data/flux'])
-        if values is None:
-            return False
-        if values.get('user-data/flux'):
-            return True
-        if attempt == 0 and not _mpv_ipc([['load-script', ENTRIES_SCRIPT]]):
-            return False
-        time_module.sleep(0.05)
-    return False
-
-
-def mpv_entry_data(url, title, headers=None, subs=(), stop_at_end=True, start=None):
-    """What `entries.lua` plays a listed entry from: the address and the options `play_stream` would give it."""
-    options = {'force-media-title': title, **({'keep-open': 'always'} if stop_at_end else {}),
-               **({'start': f'{start:.1f}'} if start else {})}
-    for item in mpv_stream_options(headers, subs) + _only_as_a_stream(url, None):
-        name, value = item.split('=', 1)
-        value = re.sub(r'^%\d+%', '', value)
-        if name.endswith('-append'):
-            options.setdefault(name[:-len('-append')], []).append(value)
-        else:
-            options[name] = value
-    if is_local_copy(url):
-        # mpv lets a file that was named in a list reach no network; this one is the app's own copy of a site's playlist
-        lavf = dict(pair.split('=', 1) for pair in options.get('demuxer-lavf-o', '').split(',') if pair)
-        options['demuxer-lavf-o'] = {**lavf, 'protocol_whitelist': 'file,crypto,data,http,https,tcp,tls,httpproxy'}
-    return {'url': url, 'options': options}
-
-
-def mpv_give_entry(address, data):
-    """Says to `entries.lua` what the listed entry `address` plays ({'url', 'options'}), or why it cannot ({'why'})."""
-    return _mpv_ipc([['script-message', 'flux-entry', address, json.dumps(data)]])
-
-
-def mpv_add_entries(entries):
-    """Appends [(address, title)] to the shared mpv's playlist, each listed under its title (`loadlist`: a title given to
-    `loadfile` is not shown in the list). True when mpv took them."""
-    text = '#EXTM3U\n' + ''.join(f'#EXTINF:-1,{" ".join(title.split())}\n{address}\n' for address, title in entries)
-    try:
-        with tempfile.NamedTemporaryFile('w', encoding='utf-8', suffix='.m3u') as listing:
-            listing.write(text)
-            listing.flush()
-            return _mpv_ipc([['loadlist', listing.name, 'append']])
-    except OSError:
-        return False
-
-
-def mpv_play_entry(address, title):
-    """Replaces the playlist with this one entry and plays it. It is appended, played and the rest cleared, in that order:
-    after `loadlist replace`, the end of what was playing leaves mpv on nothing."""
-    if not mpv_add_entries([(address, title)]):
-        return False
-    names = [entry['filename'] for entry in mpv_playlist() or ()]
-    return (address in names and _mpv_ipc([['playlist-play-index', len(names) - 1 - names[::-1].index(address)]])
-            and _mpv_ipc([['playlist-clear']]))
-
-
-def _play_listed(address, title, data, endings):
-    """As `_load_in_mpv`, for an entry listed by name (`mpv_load_script` has said this mpv can)."""
-    for hook in VIDEO_START_HOOKS:
-        try:
-            hook()
-        except Exception as error:
-            _log(f'a hook before playing failed: {error!r}')
-    if endings:
-        endings.connect()
-    return mpv_give_entry(address, data) and mpv_play_entry(address, title)
-
-
 def play_stream(url, title, headers=None, subs=(), stop_at_end=True, start=None, on_finished=None, on_stopped=None, sleep_seconds=0,
-                follow=None, ytdl=None, ytdl_path=None, listed_as=None):
+                follow=None, ytdl=None, ytdl_path=None):
     """Plays a stream from its address in the shared mpv window, under `title`, asking the way `headers` says and with the
     subtitles in `subs` ([{'url', ...}], the first is shown). Nothing is saved: the stream is read as it plays. From the
     start, or from `start` seconds in. With `stop_at_end` mpv stays on the last frame when it ends instead of going on to the
@@ -414,14 +337,8 @@ def play_stream(url, title, headers=None, subs=(), stop_at_end=True, start=None,
     if not shutil.which('mpv') or not (is_web_url(url) or is_local_copy(url)):
         return False
     endings = _MpvEndings() if on_finished else None
-    if listed_as and _ensure_mpv() and mpv_load_script():  # the entry is listed by name, and the watcher knows it by that address
-        taken = _play_listed(listed_as, title, mpv_entry_data(url, title, headers, subs, stop_at_end, start), endings)
-        url = listed_as
-    else:
-        taken = _load_in_mpv(url, title, stop_at_end=stop_at_end, **({'endings': endings} if endings else {}),
-                             extra_options=mpv_stream_options(headers, subs, ytdl, ytdl_path) + _only_as_a_stream(url, ytdl),
-                             **({'start': start} if start else {}))
-    if not taken:
+    if not _load_in_mpv(url, title, stop_at_end=stop_at_end, **({'endings': endings} if endings else {}), extra_options=mpv_stream_options(headers, subs, ytdl, ytdl_path) + _only_as_a_stream(url, ytdl),
+                        **({'start': start} if start else {})):
         if endings:
             endings.close()
         return False

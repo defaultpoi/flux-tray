@@ -2297,7 +2297,6 @@ class TestPlayingFromTheSite(Episodes):
         super().setUp()
         self.resolved, self.gate = [], None
         self.play = self.patch('play_stream', mock.Mock(return_value=True))
-        self.patch('read_season_names', mock.Mock(return_value={}))  # (no test asks TMDb)
         self.patch('variant_to_play', mock.Mock(side_effect=lambda url, headers=None, screen=None: url))
         self.addCleanup(rt.clear_media_playing, self.echo, self.ident(1))
         self.addCleanup(rt.clear_media_playing, self.echo, self.ident(2))
@@ -2713,9 +2712,6 @@ class StreamWindowCase(FollowingCase):
 
     def setUp(self):
         super().setUp()
-        names = mock.patch.object(rt, 'read_season_names', return_value={})  # (no test asks TMDb)
-        names.start()
-        self.addCleanup(names.stop)
         self.settings.update(ahead=2, behind=1)
         self.echo = self.track('tv', 5, 'Echo')
         self.film = self.track('movie', 4, 'Delta')
@@ -2829,12 +2825,11 @@ class StreamWindowCase(FollowingCase):
 class TestTheStreamWindow(StreamWindowCase):
     # -- what a click puts in mpv's list
 
-    def test_a_click_puts_the_whole_season_and_the_first_of_the_next_one_in_order_and_one_at_a_time(self):
+    def test_a_click_puts_the_next_episode_after_the_one_played(self):
         self.click()
-        self.assertEqual(self.labels(), ['s1e1', 's1e2', 's1e3', 's1e4', 's2e1'])
-        self.assertEqual(self.resolved, [self.ident(*n) for n in ((1, 1), (1, 2), (1, 3), (1, 4), (2, 1))])
-        self.assertEqual(self.most_active, 1)
-        self.assertEqual([a['title'] for a in self.mpv.appended][:2], ['Echo \u00b7 S01E02 Name 12', 'Echo \u00b7 S01E03 Name 13'])
+        self.assertEqual(self.labels(), ['s1e1', 's1e2'])
+        self.assertEqual(self.resolved, [self.ident(1, 1), self.ident(1, 2)])
+        self.assertEqual([a['title'] for a in self.mpv.appended], ['Echo \u00b7 S01E02 Name 12'])
         for appended in self.mpv.appended:  # (asked for the way the site wants, with its subtitles, and stopped at its end)
             self.assertEqual((appended['headers'], appended['subs'], appended['stop_at_end']), (self.HEADERS, self.SUBS, True))
         self.assertEqual(self.mpv.removed, [])
@@ -2848,7 +2843,7 @@ class TestTheStreamWindow(StreamWindowCase):
         self.addCleanup(patcher.stop)
         self.click()
         self.assertEqual(known, [self.ident(1, 1)])
-        self.assertEqual(self.known_at_append, [True] * 4)
+        self.assertEqual(self.known_at_append, [True])
 
     def test_the_window_is_not_waited_for_the_click_is_answered_while_the_next_episodes_are_still_being_looked_up(self):
         self.gated = {self.ident(1, 2)}
@@ -2863,35 +2858,36 @@ class TestTheStreamWindow(StreamWindowCase):
         self.assertEqual(self.labels(), ['s1e1'])
         self.gate.set()
         self.settle_threads()
-        self.assertEqual(self.labels(), ['s1e1', 's1e2', 's1e3', 's1e4', 's2e1'])
+        self.assertEqual(self.labels(), ['s1e1', 's1e2'])
 
     def test_ahead_and_behind_do_not_change_the_list(self):
         self.settings.update(ahead=0, behind=None)
         self.click()
-        self.assertEqual(self.labels(), ['s1e1', 's1e2', 's1e3', 's1e4', 's2e1'])
+        self.assertEqual(self.labels(), ['s1e1', 's1e2'])
 
     def test_a_film_is_one_entry_and_nothing_follows_it(self):
         self.click(self.film)
         self.assertEqual(self.mpv.entries, ['https://cdn.example/film/master.m3u8'])
         self.assertEqual((self.mpv.appended, self.resolved), ([], [FILM_PAGE]))
 
-    def test_the_episodes_before_the_one_played_are_put_before_it_watched_or_not(self):
+    def test_the_episode_before_the_one_played_is_put_before_it_watched_or_not(self):
         for number in (1, 2, 3):
             self.store.mark_watched(self.echo, self.ident(1, number), 1.0)
         self.click()
-        self.assertEqual(self.labels(), ['s1e1', 's1e2', 's1e3', 's1e4', 's2e1'])
-        self.assertEqual(self.mpv.current, 3)
+        self.assertEqual(self.labels(), ['s1e3', 's1e4', 's2e1'])
+        self.assertEqual(self.mpv.current, 1)
 
     # -- going on
 
-    def test_next_into_the_next_season_fills_it_and_previous_from_there_fills_the_one_before(self):
+    def test_next_and_previous_cross_seasons_with_one_episode_on_each_side(self):
         self.click()
-        self.go_to(4)  # s2e1
-        self.assertEqual(self.labels(), ['s1e4', 's2e1', 's2e2', 's2e3'])
-        self.assertEqual(self.mpv.current, 1)
+        for index in (1, 2, 2):  # s1e2, s1e3, s1e4
+            self.go_to(index)
+        self.assertEqual(self.labels(), ['s1e3', 's1e4', 's2e1'])
+        self.go_to(2)
+        self.assertEqual((self.labels(), self.mpv.current), (['s1e4', 's2e1', 's2e2'], 1))
         self.go_to(0)  # previous: back in the first season
-        self.assertEqual(self.labels(), ['s1e1', 's1e2', 's1e3', 's1e4', 's2e1'])
-        self.assertEqual(self.mpv.current, 3)
+        self.assertEqual((self.labels(), self.mpv.current), (['s1e3', 's1e4', 's2e1'], 1))
 
     def test_what_was_left_for_a_later_one_is_watched_whatever_of_it_was_seen_and_the_row_follows_mpv(self):
         self.click()
@@ -2911,13 +2907,12 @@ class TestTheStreamWindow(StreamWindowCase):
         self.assertEqual(len(set(self.mpv.entries)), len(self.mpv.entries))
         self.assertEqual(len(set(self.resolved)), len(self.resolved))
 
-    def test_a_previous_in_the_season_changes_nothing_in_the_list_and_the_one_it_left_keeps_its_place(self):
+    def test_a_previous_marks_nothing_and_the_one_it_left_keeps_its_place(self):
         self.click()
         self.go_to(1)
         self.go_to(2)
-        before = (list(self.mpv.entries), len(self.resolved))
-        claimed = self.go_to(1, position=300.0, duration=1320.0, played=300.0)  # previous: s1e2, which was watched
-        self.assertEqual((list(self.mpv.entries), len(self.resolved)), before)
+        claimed = self.go_to(0, position=300.0, duration=1320.0, played=300.0)  # previous: s1e2, which was watched
+        self.assertEqual(self.labels(), ['s1e1', 's1e2', 's1e3'])
         self.assertIsNone(claimed['on_stopped'])  # (played untracked: no mark, no place)
         self.assertFalse(self.watched(1, 3))
         self.assertIsNotNone(self.store.episode(self.echo, self.ident(1, 3))['resume'])
@@ -2928,19 +2923,23 @@ class TestTheStreamWindow(StreamWindowCase):
 
     # -- what is left out
 
-    def test_an_episode_that_asks_for_a_browser_window_or_fails_is_left_out(self):
-        self.browser, self.failing = {self.ident(1, 2)}, {self.ident(1, 3)}
+    def test_a_neighbour_whose_lookup_fails_is_left_out_and_nothing_further_takes_its_place(self):
+        self.failing = {self.ident(1, 2)}
         self.click()
-        self.assertEqual(self.labels(), ['s1e1', 's1e4', 's2e1'])
+        self.assertEqual(self.labels(), ['s1e1'])
         logs = ' '.join(self.logs)
         self.assertIn('RuntimeError', logs)
         self.assertNotIn('secret.example', logs)
         self.assertNotIn('cdn.example', logs)
-        self.go_to(1)
-        self.assertEqual(self.resolved.count(self.ident(1, 2)), 1)
-        self.assertEqual(self.resolved.count(self.ident(1, 3)), 1)
-        self.assertEqual(self.labels(), ['s1e1', 's1e4', 's2e1'])
-        self.assertFalse(self.watched(1, 2) or self.watched(1, 3))
+        self.stub._stream_window_pass(self.session())
+        self.assertEqual(self.resolved, [self.ident(1, 1), self.ident(1, 2)])
+        self.assertFalse(self.watched(1, 2))
+
+    def test_a_neighbour_that_asks_for_a_browser_window_is_left_out(self):
+        self.browser = {self.ident(1, 2)}
+        self.click()
+        self.assertEqual(self.labels(), ['s1e1'])
+        self.assertIn(self.ident(1, 2), self.session().skipped)
 
     def test_an_episode_with_the_address_of_another_is_left_out(self):
         self.address = lambda season, number: f'https://cdn.example/s{season}e{1 if (season, number) == (1, 2) else number}/master.m3u8'
@@ -2977,9 +2976,9 @@ class TestTheStreamWindow(StreamWindowCase):
         with mock.patch.object(rt, 'mpv_append_playlist', side_effect=lambda p, title, stop_at_end: self.mpv.append(p, title)) as append:
             self.click()
         append.assert_called_once_with(path, 'Echo \u00b7 S01E02 Name 12', stop_at_end=True)
-        self.assertEqual(self.mpv.entries[:3], [self.address(1, 1), path, self.address(1, 3)])
         self.assertNotIn(self.ident(1, 2), self.resolved)  # the site is not asked about it
         self.go_to(1)
+        self.assertEqual(self.mpv.entries, [self.address(1, 1), path, self.address(1, 3)])
         self.assertEqual(rt.playing_media_episode(self.echo), self.ident(1, 2))
         self.go_to(2)
         self.assertTrue(self.watched(1, 2))
@@ -2999,7 +2998,7 @@ class TestTheStreamWindow(StreamWindowCase):
         self.assertIsNone(self.session().episode_of(self.address(1, 2)))
         self.mpv.refuses = False
         self.stub._stream_window_pass(self.session())
-        self.assertEqual(self.labels(), ['s1e1', 's1e2', 's1e3', 's1e4', 's2e1'])
+        self.assertEqual(self.labels(), ['s1e1', 's1e2'])
 
     def test_an_entry_is_not_appended_to_an_mpv_that_went_idle_while_the_site_was_asked(self):
         self.gated = {self.ident(1, 2)}
@@ -3053,11 +3052,11 @@ class TestTheStreamWindow(StreamWindowCase):
         self.run_idle()
         self.assertFalse(session.running)
         self.assertEqual(len(passes), 2)  # (the first pass, and the one that was asked for meanwhile)
-        self.assertEqual(self.labels(), ['s1e1', 's1e2', 's1e3', 's1e4', 's2e1'])
+        self.assertEqual(self.labels(), ['s1e1', 's1e2'])
 
     def test_a_pass_that_fails_is_logged_without_an_address_and_the_thread_ends(self):
         self.click()
-        with mock.patch.object(rt, 'plan_season', side_effect=RuntimeError('boom at https://secret.example/x')):
+        with mock.patch.object(rt, 'plan_neighbours', side_effect=RuntimeError('boom at https://secret.example/x')):
             self.stub._stream_window_start(self.session())
             self.settle_threads()
         self.assertFalse(self.session().running)
@@ -3072,75 +3071,9 @@ class TestAPlayerThatSendsAPlaceholder(unittest.TestCase):
                 self.assertEqual(rt.FollowingMixin._is_placeholder('https://cdn.example/x.m3u8', {}), placeholder)
 
 
-class TestTheSeasonListedByName(TestTheStreamWindow):
-    """With an mpv that can list an entry before its stream is known (`entries.lua`): the whole season is listed at once,
-    and only what is next to the episode that plays is looked up."""
-
-    def setUp(self):
-        if not any(word in self._testMethodName for word in ('listed_and_only', 'going_on_looks', 'stays_listed_says', 'row_plays_the_one')):
-            self.skipTest('run by TestTheStreamWindow')
-        super().setUp()
-        self.listed, self.told = [], {}
-        for name, value in (('mpv_load_script', mock.Mock(return_value=True)), ('mpv_add_entries', self.add_entries),
-                            ('mpv_give_entry', self.give), ('tmdb_key', mock.Mock(return_value='key')),
-                            ('read_season_names', mock.Mock(side_effect=lambda token, tmdb_id, season: {2: f'Tmdb {season}.2'}))):
-            patcher = mock.patch.object(rt, name, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-
-    def add_entries(self, entries):
-        self.listed += entries
-        self.mpv.entries += [address for address, _title in entries]
-        return True
-
-    def give(self, address, data):
-        self.told[address] = data
-        return True
-
-    def address_of(self, season, number):
-        return self.session().listed(self.ident(season, number))
-
-    def test_the_season_is_listed_and_only_the_next_episode_is_looked_up(self):
-        self.click()
-        order = [(1, 1), (1, 2), (1, 3), (1, 4), (2, 1)]
-        self.assertEqual(self.mpv.entries[1:], [self.address_of(*n) for n in order[1:]])
-        self.assertEqual(self.resolved, [self.ident(1, 1), self.ident(1, 2)])
-        self.assertEqual(self.told[self.address_of(1, 2)]['url'], self.address(1, 2))
-        titles = [title for _address, title in self.listed]
-        self.assertIn('Tmdb 1.2', titles[0])
-        self.assertIn('Name 13', titles[1])  # (TMDb has no name for it: the site's)
-
-    def test_going_on_looks_up_what_is_then_next_and_nothing_twice(self):
-        self.click()
-        self.go_to(1)
-        self.assertEqual(self.resolved, [self.ident(1, n) for n in (1, 2, 3)])
-        self.go_to(3)  # a jump: that one first, then what is on each side of it
-        self.assertEqual(self.resolved[3:], [self.ident(1, 4), self.ident(2, 1)])
-        self.assertEqual(len(self.resolved), len(set(self.resolved)))
-
-    def test_one_that_cannot_be_had_stays_listed_says_why_and_is_never_counted(self):
-        self.browser = {self.ident(1, 2)}
-        self.click()
-        self.assertEqual(len(self.mpv.entries), 5)
-        self.assertIn('browser window', self.told[self.address_of(1, 2)]['why'])
-        self.go_to(1, position=0.0, duration=None, played=0.0)
-        self.go_to(2, position=0.0, duration=None, played=0.0)
-        self.assertFalse(self.watched(1, 2))
-
-    def test_the_row_plays_the_one_mpv_could_not_be_given_until_another_one_plays(self):
-        self.browser = {self.ident(1, 3)}
-        self.click()
-        self.go_to(1)
-        self.go_to(2)  # on the screen that says why
-        self.assertEqual(self.stub.library_asked, {self.echo: self.ident(1, 3)})
-        self.assertEqual(self.stub._library_to_play(self.echo)['id'], self.ident(1, 3))  # (not s1e2, nor any before)
-        self.go_to(1)  # back on one that plays
-        self.assertEqual(self.stub.library_asked, {})
-
-
 @unittest.skipUnless(shutil.which('mpv') and shutil.which('ffmpeg'), 'mpv and ffmpeg are not installed')
 class TestTheStreamWindowInARealMpv(FollowingCase):
-    """M3 with nothing mocked but the provider and the clock of the watcher: a click puts the season in a real mpv, served only
+    """M3 with nothing mocked but the provider and the clock of the watcher: a click puts the neighbours of the episode in a real mpv, served only
     to the right headers, and as the owner goes on (`playlist-next`) the row and the marks follow; a *previous* changes nothing."""
 
     REFERER, AGENT, TOKEN = (test_playback.TestPlayStreamInARealMpv.REFERER, test_playback.TestPlayStreamInARealMpv.AGENT,
@@ -3164,9 +3097,6 @@ class TestTheStreamWindowInARealMpv(FollowingCase):
         super().setUp()
         test_playback.TestPlayStreamInARealMpv.setUp(self)  # the mpv, the socket, the requests the server has seen
         self.settings.update(ahead=2, behind=1)
-        names = mock.patch.object(rt, 'read_season_names', return_value={})  # (no test asks TMDb)
-        names.start()
-        self.addCleanup(names.stop)
         self.echo = self.track('tv', 5, 'Echo')
         headers = {'Referer': self.REFERER, 'User-Agent': self.AGENT, 'X-Token': self.TOKEN}
         self.asked = []
@@ -3216,16 +3146,11 @@ class TestTheStreamWindowInARealMpv(FollowingCase):
         return [entry['filename'] for entry in rt.mpv_playlist() or []]
 
     def listed(self):
-        """The numbers of the episodes in mpv's list, in its order: whether an entry is listed by name (an mpv with Lua), by
-        the address of its stream or by its file."""
+        """The numbers of the episodes in mpv's list, in its order: whether an entry is the address of
+        its stream or its file."""
         session = self.stub._library_session
         found = [session.episode_of(address) for address in self.entries()] if session else []
         return [int(i.rsplit('e', 1)[1]) for i in found if i]
-
-    def looked_up(self, by_name, at_once):
-        """The episodes the site was asked for: with entries listed by name only those next to what played, else all."""
-        numbers = by_name if rt._mpv_get_properties(['user-data/flux']).get('user-data/flux') else at_once
-        return [self.ident(n) for n in numbers]
 
     def pump(self, condition, timeout=20):
         """What the watcher and the window hand to the main loop is run here until `condition` holds."""
@@ -3248,46 +3173,41 @@ class TestTheStreamWindowInARealMpv(FollowingCase):
     def watched(self, number):
         return self.store.episode(self.echo, self.ident(number))['played'] is not None
 
-    def test_the_season_is_put_in_mpv_around_the_episode_played(self):
+    def test_the_episode_before_and_the_one_after_are_put_in_mpv_around_the_one_played(self):
         for number in (1, 2):
             self.store.mark_watched(self.echo, self.ident(number), 1.0)
         self.stub.on_library_row_clicked(self.echo)
-        season = list(range(1, 7))
-        self.assertTrue(self.pump(lambda: self.listed() == season), (self.entries(), self.logs))
+        self.assertTrue(self.pump(lambda: self.listed() == [2, 3, 4]), (self.entries(), self.logs))
         self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E03 Name 3'), 8), self.requests)
-        self.assertEqual(self.property('playlist-pos'), 2)  # (the two before it were moved there, under what plays)
+        self.assertEqual(self.property('playlist-pos'), 1)  # (the one before it was moved there, under what plays)
         self.press('playlist-next')
         self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E04 Name 4'), 8), self.requests)
         self.assertTrue(self.pump(lambda: self.watched(3)), self.logs)
-        self.assertEqual(self.listed(), season)
+        self.assertTrue(self.pump(lambda: self.listed() == [3, 4, 5]), (self.entries(), self.logs))
         for path, headers in self.requests:  # every entry's playlist and segments, asked the way the site wants
             self.assertEqual((headers.get('Referer'), headers.get('User-Agent'), headers.get('X-Token')), (self.REFERER, self.AGENT, self.TOKEN), path)
 
-    def test_a_previous_changes_nothing_in_the_list_and_the_episode_it_left_keeps_its_place(self):
+    def test_a_previous_marks_nothing_and_the_episode_it_left_keeps_its_place(self):
         for name, value in (('RESUME_MIN_SECONDS', 1), ('RESUME_REWIND_SECONDS', 0.5)):  # (the clip is 60 s long; a place is kept after 20)
             patcher = mock.patch.object(rt, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
         self.stub.on_library_row_clicked(self.echo)
-        season = list(range(1, 7))
-        self.assertTrue(self.pump(lambda: self.listed() == season), (self.entries(), self.logs))
+        self.assertTrue(self.pump(lambda: self.listed() == [1, 2]), (self.entries(), self.logs))
         self.press('playlist-next')
         self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E02 Name 2'), 8), self.requests)
         self.assertTrue(self.pump(lambda: self.watched(1)), self.logs)
         self.press('playlist-next')
         self.assertTrue(wait_until(lambda: (self.property_or_none('time-pos') or 0) >= 1.5 and self.property_or_none('media-title') == 'Echo \u00b7 S01E03 Name 3', 8))
-        self.assertTrue(self.pump(lambda: len(self.asked) >= len(self.looked_up(range(1, 5), range(1, 7)))), self.logs)
+        self.assertTrue(self.pump(lambda: self.listed() == [2, 3, 4]), (self.entries(), self.logs))
         self.press('playlist-prev')
         self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E02 Name 2'), 8), self.requests)
         self.assertTrue(self.pump(lambda: not self.watched(3) and self.store.episode(self.echo, self.ident(3))['resume'] is not None), self.logs)
-        time.sleep(1.0)  # (a window that wrongly made itself again would have done it by now)
-        self.run_idle()
-        self.assertEqual(self.listed(), season)
-        self.assertEqual(self.asked, self.looked_up(range(1, 5), range(1, 7)))
+        self.assertTrue(self.pump(lambda: self.listed() == [1, 2, 3]), (self.entries(), self.logs))
         self.assertTrue(self.watched(2))  # (watched when it was left for the third: playing it again changes nothing)
         self.press('playlist-next')  # forward again: the third is followed once more
         self.assertTrue(self.pump(lambda: rt.playing_media_episode(self.echo) == self.ident(3)), self.logs)
-        self.assertEqual(self.listed(), season)
+        self.assertTrue(self.pump(lambda: self.listed() == [2, 3, 4]), (self.entries(), self.logs))
 
     def test_a_list_of_files_and_streams_is_followed_from_one_kind_to_the_other(self):
         paths = {}
@@ -3297,26 +3217,26 @@ class TestTheStreamWindowInARealMpv(FollowingCase):
                             paths[number]], check=True)
             self.store.set_file(self.echo, self.ident(number), paths[number])
         self.stub.on_library_row_clicked(self.echo)
-        season = list(range(1, 7))
-        self.assertTrue(self.pump(lambda: self.listed() == season), (self.entries(), self.logs))
-        self.assertEqual([self.entries()[0], self.entries()[2]], [paths[1], paths[3]])
+        self.assertTrue(self.pump(lambda: self.listed() == [1, 2]), (self.entries(), self.logs))
+        self.assertEqual(self.entries()[0], paths[1])
         self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E01 Name 1'), 8))
         self.assertTrue(wait_until(lambda: (self.property_or_none('time-pos') or 0) >= 2.5, 8))  # (left sooner it would not count)
         self.press('playlist-next')  # from a file to a stream
         self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E02 Name 2'), 8), self.requests)
         self.assertTrue(self.pump(lambda: self.watched(1)), self.logs)
+        self.assertTrue(self.pump(lambda: self.listed() == [1, 2, 3]), (self.entries(), self.logs))
+        self.assertEqual(self.entries()[2], paths[3])
         self.assertTrue(wait_until(lambda: (self.property_or_none('time-pos') or 0) >= 2.5, 8))
         self.press('playlist-next')  # and from a stream to a file
         self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E03 Name 3'), 8))
         self.assertTrue(self.pump(lambda: self.watched(2)), self.logs)
-        self.assertEqual(self.listed(), season)
-        self.pump(lambda: len(self.asked) >= len(self.looked_up((2, 4), (2, 4, 5, 6))))  # (the last move asks for one more)
-        self.assertEqual(self.asked, self.looked_up((2, 4), (2, 4, 5, 6)))  # the site is not asked about a saved one
+        self.assertTrue(self.pump(lambda: self.listed() == [2, 3, 4]), (self.entries(), self.logs))
+        self.assertEqual(self.asked, [self.ident(2), self.ident(4)])  # the site is not asked about a saved one
 
     def test_a_click_while_another_title_plays_replaces_the_whole_list_and_the_old_window_stops(self):
         self.stub.on_library_row_clicked(self.echo)
-        self.assertTrue(self.pump(lambda: self.listed() == list(range(1, 7))))
+        self.assertTrue(self.pump(lambda: self.listed() == [1, 2]))
         self.pump(lambda: False, 0.5)  # (the click is over: the title can be clicked again)
         self.stub.on_library_row_clicked(self.echo)
-        self.assertTrue(self.pump(lambda: self.listed() == list(range(1, 7)) and self.asked.count(self.ident(1)) == 2))
-        self.assertEqual(self.property('playlist-count'), 6)  # (not twelve: the second click started the list again)
+        self.assertTrue(self.pump(lambda: self.listed() == [1, 2] and self.asked.count(self.ident(1)) == 2))
+        self.assertEqual(self.property('playlist-count'), 2)  # (not four: the second click started the list again)

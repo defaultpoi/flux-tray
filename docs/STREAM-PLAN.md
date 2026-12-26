@@ -73,7 +73,7 @@ said in the fork, so that he can overrule it.
    not what the mode says).
 5. **Downloads at the switch.** In stream mode no download is planned, the queued ones are dropped at the next plan and the one that
    runs finishes (cancelling it would throw away what it has).
-6. **The playlist is a window: `ahead` after the playing episode, `behind` before it.** *Replaced on 2026-12-25 at the owner's ask: the list is the playing season, with one episode of each neighbouring season (FEATURES F79). What follows is history.* *Changed by the owner's later answers: stream mode
+6. **The playlist is a window: `ahead` after the playing episode, `behind` before it.** *Replaced on 2026-12-25 at the owner's ask: the list is the playing episode, the one before and the one after (FEATURES F79). What follows is history.* *Changed by the owner's later answers: stream mode
    keeps the `ahead` and `behind` of `[movies]`, as save mode does, both counts leaving out the playing episode, and the window slides
    as he goes on.* The click plays the next episode to watch as soon as its address is known, from its place. Then, in a thread, one
    request at a time, the next `ahead` episodes after it (the next unwatched ones in watching order, as `next_unwatched` gives them,

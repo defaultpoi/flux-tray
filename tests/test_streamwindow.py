@@ -8,40 +8,36 @@ def playlist(*items):
     return [{'filename': item.strip('*'), 'current': item.startswith('*')} for item in items]
 
 
-class TestPlanSeason(unittest.TestCase):
-    """The playlist holds the season of the playing episode, and the nearest episode on each side of it."""
+class TestPlanNeighbours(unittest.TestCase):
+    """The playlist holds the episode before the playing one and the one after it."""
 
-    EPISODES = [{'id': n, 'season': 1 if n <= 3 else 2 if n <= 6 else 3} for n in range(1, 10)]
-    KNOWN = {f'a{n}': n for n in range(1, 10)}
+    ORDER = [1, 2, 3, 4, 5]
+    KNOWN = {f'a{n}': n for n in ORDER}
 
     def plan(self, items, skipped=()):
-        return rt.plan_season(playlist(*items), self.KNOWN, self.EPISODES, set(skipped))
+        return rt.plan_neighbours(playlist(*items), self.KNOWN, self.ORDER, set(skipped))
 
-    def test_the_season_and_one_on_each_side_those_ahead_first_then_back(self):
-        self.assertEqual(self.plan(['*a5']), {'remove': [], 'missing': [6, 7, 4, 3]})
+    def test_the_one_after_first_then_the_one_before(self):
+        self.assertEqual(self.plan(['*a3']), {'remove': [], 'missing': [4, 2]})
+        self.assertEqual(self.plan(['*a1']), {'remove': [], 'missing': [2]})
+        self.assertEqual(self.plan(['*a5']), {'remove': [], 'missing': [4]})
 
-    def test_the_first_season_has_nothing_before_it(self):
-        self.assertEqual(self.plan(['*a1']), {'remove': [], 'missing': [2, 3, 4]})
+    def test_a_move_takes_out_the_far_one_and_asks_for_the_new_neighbour(self):
+        self.assertEqual(self.plan(['a2', 'a3', '*a4']), {'remove': ['a2'], 'missing': [5]})
+        self.assertEqual(self.plan(['*a2', 'a3', 'a4']), {'remove': ['a4'], 'missing': [1]})
 
-    def test_going_into_the_next_season_takes_the_old_one_out_but_for_its_last(self):
-        self.assertEqual(self.plan(['a1', 'a2', 'a3', '*a4']), {'remove': ['a1', 'a2'], 'missing': [5, 6, 7]})
-
-    def test_going_back_into_the_season_before_brings_it_and_takes_the_later_one_out(self):
-        self.assertEqual(self.plan(['*a3', 'a4', 'a5', 'a6', 'a7']), {'remove': ['a5', 'a6', 'a7'], 'missing': [2, 1]})
-
-    def test_what_cannot_be_put_in_is_passed_over_also_at_the_edges(self):
-        self.assertEqual(self.plan(['*a5'], skipped={4, 3, 7}), {'remove': [], 'missing': [6, 8, 2]})
+    def test_one_that_cannot_be_put_in_is_not_replaced_by_one_further_away(self):
+        self.assertEqual(self.plan(['*a3'], skipped={4}), {'remove': [], 'missing': [2]})
 
     def test_when_mpv_is_on_something_else_there_is_no_plan(self):
-        self.assertIsNone(self.plan(['a1', '*other']))
-        self.assertIsNone(self.plan(['a1']))
-        self.assertIsNone(self.plan([]))
+        for items in (['a1', '*other'], ['a1'], []):
+            self.assertIsNone(self.plan(items))
 
     def test_where_an_entry_stands(self):
-        entries, order = playlist('*a2', 'a4', 'other'), [e['id'] for e in self.EPISODES]
-        self.assertEqual(rt.entry_to_stand_before(entries, self.KNOWN, order, 3), 'a4')
-        self.assertEqual(rt.entry_to_stand_before(entries, self.KNOWN, order, 1), 'a2')
-        self.assertIsNone(rt.entry_to_stand_before(entries, self.KNOWN, order, 9))
+        entries = playlist('*a2', 'a4', 'other')
+        self.assertEqual(rt.entry_to_stand_before(entries, self.KNOWN, self.ORDER, 3), 'a4')
+        self.assertEqual(rt.entry_to_stand_before(entries, self.KNOWN, self.ORDER, 1), 'a2')
+        self.assertIsNone(rt.entry_to_stand_before(entries, self.KNOWN, self.ORDER, 5))
 
 
 class TestStreamSession(unittest.TestCase):
