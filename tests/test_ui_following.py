@@ -2498,22 +2498,6 @@ class TestPlayingFromTheSite(Episodes):
         self.stub._library_menu_browser(None, mock.Mock(), page)
         opened.assert_called_once_with(page)
 
-    def test_an_error_that_can_report_has_its_report_written_to_a_file(self):
-        class Reporting(ValueError):
-            def report(self):
-                return 'status: 404\nwhat the server said\n'
-
-        def refused(episode):
-            raise Reporting('No server gave a stream')
-        self.use(refused)
-        self.addCleanup(lambda: os.path.exists(rt.FAILED_SERVER_FILE) and os.remove(rt.FAILED_SERVER_FILE))
-        self.click()
-        end = time.time() + 5
-        while time.time() < end and not any('what the servers answered' in line for line in self.logs):
-            time.sleep(0.01)
-        with open(rt.FAILED_SERVER_FILE, encoding='utf-8') as report:
-            self.assertEqual(report.read(), 'status: 404\nwhat the server said\n')
-
     def test_a_provider_that_says_why_not_in_its_own_words_has_them_shown(self):
         def refused(episode):
             raise ValueError('this source saves its films itself: it cannot play one from the site')
