@@ -39,6 +39,9 @@ BUSY = 'Another browser window is already open.'
 _window = threading.Lock()  # one window at a time
 
 
+SHORT_ONLY = 'The player sent only a short clip, no video. Right-click the row to open it in your browser.'
+
+
 def _how_long(seconds):
     seconds = int(round(seconds))
     if seconds >= 60 and seconds % 60 == 0:
@@ -86,7 +89,7 @@ def _take_the_window(is_cancelled, deadline):
             raise ValueError(BUSY)
 
 
-def catch_stream(request, cancelled=None, state=None, timeout=DEFAULT_TIMEOUT, *, profile=None, _headless=False, _on_open=None):
+def catch_stream(request, cancelled=None, state=None, timeout=DEFAULT_TIMEOUT, *, skip=None, profile=None, _headless=False, _on_open=None):
     """Opens `request['page']` (with `request.get('referer')`) in a browser window and returns {'url', 'headers'} for the
     first stream the window gets: the address of the first successful (2xx) answer to a request whose address matches
     `request['match']` (a regular expression, searched for in the address; `\\.m3u8` is the provider contract's default and
@@ -95,7 +98,8 @@ def catch_stream(request, cancelled=None, state=None, timeout=DEFAULT_TIMEOUT, *
 
     `cancelled()` is looked at while the window is open, `state(stage)` is told 'starting' (the browser is being
     started) and then 'waiting' (the page is open and a person is to press play), and the owner has `timeout` seconds from
-    then. The browser keeps its profile in `profile` (`BROWSER_PROFILE_DIR`), so that the site may remember the device
+    then. `skip(url, headers)` is asked about each stream seen: one it is true for is passed over and the window stays
+    (a player that loads a short still before anybody presses play). The browser keeps its profile in `profile` (`BROWSER_PROFILE_DIR`), so that the site may remember the device
     from one film to the next. Raises ValueError with one plain sentence, naming no address, when: Playwright or a
     browser is missing (and how to install it), the page cannot be opened, the profile folder cannot be made, the window is closed before a stream
     appears, nothing appears in time, the download is cancelled, or another window is already open. Only one window
@@ -110,20 +114,20 @@ def catch_stream(request, cancelled=None, state=None, timeout=DEFAULT_TIMEOUT, *
             from playwright.sync_api import sync_playwright
         except ImportError:
             raise ValueError(NO_PLAYWRIGHT) from None
-        return _catch(sync_playwright, request, is_cancelled, tell, timeout, profile or BROWSER_PROFILE_DIR, _headless, _on_open)
+        return _catch(sync_playwright, request, is_cancelled, tell, timeout, profile or BROWSER_PROFILE_DIR, _headless, _on_open, skip)
     finally:
         _window.release()
 
 
-def _catch(sync_playwright, request, is_cancelled, tell, timeout, profile, headless, on_open):
+def _catch(sync_playwright, request, is_cancelled, tell, timeout, profile, headless, on_open, skip):
     from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeout
     pattern = re.compile(request.get('match') or r'\.m3u8')
-    caught, page_closed = {}, []
+    caught, page_closed, seen, skipped = {}, [], [], []
 
     def on_response(response):
         try:
-            if not caught and 200 <= response.status < 300 and pattern.search(response.url):
-                caught['url'], caught['headers'] = response.url, _sent_headers(response.request)
+            if 200 <= response.status < 300 and pattern.search(response.url):
+                seen.append((response.url, _sent_headers(response.request)))
         except Exception:  # an answer that cannot be read is not the stream; the next one may be
             pass
 
@@ -154,11 +158,21 @@ def _catch(sync_playwright, request, is_cancelled, tell, timeout, profile, headl
                     on_open(page)
                 deadline = time.monotonic() + timeout
                 while not caught:
+                    if seen:  # looked at here, not in the event's handler: `skip` may take a moment
+                        url, headers = seen.pop(0)
+                        if skip and skip(url, headers):
+                            skipped.append(url)
+                            _note('browser window: a short clip was passed over')
+                        else:
+                            caught['url'], caught['headers'] = url, headers
+                        continue
                     if page_closed:
-                        raise ValueError(CLOSED)
+                        raise ValueError(SHORT_ONLY if skipped else CLOSED)
                     if is_cancelled():
                         raise ValueError(CANCELLED)
                     if time.monotonic() >= deadline:
+                        if skipped:
+                            raise ValueError(SHORT_ONLY)
                         raise ValueError(f'Nothing played within {_how_long(timeout)}, so the browser window was closed.')
                     try:
                         context.wait_for_event('close', timeout=POLL * 1000)  # lets Playwright deliver what the window did

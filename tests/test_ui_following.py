@@ -1345,7 +1345,7 @@ class TestReplayingAFavourite(FollowingCase):
                           resolve=lambda e: {'browser': {'page': self.PLAYER, 'referer': FILM_PAGE}, 'subs': list(self.SUBS)})
         self.window = []
 
-        def fake(request, cancelled=None, state=None, timeout=300):
+        def fake(request, cancelled=None, state=None, timeout=300, skip=None):
             self.window.append((request, cancelled))
             return behave(state)
         self.patch('catch_stream', fake)
@@ -1619,7 +1619,7 @@ class TestWatchingNow(FollowingCase):
                           resolve=lambda e: {'browser': {'page': self.PLAYER, 'referer': FILM_PAGE}, 'subs': list(self.SUBS)})
         self.window = []
 
-        def fake(request, cancelled=None, state=None, timeout=300):
+        def fake(request, cancelled=None, state=None, timeout=300, skip=None):
             self.window.append((request, cancelled))
             return behave(state)
         self.patch('catch_stream', fake)
@@ -1903,7 +1903,7 @@ class TestAPlayerThatNeedsABrowser(Episodes):
         self.sent = {'User-Agent': 'UA of the window', 'Referer': self.PLAYER}
 
     def catch_with(self, behave):
-        def fake(request, cancelled=None, state=None, timeout=300):
+        def fake(request, cancelled=None, state=None, timeout=300, skip=None):
             self.window.append((request, cancelled, state))
             return behave(request, cancelled, state)
         patcher = mock.patch.object(rt, 'catch_stream', fake)
@@ -2124,7 +2124,7 @@ class TestTheWholeWayWithARealWindow(Episodes):
         self.addCleanup(shutil.rmtree, self.profile, ignore_errors=True)
         real = rt.catch_stream
 
-        def in_a_headless_window(request, cancelled=None, state=None, timeout=300):
+        def in_a_headless_window(request, cancelled=None, state=None, timeout=300, skip=None):
             return real(request, cancelled=cancelled, state=state, timeout=60, profile=self.profile, _headless=True, _on_open=press_play)
         patcher = mock.patch.object(rt, 'catch_stream', in_a_headless_window)
         patcher.start()
@@ -2434,7 +2434,7 @@ class TestPlayingFromTheSite(Episodes):
     def test_a_browser_window_is_told_on_the_row_in_its_short_words_and_the_stream_it_got_is_played(self):
         said, got = [], {'url': 'https://cdn.example/c.m3u8', 'headers': {'User-Agent': 'UA of the window', 'Referer': 'https://player.example/embed/abc'}}
 
-        def window(request, cancelled=None, state=None, timeout=300):
+        def window(request, cancelled=None, state=None, timeout=300, skip=None):
             state('starting')
             said.append(self.row()[2])
             state('waiting')
@@ -3066,17 +3066,10 @@ class TestTheStreamWindow(StreamWindowCase):
 
 
 class TestAPlayerThatSendsAPlaceholder(unittest.TestCase):
-    CAUGHT = {'url': 'https://cdn.example/x.m3u8', 'headers': {}}
-
-    def test_a_clip_of_a_minute_is_refused_and_a_whole_or_unknown_length_is_not(self):
-        owner = rt.FollowingMixin
-        for seconds, refused in ((60.0, True), (2400.0, False), (0, False)):
+    def test_a_clip_of_a_minute_is_one_and_a_whole_or_unknown_length_is_not(self):
+        for seconds, placeholder in ((60.0, True), (2400.0, False), (0, False)):
             with mock.patch.object(rt, 'stream_seconds', return_value=seconds):
-                if refused:
-                    with self.assertRaisesRegex(ValueError, 'refused'):
-                        owner._files_of_caught_stream(self.CAUGHT, {'subs': []})
-                else:
-                    self.assertEqual(owner._files_of_caught_stream(self.CAUGHT, {'subs': []})['video']['url'], self.CAUGHT['url'])
+                self.assertEqual(rt.FollowingMixin._is_placeholder('https://cdn.example/x.m3u8', {}), placeholder)
 
 
 class TestTheSeasonListedByName(TestTheStreamWindow):
@@ -3308,9 +3301,11 @@ class TestTheStreamWindowInARealMpv(FollowingCase):
         self.assertTrue(self.pump(lambda: self.listed() == season), (self.entries(), self.logs))
         self.assertEqual([self.entries()[0], self.entries()[2]], [paths[1], paths[3]])
         self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E01 Name 1'), 8))
+        self.assertTrue(wait_until(lambda: (self.property_or_none('time-pos') or 0) >= 2.5, 8))  # (left sooner it would not count)
         self.press('playlist-next')  # from a file to a stream
         self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E02 Name 2'), 8), self.requests)
         self.assertTrue(self.pump(lambda: self.watched(1)), self.logs)
+        self.assertTrue(wait_until(lambda: (self.property_or_none('time-pos') or 0) >= 2.5, 8))
         self.press('playlist-next')  # and from a stream to a file
         self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E03 Name 3'), 8))
         self.assertTrue(self.pump(lambda: self.watched(2)), self.logs)

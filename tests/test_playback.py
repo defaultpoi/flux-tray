@@ -556,6 +556,15 @@ class TestPlayMediaFile(unittest.TestCase):
             self.assertFalse(rt.play_media_file('/v/a.mp4', 'T'))
 
 
+class TestAWatchThatLooksBetweenTwoEntries(unittest.TestCase):
+    def test_no_path_for_a_moment_is_not_the_end_of_the_watch(self):
+        seen = iter([{'path': '/a', 'time-pos': 3.0}, {'path': None}, {'path': None}, {'path': '/b'}])
+        ended = []
+        with mock.patch.object(rt, '_mpv_get_properties', lambda names: next(seen)):
+            taken_by = rt._watch_one_file('/a', lambda *a: None, poll=0.01, on_stopped=ended.append)
+        self.assertEqual((taken_by, ended[0]['went_on_to']), ('/b', '/b'))
+
+
 if __name__ == '__main__':
     unittest.main()
 

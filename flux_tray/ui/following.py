@@ -323,7 +323,7 @@ class FollowingMixin:
         is not tried again by the next plan, which would open a window at every check: the owner's click tries it again.
         A cancel closes the window and is no failure."""
         try:
-            caught = catch_stream(request, cancelled=control.cancelled, state=lambda stage: control.set(browser=stage))
+            caught = catch_stream(request, cancelled=control.cancelled, state=lambda stage: control.set(browser=stage), skip=self._is_placeholder)
             files = self._files_of_caught_stream(caught, request)
         except ValueError:
             if not control.cancelled():
@@ -334,13 +334,14 @@ class FollowingMixin:
         return files
 
     @staticmethod
+    def _is_placeholder(url, headers):
+        """Whether what the window saw is the player's "open this in a regular browser" still and not a video."""
+        return 0 < stream_seconds(url, headers, media_target_size()) < PLACEHOLDER_SECONDS
+
+    @staticmethod
     def _files_of_caught_stream(caught, request):
         """What `normalize_files` makes of the stream a window caught: its headers, the provider's `ext` and its subtitles."""
         video = {'url': caught['url'], 'headers': caught['headers']}
-        seconds = stream_seconds(video['url'], video['headers'], media_target_size())
-        if 0 < seconds < PLACEHOLDER_SECONDS:  # its "open this in a regular browser" still: not to be saved or counted
-            raise ValueError(f'The player refused: it sent a {seconds:.0f} second clip instead of the video. '
-                             'Right-click the row to open it in your browser')
         if 'ext' in request:  # what the provider says its streams are saved as, as for a stream it gives itself
             video['ext'] = request['ext']
         return normalize_files({'video': video, 'subs': request['subs']})
@@ -877,7 +878,7 @@ class FollowingMixin:
         after it. The steps a favourite's replay and a watch now of Find share, with `_play_files`."""
         if kind != 'browser':
             return found
-        caught = catch_stream(found, state=lambda stage: say(REPLAY_BROWSER.get(stage, REPLAY_LOOKING)))
+        caught = catch_stream(found, state=lambda stage: say(REPLAY_BROWSER.get(stage, REPLAY_LOOKING)), skip=self._is_placeholder)
         say(REPLAY_LOOKING)
         return self._files_of_caught_stream(caught, found)
 

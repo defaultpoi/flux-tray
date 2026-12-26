@@ -638,6 +638,7 @@ def _watch_one_file(path, on_finished, poll=WATCH_POLL_SECONDS, total_seconds=No
     max_step = poll * WATCH_MAX_PLAY_SPEED + 1
     taken_by = None
     entry_ids, failed, waited = set(), False, False  # the playlist entries that hold this file, and whether mpv gave up on it
+    between = 0  # polls in a row that found mpv on no file, after this one had loaded
     while True:
         values = _mpv_get_properties(['path', 'percent-pos', 'time-remaining', 'time-pos', 'duration', 'pause']
                                      + (['eof-reached'] if stop_at_end else []) + (['playlist'] if endings else []))
@@ -662,6 +663,11 @@ def _watch_one_file(path, on_finished, poll=WATCH_POLL_SECONDS, total_seconds=No
             time_module.sleep(poll)
             continue
         misses = 0
+        if loaded and not values.get('path') and between < WATCH_MAX_MISSES:
+            between += 1  # between two entries mpv is on no file for a moment: the next one is not there to be seen yet
+            time_module.sleep(min(poll, 0.2))
+            continue
+        between = 0
         if values.get('path') == path:
             loaded = True
             here, left = values.get('percent-pos'), values.get('time-remaining')

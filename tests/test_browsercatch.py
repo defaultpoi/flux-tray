@@ -352,6 +352,21 @@ class TestWithoutPlaywrightOrABrowser(unittest.TestCase):
     def catch(self, **options):
         return bc.catch_stream({'page': 'https://player.example.com/embed/x', 'match': r'\.m3u8'}, profile=self.profile, **options)
 
+    def test_a_stream_to_be_skipped_is_passed_over_and_the_window_waits_on(self):
+        fake = FakeBrowser(has_own_browser=True)
+        self.playwright_is(fake)
+        with self.assertRaisesRegex(ValueError, 'only a short clip'):
+            self.catch(skip=lambda url, headers: True, timeout=0.2)
+        first = fake.goto
+
+        def still_then_video(url, **options):
+            first(url, **options)
+            fake.listeners['response'](types.SimpleNamespace(status=200, url='https://cdn.example.com/hls/video.m3u8',
+                                                            request=types.SimpleNamespace(all_headers=lambda: {}, headers={})))
+        fake.goto = still_then_video
+        caught = self.catch(skip=lambda url, headers: 'index' in url)
+        self.assertEqual(caught['url'], 'https://cdn.example.com/hls/video.m3u8')
+
     def test_no_playwright_says_how_to_install_it(self):
         with mock.patch.dict(sys.modules, {'playwright': None, 'playwright.sync_api': None}):
             with self.assertRaises(ValueError) as caught:
