@@ -3294,6 +3294,7 @@ class TestTheStreamWindowInARealMpv(FollowingCase):
         self.assertTrue(wait_until(self.title_is('Echo \u00b7 S01E03 Name 3'), 8))
         self.assertTrue(self.pump(lambda: self.watched(2)), self.logs)
         self.assertEqual(self.listed(), season)
+        self.pump(lambda: len(self.asked) >= len(self.looked_up((2, 4), (2, 4, 5, 6))))  # (the last move asks for one more)
         self.assertEqual(self.asked, self.looked_up((2, 4), (2, 4, 5, 6)))  # the site is not asked about a saved one
 
     def test_a_click_while_another_title_plays_replaces_the_whole_list_and_the_old_window_stops(self):
