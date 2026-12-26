@@ -3063,7 +3063,7 @@ class TestTheSeasonListedByName(TestTheStreamWindow):
     and only what is next to the episode that plays is looked up."""
 
     def setUp(self):
-        if not any(word in self._testMethodName for word in ('listed_and_only', 'going_on_looks', 'stays_listed_says')):
+        if not any(word in self._testMethodName for word in ('listed_and_only', 'going_on_looks', 'stays_listed_says', 'row_plays_the_one')):
             self.skipTest('run by TestTheStreamWindow')
         super().setUp()
         self.listed, self.told = [], {}
@@ -3112,6 +3112,16 @@ class TestTheSeasonListedByName(TestTheStreamWindow):
         self.go_to(1, position=0.0, duration=None, played=0.0)
         self.go_to(2, position=0.0, duration=None, played=0.0)
         self.assertFalse(self.watched(1, 2))
+
+    def test_the_row_plays_the_one_mpv_could_not_be_given_until_another_one_plays(self):
+        self.browser = {self.ident(1, 3)}
+        self.click()
+        self.go_to(1)
+        self.go_to(2)  # on the screen that says why
+        self.assertEqual(self.stub.library_asked, {self.echo: self.ident(1, 3)})
+        self.assertEqual(self.stub._library_to_play(self.echo)['id'], self.ident(1, 3))  # (not s1e2, nor any before)
+        self.go_to(1)  # back on one that plays
+        self.assertEqual(self.stub.library_asked, {})
 
 
 @unittest.skipUnless(shutil.which('mpv') and shutil.which('ffmpeg'), 'mpv and ffmpeg are not installed')

@@ -61,6 +61,7 @@ class FollowingMixin:
         self._library_follow_running = False
         self._library_follow_again = False  # a pass was asked for while one was running
         self._library_session = None  # what the last click on a row started (see _follow_library_playback)
+        self.library_asked = {}  # title key -> the episode mpv is on but could not be given: its row plays that one
         self._library_by_hand = set()  # (title key, episode id) whose browser window was not used: only a click tries it again
         self.library_replays = {}  # title key -> what the row of a favourite in Seen says of its replay (see `replay_favourite`)
         self._library_replaying = set()  # the favourites whose replay is going on: a click on one of them is ignored
@@ -352,16 +353,23 @@ class FollowingMixin:
         parts = ' '.join(p for p in (episode_label(episode, total), '' if shown.lower() == name.lower() else shown) if p)
         return f'{name} \u00b7 {parts}'.strip(' \u00b7') if parts else name  # a film is its name only
 
+    def _library_to_play(self, key):
+        """The episode a click on a title's row plays: the one mpv's list sent to the app (`library_asked`: it needs a
+        browser window, or could not be had), else the next one not watched. None when there is neither."""
+        asked = self.library.episode(key, self.library_asked[key]) if key in self.library_asked else None
+        if asked and not asked.get('watched'):
+            return asked
+        return next(iter(self.library.next_unwatched(key, 1)), None)
+
     def on_library_row_clicked(self, key):
         """Plays a title's next episode to watch, from where it stopped: its file when it is on disk, else from its site
         (`_stream_title`). Either way mpv's playlist gets the window of the episodes after it (`_stream_window_pass`)."""
         store = self.library
-        waiting = store.next_unwatched(key, 1)
-        if not waiting:
+        episode = self._library_to_play(key)
+        if not episode:
             if key in self.library_errors and not store.counts(key)[2]:
                 self.start_library_follow()  # never read, and failing: this is the retry
             return
-        episode = waiting[0]
         if self._library_file_ready(episode):
             if self.popup:
                 self.popup.hide()
@@ -651,6 +659,7 @@ class FollowingMixin:
             for address in plan['remove']:
                 mpv_remove_entry(address)
             by_id = {e['id']: e for e in episodes}
+            self._library_note_asked(session, entries)
             if plan['missing']:
                 if not self._stream_list(session, [by_id[i] for i in plan['missing']], [e['id'] for e in episodes]):
                     return
@@ -666,6 +675,21 @@ class FollowingMixin:
             session.given.add(wanted)
             if not mpv_give_entry(wanted, data):
                 return
+
+    def _library_note_asked(self, session, entries):
+        """Keeps `library_asked` in line with the entry mpv is on: one it was told why it cannot play is what the row
+        plays from now; one that plays takes that back; one still being looked up changes nothing."""
+        address = current_entry(entries, session.addresses)
+        episode_id = session.episode_of(address)
+        if address.startswith(LISTED) and address not in session.given:
+            return
+        before = self.library_asked.get(session.key)
+        if episode_id in session.skipped:
+            self.library_asked[session.key] = episode_id
+        else:
+            self.library_asked.pop(session.key, None)
+        if before != self.library_asked.get(session.key):
+            GLib.idle_add(self._refresh_library_rows)
 
     def _stream_list(self, session, episodes, order):
         """Puts these episodes in mpv's list, each at its place in `order`: the file of one that is on disk, else the
@@ -710,10 +734,10 @@ class FollowingMixin:
                 headers = found['video'].get('headers')
                 address = local_copy(variant_to_play(found['video']['url'], headers, media_target_size()), headers)
                 return mpv_entry_data(address, self._stream_list_title(session, episode), headers, found['subs'])
-            why = 'This episode needs a browser window: open it from the app'
+            why = 'This episode needs a browser window: click the show in the app'
         except Exception as error:
             _log(f'library: an episode could not be put in the stream playlist: {type(error).__name__}')
-            why = 'This episode could not be had from the site: open it from the app'
+            why = 'This episode could not be had from the site: click the show in the app'
         session.skipped.add(episode['id'])
         return {'why': why, 'options': {'force-media-title': self._stream_list_title(session, episode)}}
 
@@ -1080,7 +1104,7 @@ class FollowingMixin:
         store = self.library
         title = store.title(key)
         playing = playing_media_episode(key)  # what is playing is what the row says, not the next one nobody has watched
-        episode = (store.episode(key, playing) if playing else None) or next(iter(store.next_unwatched(key, 1)), None)
+        episode = (store.episode(key, playing) if playing else None) or self._library_to_play(key)
         # (no download is told for a title that is not a favourite: one that was stopped may still be winding down)
         state = self.library_queue.state((key, episode['id'])) if episode and store.is_favourite(key) else None
         if state and state.get('state') == 'failed' and (key, episode['id']) in self._library_by_hand:
