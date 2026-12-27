@@ -658,6 +658,18 @@ class TestItemsFromEntries(unittest.TestCase):
         (new, later, newly_seen), _ = self.run_entries([entry], seen={eid: {'seen_at': 1000, 'updated': None}})
         self.assertEqual((new, later, newly_seen), ([], [], set()))
 
+    def test_an_entry_with_no_date_that_its_feed_still_lists_does_not_come_back_as_new(self):
+        state, entry, new_items = {}, {'id': 'e1', 'title': 'No date'}, []
+        for day in (0, 16, 31, 32, 70):  # looked at now and then, for longer than a record is kept
+            now = 2_000_000_000.0 + day * 24 * 3600
+            seen = dict(state.get('seen', {}))
+            with mock.patch.object(rt.time_module, 'time', return_value=now):
+                new, later, newly_seen = rt.items_from_entries([entry], self.URL, seen, [], (), ())
+            state['seen'] = seen
+            rt.merge_feed_check(state, now, newly_seen, {}, {}, new, later)
+            new_items.append(len(new))
+        self.assertEqual(new_items, [1, 0, 0, 0, 0])
+
     def test_the_same_entry_twice_in_one_feed_is_one_item(self):
         entry = {'id': 'e1', 'title': 'Hello'}
         (new, _later, newly_seen), _ = self.run_entries([entry, dict(entry)])

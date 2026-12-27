@@ -9,6 +9,7 @@ import urllib.parse
 import urllib.request
 
 from .config import _edit_config_section, _read_config_sections
+from .state import SEEN_RETENTION_SECONDS
 from .textutil import _fold_text
 
 
@@ -335,12 +336,20 @@ def failed_fetch_checked_at(now, interval_seconds):
 UPDATE_REANNOUNCE_SECONDS = 3600  # an entry that is updated again is announced again at most this often
 
 
+def keep_listed(seen, eid, now):
+    """An entry that its feed still lists is not forgotten: a record is pruned by age (state.merge_feed_check), and a
+    forgotten entry with no date would come back as new."""
+    record = seen.get(eid)
+    if record and now - record.get('seen_at', 0) > SEEN_RETENTION_SECONDS / 2:
+        seen[eid] = {**record, 'seen_at': now}
+
+
 def items_from_entries(entries, feed_url, seen, mute_phrases, mute_rules, later_rules):
     """Turns the entries of one fetched feed into (new_items, later_items, newly_seen_ids).
 
-    `seen` is {entry id: {'seen_at': when first seen, 'updated': the entry's updated time
-    when last looked at (None if it has none), 'announced_at': when it was last announced as
-    updated (absent until then)}}, and is changed in place, so a second feed in the same round
+    `seen` is {entry id: {'seen_at': when first seen (moved on while its feed lists it, see `keep_listed`),
+    'updated': the entry's updated time when last looked at (None if it has none), 'announced_at': when it was last
+    announced as updated (absent until then)}}, and is changed in place, so a second feed in the same round
     sees it too. An entry in it is skipped, with two exceptions: its 'updated' time is noted
     when this is the first time it has one (no announcement: there is nothing to compare
     with), and an entry whose updated time has moved on becomes an item again, marked
@@ -362,6 +371,7 @@ def items_from_entries(entries, feed_url, seen, mute_phrases, mute_rules, later_
         else:
             stored = record.get('updated')
             if updated is None or (stored is not None and updated <= stored):
+                keep_listed(seen, eid, now)
                 continue
             if stored is None:
                 seen[eid] = {**record, 'updated': updated}
