@@ -498,7 +498,7 @@ class LibraryAccordion:
         self.search_entry = None  # the box of Find's bar
         self._keys = None  # its hold on the keyboard (keygrab.KeyboardGrab)
         self._hovered_row = None
-        self._built = False  # the rows of Discover, Track and Seen are there
+        self._built = set()  # the pages (1 Find, 2 Track, 3 Seen) whose rows are there: each is made when first shown
 
     def _on_header_clicked(self, _btn):
         """Toggle the revealer."""
@@ -508,9 +508,11 @@ class LibraryAccordion:
             self._ensure_built()
 
     def expand(self):
+        """Opens it with the rows of every tab (for the tests and the golden files: a click on the header makes only those of
+        the tab in front, see `_ensure_built`)."""
         if not self.revealer.get_reveal_child():
             self.revealer.set_reveal_child(True)
-        self._ensure_built()
+        self._ensure_built(every_tab=True)
 
     def build(self):
         """Build the accordion widget: a header button + revealer with notebook."""
@@ -606,6 +608,7 @@ class LibraryAccordion:
 
         # Set up hover events for metadata popovers
         self._setup_listbox_hover_events()
+        self.notebook.connect('switch-page', lambda _notebook, _page, index: self._build_tab(index))
 
         return self.header_button, self.revealer
 
@@ -779,7 +782,9 @@ class LibraryAccordion:
     def refresh(self):
         self._refresh_watch_tab()
         if self.revealer.get_reveal_child():
-            self._build_library_tabs()
+            for index in sorted(self._built):  # (a tab never shown has no rows to make again)
+                self._refresh_tab(index)
+            self._ensure_built()
         else:
             for listbox in (self.discover_listbox, self.track_listbox, self.dismissed_listbox):
                 _destroy_rows(listbox)
@@ -787,20 +792,24 @@ class LibraryAccordion:
             self._update_find_bar()
             self._update_track_bar(0, 0)
             self._update_seen_bar(0, 0)
-            self._built = False
+            self._built.clear()
         self._update_tab_counts()
         self._update_header_label()
 
-    def _build_library_tabs(self):
-        self._refresh_discover_tab()
-        self._refresh_track_tab()
-        self._refresh_dismissed_tab()
-        self._built = True
+    def _refresh_tab(self, index):
+        (self._refresh_discover_tab, self._refresh_track_tab, self._refresh_dismissed_tab)[index - 1]()
 
-    def _ensure_built(self):
-        if not self._built:
-            self._build_library_tabs()
-            self._update_header_label()
+    def _build_tab(self, index):
+        """Makes the rows of Find (1), Track (2) or Seen (3) if they are not there: a tab does it when it is first shown, so
+        that opening Movies does not make those of tabs nobody looks at."""
+        if index in (1, 2, 3) and index not in self._built:  # (-1: the notebook is not on screen yet; 0 is Watch)
+            self._refresh_tab(index)
+            self._built.add(index)
+
+    def _ensure_built(self, every_tab=False):
+        for index in (1, 2, 3) if every_tab else (self.notebook.get_current_page(),):
+            self._build_tab(index)
+        self._update_header_label()
 
     def _update_header_label(self):
         counts = self._counts()
@@ -923,14 +932,14 @@ class LibraryAccordion:
         self._update_tab_counts()
 
     def refresh_seen(self):
-        """Seen made again (its rows are there only once the accordion has been opened)."""
-        if self._built:
+        """Seen made again (its rows are there only once its tab has been shown)."""
+        if 3 in self._built:
             self._refresh_dismissed_tab()
         return False
 
     def refresh_seen_row(self, key):
         """The row of one title of Seen made again where it stands: what its replay says changed (`library_replays`)."""
-        if not self._built:
+        if 3 not in self._built:
             return False
         row = next((r for r in self.dismissed_listbox.get_children() if getattr(r, 'discovery_item', {}).get('_cache_key') == key), None)
         data = self.parent.library.title(key)
@@ -963,7 +972,7 @@ class LibraryAccordion:
     def refresh_seen_downloads(self):
         """The rows of Seen brought in line with the downloads (a download ticks often): the words are changed in place, so
         that the hover stays on its row."""
-        if not self._built:
+        if 3 not in self._built:
             return
         for row in self.dismissed_listbox.get_children():
             if not hasattr(row, 'library_heart') or self.parent.library_replays.get(row.discovery_item['_cache_key']):
@@ -1046,7 +1055,7 @@ class LibraryAccordion:
             for row in listbox.get_children() if listbox is not None else ():
                 if key in (getattr(row, 'library_key', None), getattr(row, 'track_key', None)) and hasattr(row, 'library_heart'):
                     self._show_heart(row.library_heart, key)
-        if self._built and self.parent.seen_view == 'favourites':
+        if 3 in self._built and self.parent.seen_view == 'favourites':
             self._refresh_dismissed_tab()
 
     def _refresh_track_tab(self):
@@ -1265,8 +1274,8 @@ class LibraryAccordion:
         self._refresh_discover_tab()
 
     def refresh_find(self):
-        """Find's list made again (a search was answered): nothing while the accordion is shut, which makes its rows when it opens."""
-        if self._built and self.revealer.get_reveal_child():
+        """Find's list made again (a search was answered): nothing while the accordion is shut or before Find was shown."""
+        if 1 in self._built and self.revealer.get_reveal_child():
             self._refresh_discover_tab()
 
     def take_escape(self):
@@ -1465,9 +1474,9 @@ class LibraryAccordion:
     def refresh_following(self):
         """The Watch, Track and Seen tabs made again, with the counts: a title came, went or was found."""
         self._refresh_watch_tab()
-        if self._built:
-            self._refresh_track_tab()
-            self._refresh_dismissed_tab()
+        for index in (2, 3):
+            if index in self._built:
+                self._refresh_tab(index)
         self._update_tab_counts()
         self._update_header_label()
         return False

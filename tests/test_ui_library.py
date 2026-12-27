@@ -182,12 +182,20 @@ class TestTheAccordion(LibraryCase):
                          ['Watch', 'Find (3)', 'Track (2)', 'Seen (1)'])
         self.assertEqual(self.accordion.header_label.get_text(), 'Movies (0 - 3)')  # Watch's rows, then Discover's
 
-    def test_opening_it_makes_the_rows_of_the_three_tabs(self):
+    def test_opening_it_makes_no_rows_of_find_track_or_seen_and_each_makes_its_own_when_it_is_first_shown(self):
         self.accordion.refresh()
+        self.revealer.show_all()  # a page can be chosen only once it is shown
         self.accordion._on_header_clicked(None)
+        self.accordion.refresh()  # (as news that arrives while it is open does)
         self.assertTrue(self.revealer.get_reveal_child())
+        others = (self.accordion.discover_listbox, self.accordion.track_listbox, self.accordion.dismissed_listbox)
+        self.assertEqual([self.rows(listbox) for listbox in others], [[], [], []])
+        self.accordion.notebook.set_current_page(1)
         self.assertEqual([r.discovery_item['title'] for r in self.rows(self.accordion.discover_listbox)], ['Gamma', 'Alpha', 'Beta'])
+        self.assertEqual(self.rows(self.accordion.track_listbox), [])
+        self.accordion.notebook.set_current_page(2)
         self.assertEqual([r.track_key for r in self.rows(self.accordion.track_listbox)], ['tv:5', 'movie:4'])
+        self.accordion.notebook.set_current_page(3)
         self.assertEqual([r.discovery_item['title'] for r in self.rows(self.accordion.dismissed_listbox)], ['Zulu'])
 
     def test_a_refresh_while_it_is_open_remakes_them_and_closing_and_refreshing_drops_them(self):
