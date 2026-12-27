@@ -1,3 +1,6 @@
+import http.server
+import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -14,6 +17,7 @@ class TestFeedCheckRobustness(TmpConfigCase):
             self.online = online
             self.lock = rt.threading.Lock()
             self.state = {'seen': {}, 'unread': [], 'last_checked': {}}
+            self.feed_validators = {}
             self.on_new_items = mock.Mock()
             self.note_request_failure = mock.Mock()
 
@@ -55,6 +59,72 @@ class TestFeedCheckRobustness(TmpConfigCase):
         self.assertEqual(stub.state['last_checked']['https://a.example/feed'], 1_000_000.0)
 
 
+class TestOnlyWhatChanged(TmpConfigCase):
+    """A feed that did not change answers 304 to a request that says what was read last. A real server, the real feedparser."""
+
+    def setUp(self):
+        super().setUp()
+        case, self.items, self.asked, self.moved = self, ['a'], [], False
+
+        class Feed(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                if case.moved and self.path == '/feed':
+                    self.send_response(301)
+                    self.send_header('Location', '/now-here')
+                    self.end_headers()
+                    return
+                tag = f'"{len(case.items)}"'
+                case.asked.append(self.headers.get('If-None-Match'))
+                self.send_response(304 if self.headers.get('If-None-Match') == tag else 200)
+                self.send_header('ETag', tag)
+                self.end_headers()
+                if self.headers.get('If-None-Match') != tag:
+                    entries = ''.join(f'<item><guid>{i}</guid><title>{i}</title></item>' for i in case.items)
+                    self.wfile.write(f'<rss version="2.0"><channel><title>T</title>{entries}</channel></rss>'.encode())
+
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Feed)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.conf(f'[feeds]\nhttp://127.0.0.1:{server.server_port}/feed\n')
+        self.stub = TestFeedCheckRobustness.Stub()
+
+    def check(self, day=0):
+        with mock.patch.object(rt.time_module, 'time', return_value=time.time() + day * 24 * 3600), \
+                mock.patch.object(rt, 'save_state'), mock.patch.object(rt.GLib, 'idle_add'):
+            self.stub.check_feeds(force=True)
+
+    def test_the_second_read_asks_only_for_a_change_and_no_change_is_not_a_failure(self):
+        self.check()
+        self.check()
+        self.assertEqual(self.asked, [None, '"1"'])
+        self.stub.note_request_failure.assert_not_called()
+        self.assertEqual([e['title'] for e in self.stub.state['unread']], ['a'])
+
+    def forgetting_time(self):
+        """An item read once, then a feed unchanged for longer than a seen record is kept, then a new item."""
+        self.check()
+        self.stub.state['unread'] = []  # read
+        for day in (16, 32, 48):
+            self.check(day)
+        self.items.append('b')
+        self.check(49)
+        return [e['title'] for e in self.stub.state['unread']]
+
+    def test_what_an_unchanged_feed_listed_is_not_forgotten(self):
+        self.assertEqual(self.forgetting_time(), ['b'])
+        self.assertEqual(self.asked, [None, '"1"', '"1"', '"1"', '"1"'])
+
+    def test_the_same_for_a_feed_that_moved(self):
+        self.moved = True  # the answer then says 301, not 304
+        self.assertEqual(self.forgetting_time(), ['b'])
+        self.stub.note_request_failure.assert_not_called()
+        self.assertEqual(self.asked, [None, '"1"', '"1"', '"1"', '"1"'])
+
+
 class TestG1lineFeed(TmpConfigCase):
     """The g1line.ro news API is read by its own reader, every other address by feedparser."""
     URL = 'https://g1line.ro/api/news.php'
@@ -66,6 +136,7 @@ class TestG1lineFeed(TmpConfigCase):
             self.online = True
             self.lock = rt.threading.Lock()
             self.state = {'seen': {}, 'unread': [], 'last_checked': {}}
+            self.feed_validators = {}
             self.item_summaries = {}
             self.on_new_items = mock.Mock()
             self.note_request_failure = mock.Mock()
@@ -160,6 +231,7 @@ class TestLiveUpdates(TmpConfigCase):
             self.online = True
             self.lock = rt.threading.Lock()
             self.state = {'seen': {}, 'unread': [], 'last_checked': {}}
+            self.feed_validators = {}
             self.note_request_failure = mock.Mock()
             self.update_icon = mock.Mock()
             self.show_popup = mock.Mock()
@@ -244,6 +316,7 @@ class TestUnreadCap(TmpConfigCase):
                 self.lock = rt.threading.Lock()
                 old = [{'id': f'old{i}', 'title': 't', 'link': '', 'feed_url': 'u'} for i in range(rt.MAX_UNREAD_ITEMS)]
                 self.state = {'seen': {}, 'unread': old, 'last_checked': {}}
+                self.feed_validators = {}
                 self.on_new_items = mock.Mock()
         stub = Stub()
         entries = [{'id': f'new{i}', 'title': 'x', 'link': f'l{i}'} for i in range(3)]

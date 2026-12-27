@@ -42,6 +42,7 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin
         self.state = load_state()
         self.lock = threading.Lock()
         self.item_summaries = {}  # feed url -> {item id: summary} for the feeds that give one (g1line), in memory only
+        self.feed_validators = {}  # feed url -> (etag/modified to ask with, entry ids) of its last read, in memory only
         self._check_lock = threading.Lock()  # guards overlapping feed-check cycles only
         self._xbps_lock = threading.Lock()   # guards xbps db access (scans + installs), separately
         self._twitch_lock = threading.Lock()  # guards overlapping Twitch-check cycles

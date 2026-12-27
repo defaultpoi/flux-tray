@@ -20,6 +20,7 @@ from ..rules import (
     feed_source_url,
     feeds_due,
     items_from_entries,
+    keep_listed,
     load_feed_mute_rules,
     load_feed_readlater_rules,
     parse_mute_rules,
@@ -72,9 +73,11 @@ class FeedsMixin:
         feed_later_rules = load_feed_readlater_rules()
         newly_seen_ids, new_items, later_items, feed_links = set(), [], [], {}
         summaries = {}  # feed url -> {item id: summary} of the feeds that give one; kept in memory only
+        read = {}  # url -> (what to ask with next time, the ids listed), kept once the state is saved
         for url, interval in feeds_due(feeds, last_checked, now, force):
+            previous = self.feed_validators.get(url)  # of the last read that listed something: ask only for a change since
             try:
-                parsed = fetch_json_feed(url) if is_json_feed(url) else feedparser.parse(url)
+                parsed = fetch_json_feed(url) if is_json_feed(url) else feedparser.parse(url, **(previous[0] if previous else {}))
             except Exception:
                 parsed = None
             if parsed is None or (getattr(parsed, 'bozo', False) and not parsed.entries):
@@ -87,6 +90,12 @@ class FeedsMixin:
                 feed_links[url] = site_link
             if is_json_feed(url):  # the hover text of its rows: every entry of this read, seen or not
                 summaries[url] = {entry_id(e, url): e['summary'] for e in parsed.entries if e.get('summary')}
+            if parsed.entries:
+                asking = {name: getattr(parsed, name) for name in ('etag', 'modified') if getattr(parsed, name, None)}
+                read[url] = (asking, {entry_id(e, url) for e in parsed.entries})
+            elif previous:  # not changed (304, or the status of a redirect before it): what it listed is still listed
+                for eid in previous[1]:
+                    keep_listed(seen, eid, now)
             fresh, later, seen_ids = items_from_entries(
                 parsed.entries, url, seen, mute_phrases,
                 feed_mute_rules.get(url, ()), feed_later_rules.get(url, ()))
@@ -99,6 +108,7 @@ class FeedsMixin:
             new_items, later_items = merge_feed_check(
                 self.state, now, newly_seen_ids, last_checked, feed_links, new_items, later_items)
             save_state(self.state)
+            self.feed_validators.update(read)
             if summaries:
                 self.item_summaries.update(summaries)
         if new_items:
