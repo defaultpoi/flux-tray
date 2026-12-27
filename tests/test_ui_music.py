@@ -235,6 +235,11 @@ class TestPlaying(MusicUiCase):
         self.assertEqual((start, shuffle, loop), (None, False, False))
         self.stub.popup.hide.assert_called_once_with()
 
+    def test_a_film_still_being_looked_for_does_not_start_over_the_music(self):
+        looked_for = rt.PlayRequest()
+        self.stub.play_music(MIX)
+        self.assertTrue(looked_for.superseded())
+
     def test_the_options_of_its_line_are_given_to_the_player(self):
         self.sources = [(MIX, 'My Mix', True, True)]
         self.stub.play_music(MIX)

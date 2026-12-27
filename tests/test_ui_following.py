@@ -1410,6 +1410,28 @@ class TestReplayingAFavourite(FollowingCase):
         gate.set()
         self.finish()
         self.assertEqual(self.play.call_count, 1)
+
+    def clicked_then_something_else(self, again):
+        gate = threading.Event()
+        self.registry.add('one', {'Delta': FILM_PAGE}, {FILM_PAGE: ('Delta (the site)', [film_episode()])},
+                          resolve=lambda e: gate.wait(5) and self.resolve(e))
+        self.click()
+        rt.PlayRequest()  # something else is played while the film is looked for
+        if again:
+            self.assertFalse(self.stub.replay_favourite(self.film))
+        gate.set()
+        self.finish()
+
+    def test_it_is_not_played_over_something_clicked_after_it(self):
+        self.clicked_then_something_else(again=False)
+        self.play.assert_not_called()
+        self.assertNotIn(self.film, self.stub.library_replays)
+        self.stub.popup.hide.assert_not_called()
+        self.assertEqual(self.row()['plays'], 0)
+
+    def test_clicked_again_it_is_played_after_all(self):
+        self.clicked_then_something_else(again=True)
+        self.assertEqual(self.play.call_count, 1)
         self.assertEqual(self.row()['plays'], 1)
 
     def test_when_it_played_the_row_says_nothing_more_the_popup_goes_and_the_list_is_made_again(self):
@@ -1674,20 +1696,28 @@ class TestWatchingNow(FollowingCase):
         gate.set()
         self.finish()
 
-    def test_a_second_click_while_it_works_is_ignored_and_another_title_is_not(self):
+    def two_titles_looked_for(self, *clicks):
         gate = threading.Event()
         self.registry.providers['one'].resolve = lambda e: gate.wait(5) and self.resolve(e)
-        self.click()
-        self.assertFalse(self.stub.watch_now(self.film))
-        self.assertFalse(self.stub.watch_now(self.film))
-        self.assertTrue(self.stub.watch_now(self.show))  # (each title has its own thread)
+        answers = [self.stub.watch_now(key) for key in clicks]
         gate.set()
         end = time.time() + 5
-        while time.time() < end and self.play.call_count < 2:
+        while time.time() < end and sum(f == self.stub._watch_now_ended for f, _a in self.idle) < 2:
             time.sleep(0.01)
+        self.run_idle()
+        return answers
+
+    def test_a_second_click_while_it_works_is_ignored_and_the_title_clicked_last_is_the_one_played(self):
+        self.assertEqual(self.two_titles_looked_for(self.film, self.film, self.show), [True, False, True])  # (each title has its own thread)
         self.assertEqual(sorted(a[2] for a in self.registry.asked if a[0] == 'find'), ['Delta', 'Echo'])
-        self.assertEqual(self.play.call_count, 2)
-        self.finish()
+        self.assertEqual(self.play.call_count, 1)
+        self.assertTrue(self.play.call_args.args[1].startswith('Echo'))
+        self.assertEqual(self.stub.library_watch_now, {})
+
+    def test_a_title_clicked_again_is_the_latest_click_again(self):
+        self.two_titles_looked_for(self.film, self.show, self.film)
+        self.assertEqual(self.play.call_count, 1)
+        self.assertTrue(self.play.call_args.args[1].startswith('Delta'))
 
     def test_when_it_played_the_row_says_nothing_more_and_the_popup_goes(self):
         accordion = mock.Mock(discover_listbox=object())
@@ -2421,7 +2451,8 @@ class TestPlayingFromTheSite(Episodes):
         self.finish()
         self.assertEqual(self.play.call_count, 2)
 
-    def test_another_title_can_be_clicked_while_one_is_asked_for(self):
+    def two_titles(self):
+        """A second tracked title, Zulu, and a provider that waits for `self.gate`."""
         import threading
         self.gate = threading.Event()
         zulu = self.track('tv', 6, 'Zulu')
@@ -2431,15 +2462,58 @@ class TestPlayingFromTheSite(Episodes):
         self.store.merge_episodes(zulu, rt.episode_rows([{**site_episode(1, 1), 'id': 'https://site.example/z1', 'ref': 'https://site.example/z1'}]))
         self.use(lambda episode: {'video': {'url': 'https://cdn.example/x.m3u8'}, 'subs': []})
         self.addCleanup(rt.clear_media_playing, zulu, 'https://site.example/z1')
-        self.stub.on_library_row_clicked(self.echo)
-        self.stub.on_library_row_clicked(zulu)
-        self.assertEqual(self.stub._library_streaming, {self.echo, zulu})
+        return zulu
+
+    def both_ended(self):
         self.gate.set()
         end = time.time() + 5
         while time.time() < end and sum(f == self.stub._stream_ended for f, _a in self.idle) < 2:
             time.sleep(0.01)
         self.run_idle()
-        self.assertEqual(self.play.call_count, 2)
+
+    def test_only_the_latest_click_is_played_when_an_earlier_lookup_ends_after_it(self):
+        zulu = self.two_titles()
+        self.stub.on_library_row_clicked(self.echo)
+        self.stub.on_library_row_clicked(zulu)
+        self.assertEqual(self.stub._library_streaming, {self.echo, zulu})  # both are looked up
+        self.both_ended()
+        self.assertEqual(self.play.call_count, 1)
+        self.assertTrue(self.play.call_args.args[1].startswith('Zulu'))
+        self.assertEqual(self.stub.library_streams, {})  # the earlier row says nothing
+        self.assertFalse(rt.is_media_playing(self.echo))
+        self.stub.popup.hide.assert_called_once_with()
+
+    def test_a_row_clicked_again_while_it_is_looked_for_is_the_latest_click_again(self):
+        zulu = self.two_titles()
+        self.stub.on_library_row_clicked(self.echo)
+        self.stub.on_library_row_clicked(zulu)
+        self.stub.on_library_row_clicked(self.echo)
+        self.both_ended()
+        self.assertEqual(self.play.call_count, 1)
+        self.assertTrue(self.play.call_args.args[1].startswith('Echo'))
+
+    def test_no_browser_window_is_opened_for_a_click_that_something_else_followed(self):
+        import threading
+        self.gate = threading.Event()
+        window = self.patch('catch_stream', mock.Mock())
+        self.use(lambda episode: {'browser': {'page': 'https://player.example/embed/abc', 'referer': 'https://site.example/film/echo/'}, 'subs': []})
+        self.stub.on_library_row_clicked(self.echo)
+        rt.PlayRequest()  # something else is clicked while the site is asked
+        self.gate.set()
+        self.finish()
+        window.assert_not_called()
+        self.play.assert_not_called()
+        self.assertEqual(self.stub.library_streams, {})
+        self.stub.popup.hide.assert_not_called()
+
+    def test_pressing_play_in_the_browser_window_is_the_latest_click(self):
+        def window(request, cancelled=None, state=None, timeout=300, skip=None):
+            rt.PlayRequest()  # something else was clicked while the window was up
+            return {'url': 'https://cdn.example/c.m3u8', 'headers': {}}
+        self.patch('catch_stream', window)
+        self.use(lambda episode: {'browser': {'page': 'https://player.example/embed/abc', 'referer': 'https://site.example/film/echo/'}, 'subs': []})
+        self.click()
+        self.assertEqual(self.play.call_args.args[0], 'https://cdn.example/c.m3u8')
 
     def test_a_browser_window_is_told_on_the_row_in_its_short_words_and_the_stream_it_got_is_played(self):
         said, got = [], {'url': 'https://cdn.example/c.m3u8', 'headers': {'User-Agent': 'UA of the window', 'Referer': 'https://player.example/embed/abc'}}

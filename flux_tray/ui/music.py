@@ -296,6 +296,7 @@ class MusicMixin:
         shuffle, loop = self._music_options(source)
         if self.popup:
             self.popup.hide()
+        playback.PlayRequest()  # a film still being looked for must not start over the music
         threading.Thread(target=self._start_music, args=(source, entries, start, shuffle, loop), daemon=True).start()
 
     def _start_music(self, source, entries, start, shuffle, loop):

@@ -65,6 +65,33 @@ class TestLiveRowHelpers(unittest.TestCase):
         rt._streamlink_proc = None
 
 
+class TestTheLatestClickWins(unittest.TestCase):
+    def test_every_way_of_playing_takes_the_place_of_a_lookup_clicked_before_it(self):
+        for play in (lambda: rt.play_media_file('/tmp/no-such-file', 'x'), lambda: rt.play_stream('https://cdn.example/x', 'x'),
+                     lambda: rt.open_twitch_stream('chan'), lambda: rt.open_youtube_stream('@chan')):
+            earlier = rt.PlayRequest()
+            self.assertFalse(earlier.superseded())
+            with mock.patch.object(rt.shutil, 'which', return_value=None), mock.patch.object(rt.subprocess, 'Popen'), \
+                    mock.patch.object(rt.webbrowser, 'open'):
+                play()
+            self.assertTrue(earlier.superseded())
+
+    def test_a_live_stream_clicked_before_something_else_is_not_loaded_and_the_one_playing_stays(self):
+        old, new = FakeStreamlinkProc([]), FakeStreamlinkProc(['access with one of:\n'])
+        rt._streamlink_proc = old
+        self.addCleanup(setattr, rt, '_streamlink_proc', None)
+        request = rt.PlayRequest()
+        rt.PlayRequest()  # something else was clicked while streamlink was starting
+        with mock.patch.object(rt.subprocess, 'Popen', return_value=new), mock.patch.object(rt, '_load_in_mpv') as load, \
+                mock.patch.object(rt.webbrowser, 'open') as wb_open:
+            rt._play_in_shared_mpv('twitch.tv/y', 'best', 'Twitch', 'y', 'https://twitch.tv/y', request=request)
+        load.assert_not_called()
+        wb_open.assert_not_called()
+        self.assertTrue(new.terminated)
+        self.assertFalse(old.terminated)
+        self.assertIs(rt._streamlink_proc, old)
+
+
 class TestOpenLiveStream(unittest.TestCase):
     def _which_ok(self):
         return mock.patch.object(rt.shutil, 'which', side_effect=lambda x: '/usr/bin/' + x)

@@ -65,6 +65,25 @@ _media_playing = None
 _media_playing_lock = threading.Lock()
 
 
+class PlayRequest:
+    """A click that asks for something to be played. It takes the place of every click before it: what a slow lookup of an
+    older one finds is not played over it (`superseded`). Every way of playing makes one."""
+    _latest = 0
+    _lock = threading.Lock()
+
+    def __init__(self):
+        self.renew()
+
+    def renew(self):
+        """This is the latest click again: its row was clicked again, or play was pressed in its browser window."""
+        with PlayRequest._lock:
+            PlayRequest._latest += 1
+            self._number = PlayRequest._latest
+
+    def superseded(self):
+        return self._number != PlayRequest._latest
+
+
 def set_media_playing(source_url, episode_id):
     """Call when starting playback of a media episode."""
     global _media_playing
@@ -334,6 +353,7 @@ def play_stream(url, title, headers=None, subs=(), stop_at_end=True, start=None,
     follow(address) claims it, as for a file.
     True when mpv took it; False when mpv is not installed or would not start, or the address is not http(s): the headers
     would have no meaning for another player, so there is no fallback to the desktop's default one."""
+    PlayRequest()
     if not shutil.which('mpv') or not (is_web_url(url) or is_local_copy(url)):
         return False
     endings = _MpvEndings() if on_finished else None
@@ -668,6 +688,7 @@ def play_media_file(path, title, on_finished=None, total_seconds=None, start=Non
     playlist) is watched too when follow(path) claims it. With stop_at_end, mpv does not roll on into the next file of
     its playlist when a file ends: it is quit there (pressing next still goes on). Without mpv the file goes to the
     desktop's default player, untracked."""
+    PlayRequest()
     if not shutil.which('mpv'):
         try:
             subprocess.Popen(['xdg-open', path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -852,10 +873,10 @@ def _stop_streamlink_when_mpv_exits(proc):
             return
 
 
-def _play_in_shared_mpv(url, quality, site, channel, fallback_url, title=None, name=None):
+def _play_in_shared_mpv(url, quality, site, channel, fallback_url, title=None, name=None, request=None):
     """Worker thread: serve the stream via streamlink, load it into the
     shared mpv. Falls back to the browser if anything fails (unless a newer
-    click has superseded this one).
+    click has superseded this one, `request` being the click's).
 
     The previous stream's streamlink is deliberately left running until mpv
     has been told to load the new one: killing it first would end the file
@@ -892,13 +913,15 @@ def _play_in_shared_mpv(url, quality, site, channel, fallback_url, title=None, n
                 break
     finally:
         watchdog.cancel()
-    loaded = ready and _load_in_mpv(f'http://127.0.0.1:{port}/',
-                                    stream_window_title(site, name or channel, title))
+    loaded = (ready and not (request and request.superseded())
+              and _load_in_mpv(f'http://127.0.0.1:{port}/', stream_window_title(site, name or channel, title)))
     if not loaded:
-        superseded = not _is_current_streamlink(proc)
-        if not superseded:
+        current = _is_current_streamlink(proc)
+        superseded = not current or bool(request and request.superseded())
+        if current:
             with _player_lock:  # the previous stream (if still alive) stays current
                 _streamlink_proc = previous if previous is not None and previous.poll() is None else None
+        if not superseded:
             if not ready:
                 _log('streamlink never reported its local server; last output: ' + ' | '.join(recent))
             else:
@@ -928,12 +951,13 @@ def _play_in_shared_mpv(url, quality, site, channel, fallback_url, title=None, n
 
 
 def _open_live_stream(url, quality, site, channel, fallback_url, title=None, name=None):
+    request = PlayRequest()
     if shutil.which('streamlink') and shutil.which('mpv'):
         try:
             threading.Thread(
                 target=_play_in_shared_mpv,
                 args=(url, quality, site, channel, fallback_url, title, name),
-                daemon=True).start()
+                kwargs={'request': request}, daemon=True).start()
             return
         except Exception:
             pass

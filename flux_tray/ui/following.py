@@ -21,8 +21,8 @@ from ..links import is_web_url, open_link
 from ..log import _log
 from ..mediafiles import clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files, resolve_files
 from ..playback import (
-    clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, mpv_append_stream, mpv_move_entry, mpv_playlist, mpv_remove_entry,
-    play_media_file, play_stream, playing_media_episode, resume_point, set_media_playing,
+    PlayRequest, clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, mpv_append_stream, mpv_move_entry, mpv_playlist,
+    mpv_remove_entry, play_media_file, play_stream, playing_media_episode, resume_point, set_media_playing,
 )
 from ..providers import NoProvider, episode_rows, find_page, normalize_files, normalize_resolution, normalize_saved
 from ..screen import media_target_size, remember_screen_size
@@ -39,6 +39,7 @@ STREAM_STAGE_OF = {REPLAY_LOOKING: 'looking', REPLAY_BROWSER['starting']: 'start
 
 _NOT_HTTP = 'The source gave an address that is not an http or https one.'
 _MPV_REFUSED = 'mpv would not play it (is it installed?)'
+_SUPERSEDED = object()  # something else was clicked since: nothing is played, and the row says nothing
 
 
 def _site_says_gone(error):
@@ -59,6 +60,7 @@ class FollowingMixin:
         self._library_follow_running = False
         self._library_follow_again = False  # a pass was asked for while one was running
         self._library_session = None  # what the last click on a row started (see _follow_library_playback)
+        self._library_requests = {}  # (where, title key) -> the PlayRequest of a click whose lookup is going on
         self._library_by_hand = set()  # (title key, episode id) whose browser window was not used: only a click tries it again
         self.library_replays = {}  # title key -> what the row of a favourite in Seen says of its replay (see `replay_favourite`)
         self._library_replaying = set()  # the favourites whose replay is going on: a click on one of them is ignored
@@ -481,14 +483,22 @@ class FollowingMixin:
         """A click on a row of Watch whose episode has no file (docs/STREAM-PLAN.md, M2): it is looked up on its
         provider and played from its site, from where it stopped. The work is in a thread (`_stream_thread`); the row says
         `Looking\u2026` while it goes on (or what the browser window is at) and `failed`, with one sentence in its hover, if it
-        fails. False, and nothing done, when this title's episode is being got already."""
+        fails. False, and nothing done, when this title's episode is being got already (the click still makes it the latest one)."""
         if key in self._library_streaming:
+            self._renew_request('watch', key)
             return False
         self._library_streaming.add(key)
+        request = self._library_requests['watch', key] = PlayRequest()
         session = self._library_session = StreamSession(key)  # nothing that an earlier click started goes on to follow what this one plays
         self._stream_say(key, 'looking')
-        threading.Thread(target=self._stream_thread, args=(key, episode['id'], session), daemon=True).start()
+        threading.Thread(target=self._stream_thread, args=(key, episode['id'], session, request), daemon=True).start()
         return True
+
+    def _renew_request(self, where, key):
+        """A click on a title that is being looked for already: it is the latest click again."""
+        request = self._library_requests.get((where, key))
+        if request:
+            request.renew()
 
     def _stream_say(self, key, stage, sentence=None):
         """What the row of the title in Watch says now (from any thread): a stage of `watching.STREAM_STAGES`, or `failed`
@@ -496,10 +506,10 @@ class FollowingMixin:
         self.library_streams[key] = (stage, sentence)
         GLib.idle_add(self._refresh_library_rows)
 
-    def _stream_thread(self, key, episode_id, session=None):
+    def _stream_thread(self, key, episode_id, session=None, request=None):
         failure = None
         try:
-            said = self._stream_episode(key, episode_id, session)
+            said = self._stream_episode(key, episode_id, session, request)
         except Exception as error:  # the network, a plugin's bug: one sentence on the row
             failure, said = error, describe_media_error(error)
         GLib.idle_add(self._stream_ended, key, said)
@@ -520,11 +530,11 @@ class FollowingMixin:
 
     def _stream_ended(self, key, said):
         self._library_streaming.discard(key)
-        if said:
+        if said and said is not _SUPERSEDED:
             self.library_streams[key] = ('failed', said)
         else:
             self.library_streams.pop(key, None)
-            if self.popup:
+            if self.popup and not said:
                 self.popup.hide()  # as a click on a row of Watch does for a file: the episode is in mpv's window
         self._refresh_library_rows()
         return False
@@ -535,10 +545,10 @@ class FollowingMixin:
         for key in [k for k in self.library_streams if k not in self._library_streaming]:
             self.library_streams.pop(key, None)
 
-    def _stream_episode(self, key, episode_id, session=None):
-        """Plays an episode of a tracked title from its site: None when it was handed to mpv, else the sentence that says why
-        not. The way is the one of a favourite's replay (`_replay_resolve`, `_stream_files`, `_play_files`), but from where the
-        episode stopped, and followed as a file is: the watcher marks it watched, or keeps the place it stopped at
+    def _stream_episode(self, key, episode_id, session=None, request=None):
+        """Plays an episode of a tracked title from its site: None when it was handed to mpv, `_SUPERSEDED` when something
+        else was clicked since `request`, else the sentence that says why not. The way is the one of a favourite's replay
+        (`_replay_resolve`, `_stream_files`, `_play_files`), but from where the episode stopped, and followed as a file is: the watcher marks it watched, or keeps the place it stopped at
         (`_on_library_played`), and follows mpv on to the entries of the window that is made after it (`_stream_window_pass`):
         `session` keeps which address is which episode, and is told the address before mpv has it."""
         store = self.library
@@ -547,10 +557,14 @@ class FollowingMixin:
             return 'This episode is not on the list any more.'
         session = session if session is not None else StreamSession(key)
         kind, found = self._replay_resolve(episode)
-        files = self._stream_files(kind, found, lambda text: self._stream_say(key, STREAM_STAGE_OF.get(text, 'looking')))
+        files = self._stream_files(kind, found, lambda text: self._stream_say(key, STREAM_STAGE_OF.get(text, 'looking')), request)
         start, stopped = episode['resume'], {}
-        set_media_playing(key, episode_id)
-        said = self._play_files(files, self._library_play_title(key, episode), known=lambda address: session.add(address, episode_id),
+
+        def known(address):
+            session.add(address, episode_id)
+            set_media_playing(key, episode_id)
+
+        said = self._play_files(files, self._library_play_title(key, episode), known=known, request=request,
                                 start=start, on_stopped=stopped.update, sleep_seconds=load_media_settings()['sleep'],
                                 on_finished=lambda percent, remaining: GLib.idle_add(
                                     self._on_library_played, key, episode_id, percent, remaining, dict(stopped), start, session),
@@ -674,12 +688,15 @@ class FollowingMixin:
         """A click on a favourite film's row in Seen (docs/FAVOURITES-PLAN.md, F2): the film is played from where it comes
         from, as a stream, not from a file. The work is in a thread (`_replay`); the row says `Looking…` while it goes on
         and one sentence if it fails. False, and nothing done, when the film is being looked for already."""
-        if key in self._library_replaying or any(k[0] == key and status.get('browser')
-                                                 for k, status in self.library_queue.states().items()):
+        if key in self._library_replaying:
+            self._renew_request('replay', key)
+            return False
+        if any(k[0] == key and status.get('browser') for k, status in self.library_queue.states().items()):
             return False  # (its download has a browser window up: a click must not open a second one)
         self._library_replaying.add(key)
+        request = self._library_requests['replay', key] = PlayRequest()
         self._replay_say(key, REPLAY_LOOKING)
-        threading.Thread(target=self._replay_thread, args=(key,), daemon=True).start()
+        threading.Thread(target=self._replay_thread, args=(key, request), daemon=True).start()
         return True
 
     def _replay_say(self, key, text):
@@ -695,9 +712,9 @@ class FollowingMixin:
             accordion.refresh_seen() if whole else accordion.refresh_seen_row(key)
         return False
 
-    def _replay_thread(self, key):
+    def _replay_thread(self, key, request=None):
         try:
-            said = self._replay(key)
+            said = self._replay(key, request)
         except Exception as error:  # the network, a plugin's bug: one sentence on the row, and no address in the log
             _log(f'library: a favourite could not be played again: {type(error).__name__}')
             said = describe_media_error(error)
@@ -705,16 +722,16 @@ class FollowingMixin:
 
     def _replay_ended(self, key, said):
         self._library_replaying.discard(key)
-        if said:
+        if said and said is not _SUPERSEDED:
             self.library_replays[key] = said
         else:
             self.library_replays.pop(key, None)
-            if self.popup:
+            if self.popup and not said:
                 self.popup.hide()  # as a click on a row of Watch does: the film is in mpv's window
         self._show_replay(key, whole=not said)
         return False
 
-    def _replay(self, key):
+    def _replay(self, key, request=None):
         """Plays a favourite film again: None when it was handed to mpv (and the play is noted: when and how often), else
         the sentence that says why not. A film that is still on disk (it was stopped while it was downloaded) is played from
         the file; any other from the site, see `_replay_files`: the version that suits the screen of a master playlist, the
@@ -728,13 +745,13 @@ class FollowingMixin:
             if not play_media_file(episode['video'], name, stop_at_end=True):
                 return _MPV_REFUSED
         else:
-            said = self._play_files(self._replay_files(key, title), name)
+            said = self._play_files(self._replay_files(key, title, request), name, request=request)
             if said:
                 return said
         store.note_play(key, time.time())
         return None
 
-    def _replay_files(self, key, title):
+    def _replay_files(self, key, title, request=None):
         """{'video': {'url', 'ext', 'headers'?}, 'subs': [...]} of the film as its site gives it now. The episode kept for
         the film is asked of its provider (`resolve`); a film with none kept (it was favourited after it was removed) is found
         on the providers first, as tracking does, and what was found is kept. When the site says it does not have the page
@@ -749,29 +766,40 @@ class FollowingMixin:
                 raise
             store.clear_page(key)
             kind, found = self._replay_resolve(self._replay_find(key, title))
-        return self._stream_files(kind, found, lambda text: self._replay_say(key, text))
+        return self._stream_files(kind, found, lambda text: self._replay_say(key, text), request)
 
-    def _stream_files(self, kind, found, say):
+    def _stream_files(self, kind, found, say, request=None):
         """The files to play from what `_replay_resolve` answered: what it gave, or, when the provider asks for a browser window
         (the owner presses play), the stream that window asked for. `say(text)` is what the row says while the window is up and
-        after it. The steps a favourite's replay and a watch now of Find share, with `_play_files`."""
+        after it. The steps a favourite's replay and a watch now of Find share, with `_play_files`. None when something else was
+        clicked since `request` before the window would open: none is opened then. Pressing play in the window makes `request`
+        the latest click again."""
         if kind != 'browser':
             return found
+        if request and request.superseded():
+            return None
         caught = catch_stream(found, state=lambda stage: say(REPLAY_BROWSER.get(stage, REPLAY_LOOKING)), skip=self._is_placeholder)
+        if request:
+            request.renew()
         say(REPLAY_LOOKING)
         return self._files_of_caught_stream(caught, found)
 
     @staticmethod
-    def _play_files(files, name, known=None, **watching):
+    def _play_files(files, name, known=None, request=None, **watching):
         """Hands the files of `_stream_files` to mpv, under `name`: the version that suits the screen of a master
         playlist, the provider's headers and its subtitles. None when mpv has them, else the sentence that says why not (an
         address that is not http or https is not handed over at all). From the start, unless `watching` says where to start
         from; it is what `play_stream` takes besides: that, and the callbacks and the sleep time of the watcher that follows
-        the stream. `known(address)` is told the address that mpv is given, just before it is given it (the watcher is quick)."""
+        the stream. `known(address)` is told the address that mpv is given, just before it is given it (the watcher is quick).
+        `_SUPERSEDED`, and nothing given to mpv, when something else was clicked since `request`."""
+        if files is None:
+            return _SUPERSEDED
         headers = files['video'].get('headers')
         if not is_web_url(files['video']['url']):
             return _NOT_HTTP
         address = local_copy(variant_to_play(files['video']['url'], headers, media_target_size()), headers)
+        if request and request.superseded():
+            return _SUPERSEDED
         if known:
             known(address)
         played = play_stream(address, name, headers=headers, subs=files['subs'], **watching)
@@ -811,12 +839,14 @@ class FollowingMixin:
         """A middle click on a row of Find (docs/FAVOURITES-PLAN.md, F3): the title is looked for on the providers and played
         from there as a stream, without being tracked, marked or downloaded; a show plays its first episode, as a preview.
         The work is in a thread (`_watch_now_play`); the row says `Looking\u2026` while it goes on and one sentence if it
-        fails. False, and nothing done, when the title is being looked for already."""
+        fails. False, and nothing done, when the title is being looked for already (the click still makes it the latest one)."""
         if key in self._library_watching_now:
+            self._renew_request('now', key)
             return False
         self._library_watching_now.add(key)
+        request = self._library_requests['now', key] = PlayRequest()
         self._watch_now_say(key, REPLAY_LOOKING)
-        threading.Thread(target=self._watch_now_thread, args=(key,), daemon=True).start()
+        threading.Thread(target=self._watch_now_thread, args=(key, request), daemon=True).start()
         return True
 
     def _watch_now_say(self, key, text):
@@ -837,9 +867,9 @@ class FollowingMixin:
         for key in [k for k in self.library_watch_now if k not in self._library_watching_now]:
             self.library_watch_now.pop(key, None)
 
-    def _watch_now_thread(self, key):
+    def _watch_now_thread(self, key, request=None):
         try:
-            said = self._watch_now_play(key)
+            said = self._watch_now_play(key, request)
         except Exception as error:  # the network, a plugin's bug: one sentence on the row, and no address in the log
             _log(f'library: a title could not be watched now: {type(error).__name__}')
             said = describe_media_error(error)
@@ -847,16 +877,16 @@ class FollowingMixin:
 
     def _watch_now_ended(self, key, said):
         self._library_watching_now.discard(key)
-        if said:
+        if said and said is not _SUPERSEDED:
             self.library_watch_now[key] = said
         else:
             self.library_watch_now.pop(key, None)
-            if self.popup:
+            if self.popup and not said:
                 self.popup.hide()  # as a click on a row of Watch does: the film is in mpv's window
         self._show_watch_now(key)
         return False
 
-    def _watch_now_play(self, key):
+    def _watch_now_play(self, key, request=None):
         """Plays a title of Find from its site: None when it was handed to mpv, else the sentence that says why not. Nothing
         is stored: no page, no episode row, no mark, no play, so the title stays in Find as it was. The way is the one of a
         favourite's replay (`_replay_resolve`, `_stream_files`, `_play_files`): the provider's `resolve` (or the browser window
@@ -868,8 +898,8 @@ class FollowingMixin:
         series = title['type'] == 'tv'
         episode = self._watch_now_episode(title, series)
         kind, found = self._replay_resolve(episode)
-        files = self._stream_files(kind, found, lambda text: self._watch_now_say(key, text))
-        return self._play_files(files, self._watch_now_name(title, episode, series))
+        files = self._stream_files(kind, found, lambda text: self._watch_now_say(key, text), request)
+        return self._play_files(files, self._watch_now_name(title, episode, series), request=request)
 
     def _watch_now_episode(self, title, series):
         """The episode to play, as its provider gave it: the title is found on the providers as tracking does (`find_page`)
