@@ -16,6 +16,9 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 Streams:
 - [found] A stream with several subtitles, or with several headers besides Referer and User-Agent, gets only the last of each: `mpv_stream_options` gives one `sub-files-append` (`http-header-fields-append`) each and mpv keeps the last of two options with one name (seen with two subtitles on 0.42, 2026-12-24).
 
+News:
+- [found] `state.json` is written every 60 s even when no feed is due: `check_feeds` saves at every scheduler tick (2026-12-27, run with a feed that was not due: no read, one save). Skip the save when nothing was read.
+
 Tests:
 - [found] A real mpv in `TestAStreamPlaylistInARealMpv` gave no reply to `get_property` for over 3 s in one full run of seven (2026-12-24) and none of 100 runs of the test alone, half on a loaded CPU. The cause is not known; the test's read now waits 10 s. If it times out again, start that mpv with `--log-file` and keep the log.
 - [found] `test_the_watcher_follows_mpv_to_the_next_entry_and_mpv_is_quit_when_that_one_ends` (real mpv) reported nothing within 25 s in one full run (2026-12-24); the next full run and 31 runs of the test alone passed. The cause is not known.
@@ -24,7 +27,7 @@ Tests:
 
 - [found] The popup given its height back when an open list is collapsed (2026-12-24) was run under Xvfb with no window manager, not on XFCE.
 - [found] Downloads by `yt-dlp` and `ffmpeg` are not started in their own process group: whether quitting during one leaves a child behind is unchecked on a desktop (XFCE-VALIDATION, section 4).
-- [found] About 40 KB of memory per popup rebuild and 2 KB per news item kept in `state.json` still accumulate.
+- [found] Memory over hours: popup rebuilds level off (Xvfb, 2026-12-27, with news, weather, live rows and a library, Movies closed: 131 MB after 150 rebuilds, 132 MB after 1,500). Not measured with Movies open or posters hovered. About 2 KB per news item kept in `state.json` still accumulates.
 - [found] The popup now counts the Watch tab's rows as "other things" (`library_watch_keys` in `refresh_list`): with `engine=new` it asked the old, empty list, so a popup opened by hand with only Watch rows said "No unread items" above them; now it does not. Seen in the tests and the golden files, not on the desktop.
 - [found] A YouTube or `yt-dlp:` podcast that is streamed (F82) was run for real only against mpv 0.37 and a stand-in for YouTube: the mpv of the sandbox that matches the app (conda-forge's 0.42) is built without Lua and so without the yt-dlp hook, and 0.37 takes `loadfile` without the index the app sends (the test drops it). Not tried: mpv 0.42 with the hook (the owner's), in particular that `script-opts-append=ytdl_hook-ytdl_path=` as an option of one file is read by the hook of 0.42 as it is by 0.37's (if not, the hook runs the yt-dlp on mpv's PATH, which is the one the app finds unless it is in a user bin directory), and real YouTube.
 
