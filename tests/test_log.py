@@ -179,9 +179,7 @@ class TestWhichMessagesAreOnlyNotes(unittest.TestCase):
         routine = (('flux_tray/browsercatch.py', 'browser window: opened'),
                    ('flux_tray/browsercatch.py', 'browser window: stream address caught'),
                    ('flux_tray/browsercatch.py', 'browser window: closed'),
-                   ('flux_tray/playback.py', 'Live stream playing on exit'),
-                   ('flux_tray/state.py', 'the files of the old media code were renamed to *.v1'),
-                   ('flux_tray/config.py', 'of config.conf was renamed to [movies]; '))
+                   ('flux_tray/playback.py', 'Live stream playing on exit'))
         for path, text in routine:
             with self.subTest(text=text):
                 lines = [line for line in (ROOT / path).read_text().splitlines() if text in line]

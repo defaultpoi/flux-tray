@@ -1,6 +1,4 @@
-import ast
 import os
-import pathlib
 import shutil
 import tempfile
 import time
@@ -681,6 +679,24 @@ class TestMediaConfig(TmpConfigCase):
         self.assertNotIn('discovery=', text)
         self.assertNotIn('[media]', text)  # not as a header, not in the comments of [podcasts]
 
+    def test_every_reader_reads_movies_and_none_reads_media(self):
+        body = ('{}\npath=/new\nahead=3\nomdb_key=ok\ntmdb_key=tk\nomdb_daily_limit=7\nqueue=55\nengine=new\n'
+                'https://example.com/feed.xml|Old\n')
+        self.conf(body.format('[movies]'))
+        settings = rt.load_media_settings()
+        self.assertEqual((settings['path'], settings['ahead'], settings['omdb_key'], settings['tmdb_key'], settings['omdb_daily_limit']),
+                         ('/new', 3, 'ok', 'tk', 7))
+        self.assertEqual((rt.tmdb_key(), rt.omdb_daily_limit(), rt.queue_list_id()), ('tk', 7, 55))
+        self.assertEqual(rt.leftover_media_settings(), ['engine'])
+        self.assertEqual(rt.leftover_media_sources(), [('https://example.com/feed.xml', 'Old')])
+        self.assertEqual(rt.load_media_sources(), [('https://example.com/feed.xml', 'Old')])
+        self.conf(body.format('[media]'))
+        settings = rt.load_media_settings()
+        self.assertEqual((settings['path'], settings['ahead'], settings['omdb_key'], settings['tmdb_key'], settings['omdb_daily_limit']),
+                         (os.path.expanduser(rt.DEFAULT_MEDIA_PATH), rt.DEFAULT_MEDIA_AHEAD, None, None, rt.DEFAULT_OMDB_DAILY_LIMIT))
+        self.assertEqual((rt.tmdb_key(), rt.queue_list_id(), rt.leftover_media_settings(), rt.leftover_media_sources(),
+                          rt.load_media_sources()), (None, None, [], [], []))
+
 
 class TestNoMediaMode(TmpConfigCase):
     """docs/FAVOURITE-SAVE-PLAN.md, 2: `mode=` and `grace=` of [movies] are not read; the lines stay, and are no sources."""
@@ -1142,162 +1158,3 @@ class TestCatalogSources(TmpConfigCase):
         self.assertEqual(rt.leftover_media_settings(), [])  # all of it a comment
         self.assertEqual(rt.load_catalog_sources(), [('trending', 'Trending', None)])
 
-
-class TestMovingMediaToMovies(TmpConfigCase):
-    """The first start with `[movies]`: the owner's `[media]` header is renamed once and nothing else in the file changes."""
-
-    TEXT = (b'# my config\n[feeds]\nhttps://a.example/x|News\n\n[media]\n# the section [media] holds the series\npath=~/videos\n'
-            b'tmdb_key=SECRET\n\n[podcasts]\n# ahead= of [media]\nhttps://example.com/pod.xml|Pod\n')
-
-    def setUp(self):
-        super().setUp()
-        self.logs = []
-        for name in ('_log', '_note'):  # what the app says, as a problem or as a note (log.py)
-            patcher = mock.patch.object(rt, name, side_effect=self.logs.append)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        self.backup = rt.CONFIG_FILE + '.v1'
-
-    def put(self, data, path=None):
-        with open(path or rt.CONFIG_FILE, 'wb') as f:
-            f.write(data)
-
-    def get(self, path=None):
-        with open(path or rt.CONFIG_FILE, 'rb') as f:
-            return f.read()
-
-    def failing_write_of(self, target):
-        real = rt.write_atomic
-
-        def write(path, writer, binary=False):
-            if path == target:
-                raise OSError('disk full')
-            return real(path, writer, binary=binary)
-        return mock.patch.object(rt, 'write_atomic', side_effect=write)
-
-    def test_the_header_is_renamed_and_every_other_byte_of_the_file_stays(self):
-        self.put(self.TEXT)
-        self.assertEqual(rt.rename_media_section(), 'renamed')
-        self.assertEqual(self.get(), self.TEXT.replace(b'\n[media]\n', b'\n[movies]\n', 1))  # the comments still say [media]
-        self.assertEqual(rt.tmdb_key(), 'SECRET')
-
-    def test_the_header_is_found_whatever_its_case_and_spacing(self):
-        for header, renamed in ((b'[Media]', b'[movies]'), (b'[ media ]', b'[movies]'), (b'  [MEDIA]  ', b'  [movies]  '),
-                                (b'[\tMedia\t]', b'[movies]')):
-            with self.subTest(header=header):
-                self.put(b'[feeds]\nx\n' + header + b'\ntmdb_key=k\n')
-                self.assertEqual(rt.rename_media_section(), 'renamed')
-                self.assertEqual(self.get(), b'[feeds]\nx\n' + renamed + b'\ntmdb_key=k\n')
-                self.assertEqual(rt.tmdb_key(), 'k')
-                os.remove(self.backup)
-
-    def test_the_file_as_it_was_is_kept_as_v1(self):
-        self.put(self.TEXT)
-        rt.rename_media_section()
-        self.assertEqual(self.get(self.backup), self.TEXT)
-        self.assertEqual(len(self.logs), 1)
-        self.assertIn('config.conf.v1', self.logs[0])
-
-    def test_a_v1_that_is_already_there_is_never_written_over_and_the_header_is_renamed_all_the_same(self):
-        self.put(b'the first', self.backup)
-        self.put(self.TEXT)
-        self.assertEqual(rt.rename_media_section(), 'renamed')
-        self.assertEqual(self.get(self.backup), b'the first')
-        self.assertEqual(self.get(), self.TEXT.replace(b'\n[media]\n', b'\n[movies]\n', 1))
-        self.assertIn('already there', self.logs[0])
-
-    def test_a_second_start_has_nothing_left_to_do(self):
-        self.put(self.TEXT)
-        rt.rename_media_section()
-        after = self.get()
-        self.logs.clear()
-        self.assertIsNone(rt.rename_media_section())
-        self.assertEqual((self.get(), self.get(self.backup), self.logs), (after, self.TEXT, []))
-
-    def test_a_file_with_movies_only_neither_or_none_is_left_alone(self):
-        for text in (b'[feeds]\nx\n\n[movies]\ntmdb_key=k\n', b'[feeds]\nx\n# [media]\n'):
-            with self.subTest(text=text):
-                self.put(text)
-                self.assertIsNone(rt.rename_media_section())
-                self.assertEqual((self.get(), os.path.exists(self.backup), self.logs), (text, False, []))
-        os.remove(rt.CONFIG_FILE)
-        self.assertIsNone(rt.rename_media_section())
-        self.assertFalse(os.path.exists(rt.CONFIG_FILE))  # nothing is made
-
-    def test_a_file_with_both_sections_is_left_alone_and_the_log_names_media_once(self):
-        text = b'[media]\npath=/old\ntmdb_key=old\n\n[Movies]\npath=/new\n'
-        self.put(text)
-        self.assertEqual(rt.rename_media_section(), 'both')
-        self.assertEqual((self.get(), os.path.exists(self.backup)), (text, False))
-        self.assertEqual(len(self.logs), 1)
-        self.assertIn('[media]', self.logs[0])
-        self.assertEqual(rt.load_media_settings()['path'], '/new')
-        self.assertIsNone(rt.tmdb_key())  # [media] is not read
-
-    def test_line_ends_a_missing_last_newline_and_bytes_that_are_not_utf8_stay_as_they_were(self):
-        text = b'[feeds]\r\nhttps://a.example/x\r\n# caf\xe9 \xff\r\n[media]\r\npath=/p\r\n[podcasts]\r# lone cr\r\n# no last newline'
-        self.put(text)
-        self.assertEqual(rt.rename_media_section(), 'renamed')
-        self.assertEqual(self.get(), text.replace(b'[media]', b'[movies]', 1))
-        self.assertEqual(self.get(self.backup), text)
-        self.assertEqual(rt.load_media_settings()['path'], '/p')
-
-    def test_a_file_whose_lines_end_in_a_lone_cr_is_read_the_way_the_reader_reads_it(self):
-        self.put(b'[feeds]\rx\r[media]\rpath=/p\r')
-        self.assertEqual(rt.rename_media_section(), 'renamed')
-        self.assertEqual(self.get(), b'[feeds]\rx\r[movies]\rpath=/p\r')
-        self.assertEqual(rt.load_media_settings()['path'], '/p')
-
-    def test_a_section_that_is_in_the_file_twice_is_renamed_twice_and_still_reads_as_one(self):
-        self.put(b'[media]\nahead=1\n[feeds]\nx\n[media]\npath=/p\n')
-        rt.rename_media_section()
-        self.assertEqual(self.get(), b'[movies]\nahead=1\n[feeds]\nx\n[movies]\npath=/p\n')
-        self.assertEqual((rt.load_media_settings()['ahead'], rt.load_media_settings()['path']), (1, '/p'))
-
-    def test_a_file_that_cannot_be_written_stays_as_it_was_and_the_log_says_so(self):
-        self.put(self.TEXT)
-        with self.failing_write_of(rt.CONFIG_FILE):
-            self.assertEqual(rt.rename_media_section(), 'failed')
-        self.assertEqual(self.get(), self.TEXT)
-        self.assertEqual(len(self.logs), 1)
-        self.assertIn('[movies]', self.logs[0])
-        self.assertIsNone(rt.tmdb_key())  # so Find says what it says without a key
-
-    def test_a_file_is_not_touched_when_its_copy_cannot_be_kept(self):
-        self.put(self.TEXT)
-        with self.failing_write_of(self.backup):
-            self.assertEqual(rt.rename_media_section(), 'failed')
-        self.assertEqual((self.get(), os.path.exists(self.backup)), (self.TEXT, False))
-
-    def test_a_file_the_app_makes_has_nothing_to_rename(self):
-        rt.ensure_config()
-        self.assertIsNone(rt.rename_media_section())
-        self.assertFalse(os.path.exists(self.backup))
-
-    def test_every_reader_reads_movies_and_none_reads_media(self):
-        body = ('{}\npath=/new\nahead=3\nomdb_key=ok\ntmdb_key=tk\nomdb_daily_limit=7\nqueue=55\nengine=new\n'
-                'https://example.com/feed.xml|Old\n')
-        self.conf(body.format('[movies]'))
-        settings = rt.load_media_settings()
-        self.assertEqual((settings['path'], settings['ahead'], settings['omdb_key'], settings['tmdb_key'], settings['omdb_daily_limit']),
-                         ('/new', 3, 'ok', 'tk', 7))
-        self.assertEqual((rt.tmdb_key(), rt.omdb_daily_limit(), rt.queue_list_id()), ('tk', 7, 55))
-        self.assertEqual(rt.leftover_media_settings(), ['engine'])
-        self.assertEqual(rt.leftover_media_sources(), [('https://example.com/feed.xml', 'Old')])
-        self.assertEqual(rt.load_media_sources(), [('https://example.com/feed.xml', 'Old')])
-        self.conf(body.format('[media]'))
-        settings = rt.load_media_settings()
-        self.assertEqual((settings['path'], settings['ahead'], settings['omdb_key'], settings['tmdb_key'], settings['omdb_daily_limit']),
-                         (os.path.expanduser(rt.DEFAULT_MEDIA_PATH), rt.DEFAULT_MEDIA_AHEAD, None, None, rt.DEFAULT_OMDB_DAILY_LIMIT))
-        self.assertEqual((rt.tmdb_key(), rt.queue_list_id(), rt.leftover_media_settings(), rt.leftover_media_sources(),
-                          rt.load_media_sources()), (None, None, [], [], []))
-
-    def test_the_app_does_it_at_its_start_before_anything_reads_the_config(self):
-        tree = ast.parse((pathlib.Path(__file__).resolve().parent.parent / 'flux_tray' / 'app.py').read_text())
-        init = next(f for c in tree.body if isinstance(c, ast.ClassDef) and c.name == 'FluxTray' for f in c.body
-                    if isinstance(f, ast.FunctionDef) and f.name == '__init__')
-        line = {n.func.id: n.lineno for n in ast.walk(init) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
-        self.assertIn('rename_media_section', line)
-        self.assertLess(line['ensure_config'], line['rename_media_section'])
-        for later in ('load_state', 'Providers', 'set_aside_old_media_files', '_open_media_db'):
-            self.assertLess(line['rename_media_section'], line[later], later)

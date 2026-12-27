@@ -8,7 +8,6 @@ from .gi_env import GLib, GLibUnix, Gtk
 from .config import (
     ensure_config,
     load_media_settings,
-    rename_media_section,
     load_twitch_check_interval,
     load_weather_refresh_interval,
     load_youtube_check_interval,
@@ -19,7 +18,7 @@ from .library import LIBRARY_MIGRATIONS, LibraryStore
 from .log import _log, install_excepthooks
 from .music import MUSIC_MIGRATIONS, MusicStore
 from .podcasts import PODCAST_MIGRATIONS, PodcastStore
-from .state import load_state, set_aside_old_media_files
+from .state import load_state
 from .ui.connectivity import ConnectivityMixin
 from .ui.feeds import FeedsMixin
 from .ui.icon import IconMixin
@@ -38,7 +37,6 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin
                UpdatesMixin, WeatherMixin):
     def __init__(self):
         ensure_config()
-        rename_media_section()  # before anything reads the config: [media] is not read, [movies] is
         self.state = load_state()
         self.lock = threading.Lock()
         self.item_summaries = {}  # feed url -> {item id: summary} for the feeds that give one (g1line), in memory only
@@ -48,7 +46,6 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin
         self._twitch_lock = threading.Lock()  # guards overlapping Twitch-check cycles
         self._youtube_lock = threading.Lock()  # guards overlapping YouTube-check cycles
         self.media_registry = Providers(PROVIDER_DIR)  # the site providers: the plugins in the repo
-        set_aside_old_media_files()  # before the library opens its tables: nothing of the old code is read
         db = _open_media_db()
         self.init_podcasts(PodcastStore(db))
         self.init_music(MusicStore(db))

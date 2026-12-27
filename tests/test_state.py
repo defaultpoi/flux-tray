@@ -1,7 +1,5 @@
-import ast
 import json
 import os
-import pathlib
 import tempfile
 import unittest
 from unittest import mock
@@ -193,6 +191,13 @@ class TestState(TmpConfigCase):
             self.assertEqual(json.load(f), {'a': 1})
         self.assertEqual(temp_files(self.dir), [])
 
+    def test_the_dismissals_of_the_old_discovery_are_left_in_state_json_untouched_and_unread(self):
+        with open(rt.STATE_FILE, 'w') as f:
+            json.dump({'media_discovery_seen': ['tmdb:1', 5, None]}, f)
+        state = rt.load_state()
+        self.assertEqual(state['media_discovery_seen'], ['tmdb:1', 5, None])
+        rt.save_state(state)
+        self.assertEqual(rt.load_state()['media_discovery_seen'], ['tmdb:1', 5, None])
 
 
 class TestWriteAtomic(unittest.TestCase):
@@ -224,78 +229,6 @@ class TestWriteAtomic(unittest.TestCase):
         with open(self.path) as f:
             self.assertEqual(f.read(), 'old')
         self.assertEqual(os.listdir(self.dir), ['f.dat'])
-
-
-class TestTheFilesOfTheOldMediaCode(TmpConfigCase):
-    def setUp(self):
-        super().setUp()
-        patcher = mock.patch.object(rt, 'CONFIG_DIR', self.dir)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.logs = []
-        for name in ('_log', '_note'):  # what the app says, as a problem or as a note (log.py)
-            patcher = mock.patch.object(rt, name, side_effect=self.logs.append)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-
-    def put(self, name, text='{}'):
-        with open(os.path.join(self.dir, name), 'w') as f:
-            f.write(text)
-
-    def test_the_three_files_are_renamed_with_their_content_and_the_log_names_them(self):
-        for name in ('media.json', 'media_cache.json', 'metadata_cache.json'):
-            self.put(name, name)
-        self.assertEqual(rt.set_aside_old_media_files(), ['media.json', 'media_cache.json', 'metadata_cache.json'])
-        for name in ('media.json', 'media_cache.json', 'metadata_cache.json'):
-            self.assertFalse(os.path.exists(os.path.join(self.dir, name)))
-            with open(os.path.join(self.dir, name + '.v1')) as f:
-                self.assertEqual(f.read(), name)
-        self.assertEqual(len(self.logs), 1)
-        self.assertIn('media_cache.json', self.logs[0])
-
-    def test_with_nothing_there_nothing_is_done_and_nothing_logged(self):
-        self.assertEqual(rt.set_aside_old_media_files(), [])
-        self.assertEqual((os.listdir(self.dir), self.logs), ([], []))
-
-    def test_a_second_start_has_nothing_left_to_do(self):
-        self.put('media.json')
-        rt.set_aside_old_media_files()
-        self.logs.clear()
-        self.assertEqual(rt.set_aside_old_media_files(), [])
-        self.assertEqual((sorted(os.listdir(self.dir)), self.logs), (['media.json.v1'], []))
-
-    def test_a_v1_that_is_already_there_is_never_written_over(self):
-        self.put('media.json', 'new one')
-        self.put('media.json.v1', 'the first')
-        self.assertEqual(rt.set_aside_old_media_files(), [])
-        with open(os.path.join(self.dir, 'media.json.v1')) as f:
-            self.assertEqual(f.read(), 'the first')
-        self.assertTrue(os.path.exists(os.path.join(self.dir, 'media.json')))
-        self.assertIn('already there', self.logs[0])
-
-    def test_a_rename_that_fails_is_logged_and_the_others_go_on(self):
-        self.put('media.json')
-        self.put('media_cache.json')
-        real = os.rename
-        with mock.patch.object(os, 'rename', side_effect=lambda a, b: (_ for _ in ()).throw(OSError('no')) if 'media.json' == os.path.basename(a) else real(a, b)):
-            self.assertEqual(rt.set_aside_old_media_files(), ['media_cache.json'])
-        self.assertTrue(any('could not be renamed' in text for text in self.logs))
-
-    def test_the_app_does_it_at_its_start_before_the_library_opens_its_tables(self):
-        tree = ast.parse((pathlib.Path(__file__).resolve().parent.parent / 'flux_tray' / 'app.py').read_text())
-        init = next(f for c in tree.body if isinstance(c, ast.ClassDef) and c.name == 'FluxTray' for f in c.body
-                    if isinstance(f, ast.FunctionDef) and f.name == '__init__')
-        calls = [n.func.id for n in ast.walk(init) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
-        self.assertIn('set_aside_old_media_files', calls)
-        self.assertLess(calls.index('set_aside_old_media_files'), calls.index('_open_media_db'))
-
-    def test_the_dismissals_of_the_old_discovery_are_left_in_state_json_untouched_and_unread(self):
-        with open(rt.STATE_FILE, 'w') as f:
-            json.dump({'media_discovery_seen': ['tmdb:1', 5, None]}, f)
-        state = rt.load_state()
-        self.assertEqual(state['media_discovery_seen'], ['tmdb:1', 5, None])
-        rt.save_state(state)
-        self.assertEqual(rt.load_state()['media_discovery_seen'], ['tmdb:1', 5, None])
 
 
 class TestSeenRecordsOfTheOldFormat(TmpConfigCase):

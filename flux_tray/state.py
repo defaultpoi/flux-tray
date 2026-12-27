@@ -6,7 +6,7 @@ import os
 
 from .constants import CONFIG_DIR
 from .fileutil import write_atomic
-from .log import _log, _note
+from .log import _log
 
 
 STATE_FILE = os.path.join(CONFIG_DIR, 'state.json')
@@ -23,32 +23,6 @@ def _set_aside(path, why):
         _log(f'{name} is {why} and could not be set aside: {e}')
         return
     _log(f'{name} is {why}; moved to {name}.corrupt and started afresh')
-
-
-OLD_MEDIA_FILES = ('media.json', 'media_cache.json', 'metadata_cache.json')  # what the old media code kept in CONFIG_DIR
-
-
-def set_aside_old_media_files():
-    """The first start with only the library: the files of the old media code are renamed `*.v1`, kept and never read again
-    (delete them by hand when you like). A file whose `.v1` is already there is left as it is, so nothing is lost twice.
-    `media_discovery_seen` in state.json is not read either, and is left where it is. Returns the names it renamed."""
-    renamed = []
-    for name in OLD_MEDIA_FILES:
-        path = os.path.join(CONFIG_DIR, name)
-        if not os.path.exists(path):
-            continue
-        if os.path.exists(path + '.v1'):
-            _log(f'{name} is of the old media code and {name}.v1 is already there: left as it is')
-            continue
-        try:
-            os.rename(path, path + '.v1')
-        except OSError as e:
-            _log(f'{name} is of the old media code and could not be renamed to {name}.v1: {e}')
-            continue
-        renamed.append(name)
-    if renamed:
-        _note(f'the files of the old media code were renamed to *.v1 and are not read any more: {", ".join(renamed)}')
-    return renamed
 
 
 def load_state():

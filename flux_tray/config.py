@@ -8,7 +8,7 @@ import time
 
 from .constants import CONFIG_DIR, CONFIG_FILE, DEFAULT_HIGHLIGHT_WORDS
 from .fileutil import write_atomic
-from .log import _log, _note
+from .log import _log
 from .textutil import _fold_text
 from .windows import parse_schedule
 
@@ -620,59 +620,6 @@ def _edit_config_section(name, transform):
             write_atomic(CONFIG_FILE, lambda f: f.writelines(lines))
         except OSError:
             pass
-
-
-_LINE_END_RE = re.compile(rb'(\r\n|\r|\n)')  # what the reader takes for the end of a line (universal newlines)
-
-
-def _header_name(line):
-    """The lower-cased name in a section header line (`[ Media ]` is 'media'), None for any other line: the rule of
-    the parser and of `_edit_config_section`."""
-    stripped = line.strip()
-    if stripped.startswith('[') and stripped.endswith(']'):
-        return stripped[1:-1].strip().lower()
-    return None
-
-
-def rename_media_section():
-    """The first start after `[media]` became `[movies]`: the header line of the owner's own file is renamed, once, and
-    nothing else in it changes (its comments that still say `[media]` too, its line ends, its bytes). Done under the
-    lock of the one writer and through its atomic write; the file as it was is first kept as `config.conf.v1`, unless
-    that is already there (it is never written over; the header is renamed all the same, as the old name is not read).
-    Every `[media]` header is renamed, so a file that had the section twice still reads as one. A file with both
-    sections is left alone: `[movies]` is read, `[media]` is not, and the log says so. Returns 'renamed', 'both',
-    'failed' (nothing was changed and the log says why) or None (no file, or no `[media]` in it)."""
-    with _config_edit_lock:
-        try:
-            with open(CONFIG_FILE, 'rb') as f:
-                original = f.read()
-        except OSError:
-            return None
-        parts = _LINE_END_RE.split(original)  # lines and their ends, alternating
-        names = [_header_name(part.decode('utf-8', errors='replace')) for part in parts[::2]]
-        if 'media' not in names:
-            return None
-        if 'movies' in names:
-            _log('config.conf has both [media] and [movies]: it is left as it is, [movies] is read and [media] is not')
-            return 'both'
-        for i, name in enumerate(names):
-            if name == 'media':
-                line = parts[2 * i].decode('utf-8', errors='replace')  # a header: no byte that replace would change
-                at = line.index(line.strip())
-                parts[2 * i] = (line[:at] + '[movies]' + line[at + len(line.strip()):]).encode('utf-8')
-        backup = CONFIG_FILE + '.v1'
-        kept = os.path.lexists(backup)
-        try:
-            if not kept:
-                write_atomic(backup, lambda f: f.write(original), binary=True)
-            write_atomic(CONFIG_FILE, lambda f: f.write(b''.join(parts)), binary=True)
-        except OSError as e:
-            _log(f'[media] of config.conf could not be renamed to [movies] ({type(e).__name__}); the file is as it was, '
-                 'and as [media] is not read, none of its settings are in use')
-            return 'failed'
-        _note('[media] of config.conf was renamed to [movies]; ' + (
-            'config.conf.v1 was already there and is left as it is' if kept else 'the file as it was is config.conf.v1'))
-        return 'renamed'
 
 
 def _edit_weather_section(transform):
