@@ -83,8 +83,6 @@ class MusicMixin:
                 self.music_errors.pop(source, None)
             except Exception as error:  # a network that is gone, a source yt-dlp cannot read, a folder that moved
                 self.music_errors[source] = describe_media_error(error)
-                if not isinstance(error, (ValueError, OSError)):
-                    self.note_request_failure()
             finally:
                 with self._music_lock:
                     self._music_reading.discard(source)

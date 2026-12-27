@@ -260,7 +260,7 @@ class TestUnixSignalAdd(unittest.TestCase):
 
 
 class TestFailureTriggers(TmpConfigCase):
-    def test_a_failed_twitch_check_asks_for_a_probe(self):
+    def test_a_failed_twitch_check_does_not_check_the_network(self):
         self.conf('[twitch]\nchan\n')
 
         class Stub:
@@ -276,7 +276,7 @@ class TestFailureTriggers(TmpConfigCase):
         stub = Stub()
         with mock.patch.object(rt, 'check_twitch_live_channels', return_value=None):
             stub._check_twitch_guarded()
-        stub.note_request_failure.assert_called_once()
+        stub.note_request_failure.assert_not_called()  # only news, weather, podcasts, films and series do
 
     def test_a_successful_twitch_check_does_not(self):
         self.conf('[twitch]\nchan\n')
@@ -296,7 +296,7 @@ class TestFailureTriggers(TmpConfigCase):
             stub._check_twitch_guarded()
         stub.note_request_failure.assert_not_called()
 
-    def test_a_failed_youtube_check_asks_for_a_probe(self):
+    def test_a_failed_youtube_check_does_not_check_the_network(self):
         self.conf('[youtube]\n@chan\n')
 
         class Stub:
@@ -312,7 +312,7 @@ class TestFailureTriggers(TmpConfigCase):
         stub = Stub()
         with mock.patch.object(rt, 'check_youtube_live_channels', return_value=None):
             stub._check_youtube_guarded()
-        stub.note_request_failure.assert_called_once()
+        stub.note_request_failure.assert_not_called()
 
     def test_weather_failure_only_counts_when_weather_is_configured(self):
         class Stub:

@@ -491,7 +491,6 @@ class PopupMixin:
         self.weather_view = 'today'
         self.orphans_expanded = False
         self._close_waits = False
-        self.probe_connectivity()  # fresh answer for the indicator while the popup is open
         if not auto:  # the orphaned-packages list is cheap to refresh and must be current before anyone removes from it
             threading.Thread(target=self.check_orphans_if_due, kwargs={'force': True}, daemon=True).start()
         self.build_popup_window()

@@ -128,8 +128,7 @@ class FollowingMixin:
                 self._follow_title(item, token, interval)
             except Exception as error:  # network, a site that changed, a plugin's bug: try again at the next check
                 self.library_errors[key] = describe_media_error(error)
-                if not isinstance(error, (NoProvider, ValueError)):
-                    self.note_request_failure()
+                self._note_media_failure(error)
             else:
                 self.library_errors.pop(key, None)
         self._find_favourite_films(wanted - {item['key'] for item in items})
@@ -148,8 +147,7 @@ class FollowingMixin:
                 self._replay_find(key, title)
             except Exception as error:  # asked again at the next check
                 _log(f'library: {title["title"]}: {describe_media_error(error)}')
-                if not isinstance(error, (NoProvider, ValueError)):
-                    self.note_request_failure()
+                self._note_media_failure(error)
             if not store.is_favourite(key):  # the heart came off meanwhile
                 store.forget(key)
 
@@ -161,6 +159,7 @@ class FollowingMixin:
                 info = read_follow(token, item['type'], item['tmdb_id'])
             except TmdbError as error:
                 _log(f'library: {item["title"]}: {error}')
+                self.note_request_failure()
                 info = None
             if info is not None:  # TMDb not knowing a title is not kept: it may know it tomorrow
                 store.set_follow(key, info, now)
@@ -310,6 +309,8 @@ class FollowingMixin:
         except Exception as error:
             if isinstance(error, DownloadCancelled) or control.cancelled():
                 self._remove_partial_files(base)
+            else:
+                self.note_request_failure()
             raise
         self._library_by_hand.discard((key, episode_id))
         store.set_file(key, episode_id, saved['video'], saved['subs'])
@@ -494,6 +495,12 @@ class FollowingMixin:
         threading.Thread(target=self._stream_thread, args=(key, episode['id'], session, request), daemon=True).start()
         return True
 
+    def _note_media_failure(self, error):
+        """A film or series could not be read: the network is checked, unless a site plugin is missing or said what
+        is wrong itself (ValueError)."""
+        if not isinstance(error, (NoProvider, ValueError)):
+            self.note_request_failure()
+
     def _renew_request(self, where, key):
         """A click on a title that is being looked for already: it is the latest click again."""
         request = self._library_requests.get((where, key))
@@ -512,6 +519,7 @@ class FollowingMixin:
             said = self._stream_episode(key, episode_id, session, request)
         except Exception as error:  # the network, a plugin's bug: one sentence on the row
             failure, said = error, describe_media_error(error)
+            self._note_media_failure(error)
         GLib.idle_add(self._stream_ended, key, said)
         if failure is not None:  # (after the row's end is asked for: the log line reads the database)
             self._log_stream_failure(key, episode_id, failure)
@@ -718,6 +726,7 @@ class FollowingMixin:
         except Exception as error:  # the network, a plugin's bug: one sentence on the row, and no address in the log
             _log(f'library: a favourite could not be played again: {type(error).__name__}')
             said = describe_media_error(error)
+            self._note_media_failure(error)
         GLib.idle_add(self._replay_ended, key, said)
 
     def _replay_ended(self, key, said):
@@ -873,6 +882,7 @@ class FollowingMixin:
         except Exception as error:  # the network, a plugin's bug: one sentence on the row, and no address in the log
             _log(f'library: a title could not be watched now: {type(error).__name__}')
             said = describe_media_error(error)
+            self._note_media_failure(error)
         GLib.idle_add(self._watch_now_ended, key, said)
 
     def _watch_now_ended(self, key, said):

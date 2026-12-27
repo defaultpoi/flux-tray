@@ -12,7 +12,10 @@ from ..log import _log
 from ..network import diagnose_connectivity, next_connectivity
 
 
-CONFIRM_PROBE_SECONDS = 3  # a failed probe is re-checked this soon instead of waiting for the next tick
+CONFIRM_PROBE_SECONDS = 3  # a failed probe is checked again this soon: one failure alone does not mean offline
+
+
+OFFLINE_PROBE_SECONDS = 10  # while offline, how often the network is checked until it is back
 
 
 PROBE_REQUEST_MIN_GAP_SECONDS = 5  # throttle for probes triggered by failing requests
@@ -23,19 +26,18 @@ NETWORK_RESET_COOLDOWN_SECONDS = 20
 
 class ConnectivityMixin:
     def probe_connectivity(self):
-        """Background network probe feeding the popup's offline indicator.
-        Returns True so it can also be used directly as a repeating timer."""
+        """Background network probe feeding the popup's offline indicator. It is made only after a failed read of news,
+        weather, a podcast or a film or series (`note_request_failure`, which a start without network uses too), and while
+        offline until the network is back."""
         if not self._probing:
             self._probing = True
 
             def work():
                 GLib.idle_add(self._on_probe_result, diagnose_connectivity())
             threading.Thread(target=work, daemon=True).start()
-        return True
 
     def request_probe(self):
-        """Probe now (throttled) -- called when a real request fails, so the
-        indicator doesn't wait for the next 10 s tick. Main thread only."""
+        """Probe now (throttled) -- called when a real request fails. Main thread only."""
         now = time_module.monotonic()
         if now - self._last_probe_request >= PROBE_REQUEST_MIN_GAP_SECONDS:
             self._last_probe_request = now
@@ -60,7 +62,7 @@ class ConnectivityMixin:
         elif self.offline_banner is not None and not online:
             self.offline_banner.set_tooltip_text(self._offline_tooltip())  # the cause may have changed
         if not result['online'] and self.online and not self._confirm_pending:
-            # first failure while still "online": confirm quickly rather than in 10 s
+            # first failure while still "online": confirm quickly
             self._confirm_pending = True
             GLib.timeout_add_seconds(CONFIRM_PROBE_SECONDS, self._confirm_probe)
         return False
@@ -77,6 +79,9 @@ class ConnectivityMixin:
         if not online:
             self.offline_since = time_module.time()
             _log(f'offline: {self.offline_detail}')
+            if not self._watching_offline:
+                self._watching_offline = True
+                GLib.timeout_add_seconds(OFFLINE_PROBE_SECONDS, self._probe_while_offline)
         elif came_back:
             _log('back online')
             self.offline_since = None
@@ -90,6 +95,14 @@ class ConnectivityMixin:
             self.start_twitch_check()
             self.start_youtube_check()
             self.start_library_check()
+
+    def _probe_while_offline(self):
+        """The timer of the checks made while offline; it ends once the network is back."""
+        if self.online:
+            self._watching_offline = False
+            return False
+        self.probe_connectivity()
+        return True
 
     def on_network_reset_clicked(self, _button):
         command = load_network_reset_command()

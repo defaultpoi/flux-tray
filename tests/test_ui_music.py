@@ -129,10 +129,10 @@ class TestReading(MusicUiCase):
             self.stub.music_sync()
         self.assertEqual(reader.call_count, 1)
 
-    def test_a_network_that_is_gone_is_noted_for_the_connectivity_check(self):
+    def test_a_playlist_that_cannot_be_read_does_not_check_the_network(self):
         with mock.patch.object(rt, 'read_playlist', side_effect=RuntimeError('boom')):
             self.stub.music_sync()
-        self.stub.note_request_failure.assert_called_once_with()
+        self.stub.note_request_failure.assert_not_called()
         self.assertIn(MIX, self.stub.music_errors)
 
     def test_without_a_connection_only_what_is_on_this_computer_is_read(self):

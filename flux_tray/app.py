@@ -61,6 +61,7 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin
         self._breaking_rows = []          # news rows that pulse (rebuilt with the list)
         self._breaking_on = False
         self.online = True            # last known connectivity (see probe_connectivity)
+        self._watching_offline = False  # the timer of the checks made while offline is running
         self._probe_failures = 0
         self._probing = False
         self._last_probe_request = 0.0
@@ -138,8 +139,6 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin
         self.watch_podcast_config()
         self._measure_screen()
         GLib.timeout_add_seconds(1, self._timer_tick)
-        GLib.timeout_add_seconds(1, lambda: self.probe_connectivity() and False)
-        GLib.timeout_add_seconds(OFFLINE_PROBE_SECONDS, self.probe_connectivity)
         GLib.timeout_add(BREAKING_PULSE_MS, self._breaking_pulse_tick)
         self._scheduled_active = self._current_scheduled_active()
         GLib.timeout_add_seconds(60, self._live_schedule_tick)
@@ -164,9 +163,6 @@ socket.setdefaulttimeout(15)  # avoid feed fetches hanging indefinitely on slow/
 
 
 SCHEDULER_TICK_SECONDS = 60  # how often we check whether any feed is due
-
-
-OFFLINE_PROBE_SECONDS = 10  # how often the popup's offline indicator re-probes the network
 
 
 BREAKING_PULSE_MS = 700  # pulse period of highlighted ('breaking') news rows

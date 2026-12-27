@@ -118,6 +118,7 @@ class TestPopupRebuildRules(unittest.TestCase):
         # a hand-opened popup looks for orphaned packages first, so the list it offers to remove is current
         thread.assert_called_once_with(target=stub.check_orphans_if_due, kwargs={'force': True}, daemon=True)
         thread.return_value.start.assert_called_once()
+        stub.probe_connectivity.assert_not_called()  # the network is checked only after a read failed
 
     def test_a_rebuild_calls_off_the_close_meant_for_the_old_popup(self):
         stub = self.Stub(visible=True)

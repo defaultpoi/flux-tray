@@ -81,6 +81,7 @@ class Stub(rt.LibraryMixin):
         self.shown, self.hidden, self.refreshed = [], 0, 0
         self.start_library_follow = mock.Mock()  # the passes of the following are tested in test_ui_following
         self._on_media_row_leave = mock.Mock()
+        self.note_request_failure = mock.Mock()  # ui/connectivity.py
 
     def _show_metadata_popover(self, row, widget):
         self.shown.append((row, widget))
@@ -1145,6 +1146,7 @@ class TestTheCheck(LibraryCase):
                       '/4/list/7': lambda q, h: (401, {}, {})})
         self.check()
         self.assertIn('401', self.stub.library_notice)
+        self.stub.note_request_failure.assert_called_once_with()  # once for the whole read
         self.assertNotIn(TOKEN, self.stub.library_notice)
         self.assertFalse(any(TOKEN in text for text in self.logs))
         self.assertEqual(self.store.discover(['trending']), [])
@@ -1773,6 +1775,7 @@ class TestTheSearchBox(LibraryCase):
         wait_until(self, lambda: self.idle)
         self.run_idle()
         self.assertEqual((self.asked(), self.stub.find_search_note), ([], rt.NO_KEY_NOTICE))
+        self.stub.note_request_failure.assert_not_called()  # nothing was asked for: no reason to check the network
 
     def test_an_answer_that_comes_after_the_box_was_emptied_is_dropped(self):
         with mock.patch('flux_tray.ui.library.threading.Thread') as thread:
@@ -1788,6 +1791,7 @@ class TestTheSearchBox(LibraryCase):
         self.search('dune')
         self.assertEqual((self.listed(), self.notices()), ([], ['TMDb answered HTTP 500']))
         self.assertTrue(any('search' in text and 'HTTP 500' in text for text in self.logs))
+        self.stub.note_request_failure.assert_called_once_with()
         self.api.routes['/3/search/multi'] = self.answer('multi')
         self.search('dune')
         self.assertEqual((self.listed(), self.stub.find_search_note), (['Dune', 'Dune: Prophecy'], None))

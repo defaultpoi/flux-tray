@@ -141,6 +141,9 @@ _online_lock = threading.Lock()
 _online_waiting = []  # callbacks waiting for the network, guarded by _online_lock
 
 
+_offline_waiting = []  # told, once each, when a check of the wait finds no network, guarded by _online_lock
+
+
 _online_poller_running = False  # a thread is polling for them, guarded by _online_lock
 
 
@@ -155,8 +158,14 @@ def _wait_for_network():
                 break
         except Exception as e:  # one odd probe must not end the wait for everyone
             _log(f'connectivity probe failed: {type(e).__name__}: {e}')
+        with _online_lock:
+            told = list(_offline_waiting)
+            del _offline_waiting[:]
+        for fn in told:
+            fn()
         time_module.sleep(NETWORK_RETRY_SECONDS)
     with _online_lock:
+        del _offline_waiting[:]
         callbacks = list(_online_waiting)
         del _online_waiting[:]
         _online_poller_running = False
@@ -164,9 +173,10 @@ def _wait_for_network():
         threading.Thread(target=fn, daemon=True).start()
 
 
-def run_when_online(fn):
+def run_when_online(fn, offline=None):
     """Calls fn() on a background thread as soon as the network is up (polling
-    every NETWORK_RETRY_SECONDS). is_online() blocks for up to a second per
+    every NETWORK_RETRY_SECONDS); `offline()` is called on the polling thread
+    if a check finds no network first. is_online() blocks for up to a second per
     probe target, so it must never run on the GTK main loop: while offline
     that froze the tray for seconds at every retry. Every caller shares one
     poller: with a thread per caller, five of them probed the network (and
@@ -174,6 +184,8 @@ def run_when_online(fn):
     global _online_poller_running
     with _online_lock:
         _online_waiting.append(fn)
+        if offline:
+            _offline_waiting.append(offline)
         if _online_poller_running:
             return
         _online_poller_running = True

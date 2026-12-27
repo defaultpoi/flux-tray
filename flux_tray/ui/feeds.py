@@ -40,7 +40,8 @@ FEED_MENU_MAX_HEIGHT_PX = 280  # so does the feed menu
 
 class FeedsMixin:
     def initial_check(self):
-        run_when_online(lambda: self.start_check_thread(force=True))
+        # no network at start: the first reads are kept waiting, which counts as a failed read (the offline banner)
+        run_when_online(lambda: self.start_check_thread(force=True), offline=self.note_request_failure)
         return False
 
     def periodic_check(self):

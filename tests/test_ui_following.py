@@ -242,6 +242,7 @@ class TestFollowing(FollowingCase):
         self.read_follow.side_effect = rt.TmdbError('TMDb said no')
         self.follow()
         self.assertTrue(any('TMDb said no' in line for line in self.logs))
+        self.stub.note_request_failure.assert_called_once_with()
         self.assertEqual(self.stub.library_errors, {})
         self.assertEqual(self.store.counts(self.echo), (3, 0, 3))
 
@@ -605,6 +606,7 @@ class TestDownloading(Episodes):
         state = self.stub.library_queue.state((self.echo, self.ident(1)))
         self.assertEqual(state['state'], 'failed')
         self.assertIn('404', state['error'])
+        self.stub.note_request_failure.assert_called_once_with()
         self.assertIsNone(self.store.episode(self.echo, self.ident(1))['video'])
         self.assertTrue(self.store.episode(self.echo, self.ident(2))['video'])
 
@@ -1465,6 +1467,7 @@ class TestReplayingAFavourite(FollowingCase):
         self.finish()
         self.assertTrue(any('HTTPError' in str(line) for line in self.logs), self.logs)
         self.assertFalse(any('secret.example' in str(line) for line in self.logs), self.logs)
+        self.stub.note_request_failure.assert_called_once_with()
 
     def test_the_next_click_after_a_failure_tries_again_and_a_success_clears_the_sentence(self):
         answers = [ValueError('first it fails'), None]
@@ -1748,6 +1751,7 @@ class TestWatchingNow(FollowingCase):
         self.finish()
         self.assertTrue(any('RuntimeError' in str(line) for line in self.logs), self.logs)
         self.assertFalse(any('secret.example' in str(line) for line in self.logs), self.logs)
+        self.stub.note_request_failure.assert_called_once_with()
 
     def test_the_next_click_after_a_failure_tries_again_and_a_success_clears_the_sentence(self):
         answers = [ValueError('first it fails'), None]
@@ -2557,6 +2561,7 @@ class TestPlayingFromTheSite(Episodes):
         self.click()
         self.play.assert_not_called()
         self.assertTrue(self.stub.library_streams[self.echo][1].startswith('RuntimeError: boom'))
+        self.stub.note_request_failure.assert_called_once_with()
         self.assertTrue(any('RuntimeError' in line for line in self.logs), self.logs)
         self.assertFalse(any('secret.example' in line or 'token=abc' in line for line in self.logs), self.logs)
 
@@ -2568,6 +2573,7 @@ class TestPlayingFromTheSite(Episodes):
         name = self.store.title(self.echo)['title']
         self.assertIn(f'library: {name} S01E01 could not be played from its site: ValueError: '
                       'No server gave a stream (embed.example: HTTP 403; cdn.example: no stream)', self.logs)
+        self.stub.note_request_failure.assert_not_called()  # the site answered: nothing to check
 
     def test_a_finished_episode_that_too_little_of_was_played_leaves_its_numbers_in_the_log(self):
         first = self.store.next_unwatched(self.echo, 1)[0]['id']

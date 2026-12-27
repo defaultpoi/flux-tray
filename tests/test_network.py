@@ -48,16 +48,18 @@ class TestRunWhenOnline(unittest.TestCase):
             initial_library_check = rt.FluxTray.initial_library_check
         stub = Stub()
         stub.start_check_thread = stub.start_twitch_check = stub.start_youtube_check = stub.start_weather_fetch = stub.start_library_check = mock.Mock()
+        stub.note_request_failure = mock.Mock()
         with mock.patch.object(rt, 'run_when_online') as run, mock.patch.object(rt, 'is_online') as probe:
             for name in ('initial_check', 'initial_twitch_check', 'initial_youtube_check', 'initial_weather_check', 'initial_library_check'):
                 self.assertFalse(getattr(stub, name)())
         self.assertEqual(run.call_count, 5)
+        self.assertEqual(run.call_args_list[0].kwargs, {'offline': stub.note_request_failure})  # the news wait says there is no network
         probe.assert_not_called()  # no blocking network probe on the calling (GTK) thread
 
 
 class TestOnePollerForEveryCaller(unittest.TestCase):
     def setUp(self):
-        for name, value in (('_online_waiting', []), ('_online_poller_running', False), ('NETWORK_RETRY_SECONDS', 0.01)):
+        for name, value in (('_online_waiting', []), ('_offline_waiting', []), ('_online_poller_running', False), ('NETWORK_RETRY_SECONDS', 0.01)):
             patcher = mock.patch.object(rt, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -81,6 +83,14 @@ class TestOnePollerForEveryCaller(unittest.TestCase):
             self.assertTrue(wait_until(lambda: len(ran) == 5))
         self.assertEqual(len(pollers), 1)  # one thread did all the probing (it was one per caller)
         self.assertEqual(sorted(ran), [0, 1, 2, 3, 4])  # and every caller was served, once
+
+    def test_a_caller_is_told_once_that_there_is_no_network_and_never_when_there_is(self):
+        for answers, told in (([False, False, True], [1]), ([True], [])):
+            said, done = [], rt.threading.Event()
+            with mock.patch.object(rt, 'is_online', side_effect=answers):
+                rt.run_when_online(done.set, offline=lambda: said.append(1))
+                self.assertTrue(done.wait(5))
+            self.assertEqual(said, told)
 
     def test_a_callback_that_blocks_does_not_hold_up_the_others(self):
         block = rt.threading.Event()

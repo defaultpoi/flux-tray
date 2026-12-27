@@ -511,6 +511,7 @@ class TestDownloading(PodcastCase):
         state = self.stub.podcast_queue.state((POD, 'a'))
         self.assertEqual(state['state'], 'failed')
         self.assertIn('404', state['error'])
+        self.stub.note_request_failure.assert_called_once_with()
         self.assertIsNone(self.stub.podcasts.episode(POD, 'a')['video'])
         self.assertTrue(self.stub.podcasts.episode(POD, 'b')['video'])  # the one behind it was downloaded
 

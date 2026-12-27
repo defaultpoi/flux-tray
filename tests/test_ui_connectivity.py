@@ -1,3 +1,8 @@
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -18,6 +23,7 @@ class TestOfflineBehavior(unittest.TestCase):
             self._probe_failures = 0
             self._probing = True
             self._confirm_pending = True   # no real timers in unit tests
+            self._watching_offline = True
             self.offline_detail = ''
             self.offline_since = None
             self.offline_banner = mock.MagicMock()
@@ -144,7 +150,7 @@ class TestOfflineBehavior(unittest.TestCase):
         stub = self.Stub()
         stub._probing = True
         with mock.patch.object(rt.threading, 'Thread') as thread:
-            self.assertTrue(stub.probe_connectivity())
+            stub.probe_connectivity()
         thread.assert_not_called()
         stub._probing = False
         with mock.patch.object(rt.threading, 'Thread') as thread:
@@ -178,12 +184,14 @@ class TestImmediateProbes(unittest.TestCase):
         _confirm_probe = rt.FluxTray._confirm_probe
         _set_online = rt.FluxTray._set_online
         _offline_tooltip = rt.FluxTray._offline_tooltip
+        _probe_while_offline = rt.FluxTray._probe_while_offline
 
         def __init__(self, online=True):
             self.online = online
             self._probe_failures = 0
             self._probing = False
             self._confirm_pending = False
+            self._watching_offline = True  # no real timers in unit tests
             self._last_probe_request = 0.0
             self.offline_detail = ''
             self.offline_since = None
@@ -230,6 +238,20 @@ class TestImmediateProbes(unittest.TestCase):
         with mock.patch.object(rt.GLib, 'timeout_add_seconds') as timer:
             stub._on_probe_result({'online': True, 'cause': 'ok', 'detail': ''})
         timer.assert_not_called()
+
+    def test_offline_checks_go_on_every_10_seconds_until_the_network_is_back(self):
+        stub = self.Stub(online=True)
+        stub._watching_offline = False
+        with mock.patch.object(rt.GLib, 'timeout_add_seconds') as timer, mock.patch.object(rt, '_log'):
+            stub._set_online(False)
+            stub.online = True  # back, and gone again before the timer ran: still one timer
+            stub._set_online(False)
+        timer.assert_called_once_with(rt.OFFLINE_PROBE_SECONDS, stub._probe_while_offline)
+        self.assertTrue(stub._probe_while_offline())
+        self.assertEqual(stub.probes, 1)
+        stub.online = True
+        self.assertFalse(stub._probe_while_offline())  # the timer ends, and no check is made
+        self.assertEqual((stub.probes, stub._watching_offline), (1, False))
 
     def test_tooltip_shows_the_cause_and_since_when(self):
         stub = self.Stub(online=True)
@@ -292,6 +314,25 @@ class TestNetworkReset(TmpConfigCase):
 
     def test_offline_banner_css_keeps_button_text_dark(self):
         self.assertIn('.offline-banner button label { color: #000000', rt.POPUP_CSS)
+
+
+@unittest.skipIf(isinstance(sys.modules.get('gi'), mock.Mock), 'needs the real GTK bindings')
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (run under xvfb-run)')
+class TestNoCheckOnATimer(unittest.TestCase):
+    def test_the_app_starts_no_timer_that_checks_the_network(self):
+        code = ('from flux_tray.gi_env import GLib\n'
+                'made = []\n'
+                'GLib.timeout_add = GLib.timeout_add_seconds = lambda delay, fn, *args: made.append(fn.__name__) or 0\n'
+                'from flux_tray.app import FluxTray\n'
+                'FluxTray()\n'
+                'print(" ".join(made))\n')
+        with tempfile.TemporaryDirectory() as home:
+            done = subprocess.run([sys.executable, '-c', code], cwd=pathlib.Path(__file__).parent.parent, env={**os.environ, 'HOME': home},
+                                  capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        made = done.stdout.split()
+        self.assertIn('periodic_check', made)  # the recording works
+        self.assertNotIn('probe_connectivity', made)
 
 
 if __name__ == '__main__':

@@ -147,6 +147,8 @@ class LibraryMixin(FollowingMixin):
                 problems.append(f'queue list: {error}')
         for problem in problems:
             _log(f'library: {problem}')
+        if problems:
+            self.note_request_failure()
         self.library_notice = '; '.join(problems) or None
         GLib.idle_add(self._library_refresh_popup)
         self.start_library_follow()
@@ -237,6 +239,8 @@ class LibraryMixin(FollowingMixin):
         except TmdbError as error:
             problem = str(error)
             _log(f'library: search: {error}')
+            if token:  # (without a key nothing was asked for)
+                self.note_request_failure()
         except Exception as error:  # a search that fails must not leave `Searching` up, nor take the tray with it
             problem = 'The search failed.'
             _log(f'library search error: {type(error).__name__}: {error}')

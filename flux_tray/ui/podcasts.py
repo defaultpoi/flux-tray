@@ -245,6 +245,8 @@ class PodcastsMixin:
                         os.remove(path)
                     except OSError:
                         pass
+            else:
+                self.note_request_failure()
             raise
         self.podcasts.set_file(url, episode_id, saved['video'], saved['subs'])
         if is_media_playing(url) and not self._podcast_streams(url):  # mpv is on this podcast: the new episode joins its playlist (not a stream's: the file would be played)
