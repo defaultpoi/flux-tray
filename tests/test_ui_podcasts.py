@@ -219,12 +219,12 @@ class TestChecking(PodcastCase):
         self.assertEqual([e['id'] for e in self.stub.podcasts.episodes(POD2)], ['p'])
         self.stub._plan_podcast_downloads.assert_called_once_with()
 
-    def test_a_readers_own_complaint_is_shown_as_it_is_and_is_not_a_network_failure(self):
+    def test_a_readers_own_complaint_is_shown_as_it_is_and_checks_the_network_like_any_failed_read(self):
         self.read_with(**{POD: ValueError('the server answered 404')})
         self.stub._plan_podcast_downloads = mock.Mock()
         self.stub._check_podcasts()
         self.assertEqual(self.stub.podcast_errors, {POD: 'the server answered 404'})
-        self.stub.note_request_failure.assert_not_called()
+        self.stub.note_request_failure.assert_called_once_with()
 
     def test_a_podcast_that_reads_again_loses_its_error(self):
         self.stub.podcast_errors[POD] = 'timed out'
@@ -1142,8 +1142,10 @@ class TestStreamingInARealMpv(_RealMpvCase):
     def test_a_single_dead_address_is_said_on_the_row_too(self):
         self.settings['ahead'] = 0
         self.merge(POD, episode('d', '2026-04-01', url=self.site.base + '/gone.wav'), episode('c', '2026-03-01', url=self.site.base + '/c.wav'))
-        self.stub.on_podcast_row_clicked(POD)
-        self.assertTrue(self.until(lambda: (POD, 'd') in self.stub.podcast_unplayable))
+        with mock.patch.object(rt, 'request_failed') as failed:
+            self.stub.on_podcast_row_clicked(POD)
+            self.assertTrue(self.until(lambda: (POD, 'd') in self.stub.podcast_unplayable))
+        failed.assert_called()  # a stream mpv could not load: the connection is checked
 
     def test_stopping_part_of_the_way_keeps_the_episode_to_watch_and_the_next_click_starts_over_the_list(self):
         self.stub.on_podcast_row_clicked(POD)

@@ -496,9 +496,9 @@ class FollowingMixin:
         return True
 
     def _note_media_failure(self, error):
-        """A film or series could not be read: the network is checked, unless a site plugin is missing or said what
-        is wrong itself (ValueError)."""
-        if not isinstance(error, (NoProvider, ValueError)):
+        """A film or series could not be read: the network is checked, unless only its site plugin is missing (then nothing
+        was asked)."""
+        if not isinstance(error, NoProvider):
             self.note_request_failure()
 
     def _renew_request(self, where, key):

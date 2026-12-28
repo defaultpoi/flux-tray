@@ -1029,6 +1029,7 @@ class TestTheDetailsOfAHoveredTitle(LibraryCase):
         self.api = self.serving({'/3/movie/550': self.raw, '/': lambda q, h: (500, {}, {})})
         self.ask(self.row)
         self.assertIn('library: Fight Club (tt0137523): OMDb: HTTP 500', self.logs)
+        self.stub.note_request_failure.assert_called_once_with()
 
     def test_without_an_omdb_key_only_tmdb_is_asked(self):
         self.conf(f'[movies]\ntmdb_key={TOKEN}\n')
@@ -1042,6 +1043,7 @@ class TestTheDetailsOfAHoveredTitle(LibraryCase):
         self.assertEqual(self.api.asked('/'), [])
         self.assertIsNotNone(self.store.title('movie:550')['details'])
         self.assertTrue(any('daily limit' in text for text in self.logs))
+        self.stub.note_request_failure.assert_not_called()
 
     def test_without_a_tmdb_key_nothing_is_asked(self):
         self.conf('[movies]\n')
@@ -1282,6 +1284,7 @@ class TestTheRatingOfForeignTitles(LibraryCase):
         self.assertEqual(self.listed(), ['movie:1'])
         self.assertTrue(any('OMDb: HTTP 500' in text for text in self.logs))
         self.assertIn('library: Hit (tt2): OMDb: HTTP 500', self.logs)  # which title it was
+        self.stub.note_request_failure.assert_called_once_with()
         self.run_idle()
         self.assertEqual(self.stub.refreshed, 1)
         self.assertFalse(self.stub._library_running.locked())
@@ -1295,6 +1298,7 @@ class TestTheRatingOfForeignTitles(LibraryCase):
         self.assertEqual(self.listed(), ['movie:1'])  # 2 is not rated: hidden; 1 was rated after it
         self.assertFalse(self.store.title('movie:2')['omdb'])  # nothing was kept for it
         self.assertEqual([text for text in self.logs if 'tt2' in text], ['library: Hit (tt2): OMDb: Error getting data.'])
+        self.stub.note_request_failure.assert_not_called()  # OMDb answered, about this one title
         self.assertEqual([r['key'] for r in self.store.to_rate(time.time())][:1], ['movie:2'])  # asked again at the next check
         self.run_idle()
         self.assertFalse(self.stub._library_running.locked())
@@ -2364,6 +2368,15 @@ class TestTheKindTag(unittest.TestCase):
         for kind in ('series', 'tv'):  # Find says `series`, Track says `tv`
             self.assertIn('SERIES', rt.kind_tag(kind))
             self.assertIn('#1c5fa8', rt.kind_tag(kind))
+
+
+@REAL_GTK
+class TestAPosterThatCannotBeLoaded(unittest.TestCase):
+    def test_it_starts_a_connection_check(self):
+        with mock.patch.object(rt, 'get_cached_poster', return_value=None), mock.patch.object(rt, 'request_failed') as failed, \
+                mock.patch.object(rt.urllib.request, 'urlopen', side_effect=OSError('down')):
+            rt.create_metadata_tooltip({'poster': 'https://image.example/p.jpg', 'title': 'Echo'})
+            wait_until(self, lambda: failed.called)
 
 
 if __name__ == '__main__':

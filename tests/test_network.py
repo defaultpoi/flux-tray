@@ -143,6 +143,16 @@ class TestOnePollerForEveryCaller(unittest.TestCase):
             self.assertTrue(again.wait(5))
 
 
+class TestAFailedRequest(unittest.TestCase):
+    def test_the_app_is_told_and_without_one_nobody_is(self):
+        told = []
+        with mock.patch.object(rt, '_failure_listener', None):
+            rt.request_failed()  # nobody to tell yet
+            rt.on_request_failure(lambda: told.append(1))
+            rt.request_failed()
+        self.assertEqual(told, [1])
+
+
 class TestConnectivityDiagnosis(unittest.TestCase):
     def diagnose(self, tcp=True, dns=True, gateway='192.168.1.1', answers=True):
         with mock.patch.object(rt, '_tcp_reachable', return_value=tcp), \

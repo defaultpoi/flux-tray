@@ -478,8 +478,9 @@ class TestAlertText(unittest.TestCase):
             self.assertEqual(rt._fetch_meteoalarm_detail(self.GOOD), 'Only a headline')
 
     def test_a_failure_or_garbage_gives_none(self):
-        with mock.patch.object(rt.urllib.request, 'urlopen', side_effect=OSError('down')):
+        with mock.patch.object(rt.urllib.request, 'urlopen', side_effect=OSError('down')), mock.patch.object(rt, 'request_failed') as failed:
             self.assertIsNone(rt._fetch_meteoalarm_detail(self.GOOD))
+        failed.assert_called_once_with()
         rt._ALERT_DETAIL_CACHE.clear()
         with self.urlopen(b'not xml at all'):
             self.assertIsNone(rt._fetch_meteoalarm_detail(self.GOOD))

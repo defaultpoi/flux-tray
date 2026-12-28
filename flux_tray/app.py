@@ -17,6 +17,7 @@ from .db import Db, MIGRATIONS, open_db
 from .library import LIBRARY_MIGRATIONS, LibraryStore
 from .log import _log, install_excepthooks
 from .music import MUSIC_MIGRATIONS, MusicStore
+from .network import on_request_failure
 from .podcasts import PODCAST_MIGRATIONS, PodcastStore
 from .state import load_state
 from .ui.connectivity import ConnectivityMixin
@@ -59,6 +60,7 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin
         self._breaking_on = False
         self.online = True            # last known connectivity (see probe_connectivity)
         self._watching_offline = False  # the timer of the checks made while offline is running
+        on_request_failure(self.note_request_failure)  # failures of requests made where there is no window
         self._probe_failures = 0
         self._probing = False
         self._last_probe_request = 0.0

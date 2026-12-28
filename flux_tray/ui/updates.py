@@ -105,6 +105,7 @@ class UpdatesMixin:
         finally:
             self._xbps_lock.release()
         if pkgnames is None:
+            self.note_request_failure()
             with self.lock:
                 self.state['updates_last_attempt'] = now
                 self.state['updates_fail_count'] = min(fails + 1, 10)
@@ -305,6 +306,7 @@ class UpdatesMixin:
                     GLib.timeout_add(1200, self._finalize_package_removal, pkgname)
                 else:
                     self._set_status(pkgname, 'Failed')
+                    self.note_request_failure()
         GLib.idle_add(self._end_install)
 
     def _run_topgrade(self, pkgnames, steps):
@@ -324,6 +326,7 @@ class UpdatesMixin:
                 shown='Updating…', on_line=output.feed, env=topgrade_env())
             if returncode != 0:
                 _log(f'topgrade exited with {returncode}: ' + ' | '.join(tail))
+                self.note_request_failure()
             updated, not_updated, changes = [], [], []
             for pkgname in pkgnames:
                 now = get_installed_version(pkgname)

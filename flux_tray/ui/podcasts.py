@@ -115,8 +115,7 @@ class PodcastsMixin:
                 read = read_podcast(url, ytdlp, info.get('etag'), info.get('modified'))
             except Exception as error:  # network, a bad feed, yt-dlp: try again at the next check
                 self.podcast_errors[url] = describe_media_error(error)
-                if not isinstance(error, ValueError):
-                    self.note_request_failure()
+                self.note_request_failure()
                 continue
             self.podcast_errors.pop(url, None)
             if read is not None:

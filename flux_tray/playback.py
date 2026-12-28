@@ -17,6 +17,7 @@ from .desktop import x_idle_seconds
 from .hls import is_hls, is_local_copy
 from .links import is_web_url
 from .log import _log, _note
+from .network import request_failed
 from .config import (load_twitch_qualities, load_youtube_qualities, load_twitch_names, load_youtube_names,
                      load_twitch_default_quality, load_youtube_default_quality)
 
@@ -640,6 +641,8 @@ def _watch_one_file(path, on_finished, poll=WATCH_POLL_SECONDS, total_seconds=No
                 taken_by = values.get('path')  # another file took its place (or it never loaded)
             break
         time_module.sleep(poll)
+    if failed:
+        request_failed()  # mpv could not load it: a stream (only those have `endings`)
     if on_stopped:
         on_stopped({'position': position, 'played': played, 'duration': duration, 'went_on_to': taken_by,
                     **({'failed': True} if failed else {})})
@@ -849,6 +852,7 @@ def _apply_stream_title(proc, url, site, channel, name=None):
                                 timeout=YOUTUBE_CHECK_TIMEOUT_SECONDS, encoding='utf-8')
         meta = json.loads(result.stdout).get('metadata') or {}
     except Exception:
+        request_failed()
         return
     title = stream_window_title(site, name or meta.get('author') or channel, _strip_emojis(meta.get('title')))
     if meta and _is_current_streamlink(proc):
@@ -923,6 +927,7 @@ def _play_in_shared_mpv(url, quality, site, channel, fallback_url, title=None, n
                 _streamlink_proc = previous if previous is not None and previous.poll() is None else None
         if not superseded:
             if not ready:
+                request_failed()
                 _log('streamlink never reported its local server; last output: ' + ' | '.join(recent))
             else:
                 _log('streamlink is serving, but mpv could not be started or controlled')

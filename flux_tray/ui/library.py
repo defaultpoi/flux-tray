@@ -202,6 +202,7 @@ class LibraryMixin(FollowingMixin):
                 _log(f'library: {row["title"]}{f" ({imdb_id})" if imdb_id else ""}: {error}')
             except (TmdbError, OmdbError) as error:
                 _log(f'library: {row["title"]}{f" ({imdb_id})" if imdb_id else ""}: {error}')
+                self.note_request_failure()
                 break
             finally:
                 with self._library_details_lock:
@@ -426,8 +427,12 @@ class LibraryMixin(FollowingMixin):
                     changed = True
                 except OmdbError as error:
                     _log(f'library: {row["title"]} ({row["imdb_id"]}): {error}')
+                    # (not for OMDb's answer about one title, nor with the day's requests used up: nothing was asked then)
+                    if not isinstance(error, OmdbTitleError) and self._omdb_quota.left():
+                        self.note_request_failure()
         except TmdbError as error:
             _log(f'library: {error}')
+            self.note_request_failure()
         except Exception as error:
             _log(f'library details error: {type(error).__name__}: {error}')
         finally:

@@ -302,11 +302,11 @@ class TestFollowing(FollowingCase):
         self.assertEqual(self.store.counts(film), (1, 0, 1))
         self.assertIsNone(self.store.follow(self.echo)['looked'])  # asked again at the next check, not tomorrow
 
-    def test_a_readers_own_complaint_is_shown_as_it_is_and_is_no_network_failure(self):
+    def test_a_readers_own_complaint_is_shown_as_it_is_and_checks_the_network_like_any_failed_read(self):
         self.registry.add('one', {'Echo': ECHO_PAGE}, {ECHO_PAGE: ValueError('the page has no episodes')})
         self.follow()
         self.assertEqual(self.stub.library_errors[self.echo], 'the page has no episodes')
-        self.stub.note_request_failure.assert_not_called()
+        self.stub.note_request_failure.assert_called_once_with()
 
     def test_a_provider_that_is_gone_is_said_to_be(self):
         self.follow()
@@ -2573,7 +2573,7 @@ class TestPlayingFromTheSite(Episodes):
         name = self.store.title(self.echo)['title']
         self.assertIn(f'library: {name} S01E01 could not be played from its site: ValueError: '
                       'No server gave a stream (embed.example: HTTP 403; cdn.example: no stream)', self.logs)
-        self.stub.note_request_failure.assert_not_called()  # the site answered: nothing to check
+        self.stub.note_request_failure.assert_called_once_with()  # its servers were asked and gave nothing
 
     def test_a_finished_episode_that_too_little_of_was_played_leaves_its_numbers_in_the_log(self):
         first = self.store.next_unwatched(self.echo, 1)[0]['id']

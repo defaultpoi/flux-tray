@@ -647,3 +647,10 @@ class TestALocalCopyOfAMediaPlaylist(unittest.TestCase):
                      '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8\n#EXT-X-ENDLIST\n', '<html>'):
             self.assertEqual(self.copy(text), self.URL, text)
         self.assertEqual(self.hls.local_copy('https://cdn.example/film.mp4'), 'https://cdn.example/film.mp4')
+
+    def test_a_playlist_that_cannot_be_had_stays_the_address_and_checks_the_connection(self):
+        with mock.patch.object(self.hls, '_fetch_text', side_effect=OSError('down')), \
+                mock.patch.object(self.hls, 'request_failed') as failed:
+            self.assertEqual(self.hls.local_copy(self.URL), self.URL)
+            self.assertEqual(self.hls.stream_seconds(self.URL), 0)
+        self.assertEqual(failed.call_count, 2)

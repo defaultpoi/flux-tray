@@ -4,6 +4,7 @@ a list's rows down, and the hover's content (poster, rating, plot)."""
 import threading
 
 from ..gi_env import GLib, Gdk, GdkPixbuf, Gtk
+from ..network import request_failed
 from ..providers import NoProvider
 
 MEDIA_MARKER_COLORS = {'ready': '#2e8b57', 'busy': '#d08000', 'failed': '#c0392b', 'idle': '#808080', 'playing': '#2980b9'}
@@ -112,6 +113,7 @@ def create_metadata_tooltip(meta, footer=None):
                             pixbuf = pixbuf.scale_simple(200, int(200 * pixbuf.get_height() / pixbuf.get_width()), GdkPixbuf.InterpType.BILINEAR)
                         GLib.idle_add(image.set_from_pixbuf, pixbuf)
                     except Exception:
+                        request_failed()
                         GLib.idle_add(image.set_from_icon_name, 'image-missing', Gtk.IconSize.DIALOG)
                 threading.Thread(target=load_poster, daemon=True).start()
                 top_box.pack_start(image, False, False, 0)

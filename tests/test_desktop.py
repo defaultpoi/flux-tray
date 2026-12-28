@@ -178,10 +178,11 @@ class TestCheckYoutubeLiveChannels(unittest.TestCase):
             run.assert_not_called()
 
     def test_live_and_offline_distinguished(self):
-        with mock.patch.object(rt.subprocess, 'run', side_effect=self._fake_run()):
+        with mock.patch.object(rt.subprocess, 'run', side_effect=self._fake_run()), mock.patch.object(rt, 'request_failed') as failed:
             live = rt.check_youtube_live_channels(['live_channel', 'offline_channel'])
         self.assertEqual(live, {'live_channel': {'title': 'Live now!', 'category': 'Gaming',
                                                  'viewers': None, 'started': None}})
+        failed.assert_not_called()  # not being live is no failure
 
     def test_total_failure_returns_none(self):
         with mock.patch.object(rt.subprocess, 'run', side_effect=OSError('no streamlink')):
@@ -199,9 +200,10 @@ class TestCheckYoutubeLiveChannels(unittest.TestCase):
             result = mock.MagicMock()
             result.stdout = json.dumps({'error': 'No playable streams found'})
             return result
-        with mock.patch.object(rt.subprocess, 'run', side_effect=run):
+        with mock.patch.object(rt.subprocess, 'run', side_effect=run), mock.patch.object(rt, 'request_failed') as failed:
             result = rt.check_youtube_live_channels(['bad', 'good'])
         self.assertEqual(result, {})  # good determined not-live; bad simply absent, not a crash
+        failed.assert_called_once_with()  # one channel's request failed
 
     def test_live_when_streams_present_even_without_title(self):
         def run(cmd, capture_output, text, timeout, encoding):
@@ -226,8 +228,10 @@ class TestCheckYoutubeLiveChannels(unittest.TestCase):
             result = mock.MagicMock()
             result.stdout = json.dumps({'error': 'Unable to open URL: 403 Forbidden'})
             return result
-        with mock.patch.object(rt.subprocess, 'run', side_effect=run), mock.patch.object(rt, '_log') as log:
+        with mock.patch.object(rt.subprocess, 'run', side_effect=run), mock.patch.object(rt, '_log') as log, \
+                mock.patch.object(rt, 'request_failed') as failed:
             self.assertIsNone(rt.check_youtube_live_channels(['@chan']))
+        failed.assert_called_once_with()
         self.assertIn('403 Forbidden', log.call_args[0][0])
 
     def test_a_channel_that_is_not_live_is_a_note_and_not_a_problem(self):

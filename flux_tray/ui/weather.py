@@ -178,7 +178,7 @@ class WeatherMixin:
     def _fetch_weather_bg(self):
         data = fetch_weather()
         alerts = self._fetch_alerts_bg()
-        if data is None and load_weather_settings()['lat'] is not None:
+        if (data is None or alerts is None) and load_weather_settings()['lat'] is not None:
             self.note_request_failure()  # configured, yet nothing came back
         GLib.idle_add(self._on_weather_fetched, data, alerts)
 

@@ -324,15 +324,18 @@ class TestNoCheckOnATimer(unittest.TestCase):
                 'made = []\n'
                 'GLib.timeout_add = GLib.timeout_add_seconds = lambda delay, fn, *args: made.append(fn.__name__) or 0\n'
                 'from flux_tray.app import FluxTray\n'
-                'FluxTray()\n'
-                'print(" ".join(made))\n')
+                'app = FluxTray()\n'
+                'from flux_tray import network\n'
+                'print(" ".join(made))\n'
+                'print(network._failure_listener == app.note_request_failure)\n')
         with tempfile.TemporaryDirectory() as home:
             done = subprocess.run([sys.executable, '-c', code], cwd=pathlib.Path(__file__).parent.parent, env={**os.environ, 'HOME': home},
                                   capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
-        made = done.stdout.split()
-        self.assertIn('periodic_check', made)  # the recording works
-        self.assertNotIn('probe_connectivity', made)
+        made, registered = done.stdout.splitlines()[-2:]
+        self.assertIn('periodic_check', made.split())  # the recording works
+        self.assertNotIn('probe_connectivity', made.split())
+        self.assertEqual(registered, 'True')  # requests made where there is no window reach the check
 
 
 if __name__ == '__main__':

@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 from .constants import YOUTUBE_CHECK_TIMEOUT_SECONDS
 from .log import _log, _note
+from .network import request_failed
 
 
 TWITCH_GQL_URL = "https://gql.twitch.tv/gql"
@@ -160,6 +161,7 @@ def fetch_youtube_live_details(channel):
             html = resp.read(YOUTUBE_PAGE_MAX_BYTES).decode('utf-8', 'replace')
         return parse_youtube_live_details(html)
     except Exception:
+        request_failed()
         return {'viewers': None, 'started': None}
 
 
@@ -193,6 +195,7 @@ def check_youtube_live_channels(channels):
             parsed = _parse_streamlink_json(result.stdout)
         except Exception as e:
             _log(f'YouTube check for {channel} failed: {type(e).__name__}: {e}')
+            request_failed()
             continue  # this channel's check failed; left absent, retried next poll
         metadata = parsed.get('metadata') or {}
         if not parsed.get('error'):
@@ -203,6 +206,8 @@ def check_youtube_live_channels(channels):
             offline = 'no playable streams' in reason.lower()
             any_success = any_success or offline
             (_note if offline else _log)(f'YouTube {channel}: not live ({reason})')
+            if not offline:
+                request_failed()
             continue
         elif parsed.get('streams') or metadata.get('title'):
             live[channel] = {

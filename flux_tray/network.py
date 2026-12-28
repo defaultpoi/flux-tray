@@ -111,6 +111,21 @@ def _gateway_answers(gateway):
     return False
 
 
+_failure_listener = None  # the app's note_request_failure, for the modules that have no window at hand
+
+
+def on_request_failure(listener):
+    global _failure_listener
+    _failure_listener = listener
+
+
+def request_failed():
+    """A request of the app failed: the connection is checked (ui/connectivity.py, at most once every few seconds).
+    Safe on any thread."""
+    if _failure_listener:
+        _failure_listener()
+
+
 def diagnose_connectivity():
     """{'online': bool, 'cause': str, 'detail': str}. Online means the
     internet is reachable AND hostnames resolve (an outage of either breaks

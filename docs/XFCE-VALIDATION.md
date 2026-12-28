@@ -46,7 +46,7 @@ the Evidence section below; a green CI run does not tick anything here.
 ## 3. Background activity, network and the real tools
 
 - [ ] Idle for 15 minutes with feeds, Twitch, YouTube, weather and media configured: `ps -o pid,pcpu,pmem,rss,etime,cmd -C python3` shows no climb in CPU or memory.
-- [ ] Pull the network cable or turn Wi-Fi off and press Refresh (without it the banner comes with the next failed news, weather or podcast read): the offline banner and the diagnosis appear within seconds; turn it back on: the banner goes within 10 s and everything catches up once, without a storm of checks.
+- [ ] Pull the network cable or turn Wi-Fi off and press Refresh (without it the banner comes with the next request that fails): the offline banner and the diagnosis appear within seconds; turn it back on: the banner goes within 10 s and everything catches up once, without a storm of checks.
 - [ ] A Twitch and a YouTube channel that are live show their row; clicking plays in mpv at the configured quality, a second click reuses the window, the title reads `<Site> · <name> · <title>`.
 - [ ] Without streamlink or mpv installed, a click opens the browser.
 - [ ] A package update: the list, "Install all", the summary of changes afterwards, orphan removal.

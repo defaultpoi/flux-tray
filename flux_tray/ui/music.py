@@ -83,6 +83,8 @@ class MusicMixin:
                 self.music_errors.pop(source, None)
             except Exception as error:  # a network that is gone, a source yt-dlp cannot read, a folder that moved
                 self.music_errors[source] = describe_media_error(error)
+                if needs_network(source):
+                    self.note_request_failure()
             finally:
                 with self._music_lock:
                     self._music_reading.discard(source)
@@ -128,6 +130,8 @@ class MusicMixin:
                             os.remove(partial)
                         except OSError:
                             pass
+                else:
+                    self.note_request_failure()
                 raise
         if self.music.saved_song(site, track_id) is None:  # taken off the list while it downloaded
             move_to_trash(path, root)

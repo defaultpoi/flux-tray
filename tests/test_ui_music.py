@@ -120,7 +120,7 @@ class TestReading(MusicUiCase):
         self.assertEqual(reader.call_count, 1)
         self.assertEqual(self.stub.music_errors, {MIX: 'Video unavailable'})
         self.assertEqual(self.store.track_count(MIX), 3)
-        self.stub.note_request_failure.assert_not_called()
+        self.stub.note_request_failure.assert_called_once_with()
 
     def test_a_playlist_that_was_never_read_and_failed_is_not_tried_again_by_every_rebuild_of_the_popup(self):
         with mock.patch.object(rt, 'read_playlist', side_effect=ValueError('Video unavailable')) as reader:
@@ -129,11 +129,14 @@ class TestReading(MusicUiCase):
             self.stub.music_sync()
         self.assertEqual(reader.call_count, 1)
 
-    def test_a_playlist_that_cannot_be_read_does_not_check_the_network(self):
-        with mock.patch.object(rt, 'read_playlist', side_effect=RuntimeError('boom')):
-            self.stub.music_sync()
-        self.stub.note_request_failure.assert_not_called()
-        self.assertIn(MIX, self.stub.music_errors)
+    def test_only_a_playlist_of_the_network_that_cannot_be_read_checks_the_network(self):
+        for source, checks in ((ALBUMS, 0), (MIX, 1)):  # a folder of this computer; an address
+            self.sources = [(source, None, False, False)]
+            self.stub.note_request_failure.reset_mock()
+            with mock.patch.object(rt, 'read_playlist', side_effect=RuntimeError('boom')):
+                self.stub.music_sync()
+            self.assertIn(source, self.stub.music_errors)
+            self.assertEqual(self.stub.note_request_failure.call_count, checks, source)
 
     def test_without_a_connection_only_what_is_on_this_computer_is_read(self):
         self.sources = [(MIX, None, False, False), (ALBUMS, None, False, False)]
@@ -455,6 +458,7 @@ class TestSavingSongs(MusicUiCase):
         self.heart('a')
         self.assertEqual(self.stub._saved_state(track('a')), 'waiting')
         self.assertEqual(self.stub.music_queue.state(('music', 'youtube', 'a'))['state'], 'failed')
+        self.stub.note_request_failure.assert_called_once_with()
         self.assertEqual(self.store.saved_paths(), {})
         self.download.side_effect = lambda url, base, *a, **k: (os.makedirs(os.path.dirname(base), exist_ok=True),
                                                                  open(base + '.opus', 'wb').write(b'x'), base + '.opus')[2]

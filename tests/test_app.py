@@ -20,6 +20,7 @@ class TestRunTopgrade(unittest.TestCase):
             self.all_statuses = []
             self.summaries = []
             self.ended = False
+            self.note_request_failure = mock.Mock()
 
         def _set_status(self, pkg, status):
             self.statuses.append((pkg, status))
@@ -125,6 +126,7 @@ class TestRunTopgrade(unittest.TestCase):
         summary = stub.summaries[0]
         self.assertFalse(summary['ok'])
         self.assertEqual(summary['details'], ['Flatpak: sudo: a password is required'])
+        stub.note_request_failure.assert_called_once_with()  # a run that failed may be the network's
 
     def test_the_summary_names_the_packages_that_were_updated(self):
         stub, _, _ = self._run(['a', 'b'], ['1', '1', '2', '2'])
@@ -185,6 +187,7 @@ class TestRunUpdateAll(unittest.TestCase):
         def __init__(self):
             self._xbps_lock = rt.threading.Lock()
             self.statuses = []
+            self.note_request_failure = mock.Mock()
 
         def _set_status(self, pkg, status):
             self.statuses.append((pkg, status))
@@ -221,6 +224,7 @@ class TestRunUpdateAll(unittest.TestCase):
         # held/blocked package: xbps exits 0 but the version never changes
         stub, popen = self._run(['held'], ['v1', 'v1', 'v1'])
         self.assertIn(('held', 'Failed'), stub.statuses)
+        stub.note_request_failure.assert_called_once_with()
 
     def test_nonzero_exit_is_failed(self):
         stub, _ = self._run(['pkg'], ['v1', 'v1', 'v2'], returncode=1)
@@ -229,6 +233,7 @@ class TestRunUpdateAll(unittest.TestCase):
     def test_normal_update_is_done(self):
         stub, _ = self._run(['pkg'], ['v1', 'v1', 'v2'])
         self.assertIn(('pkg', 'Done'), stub.statuses)
+        stub.note_request_failure.assert_not_called()
 
 
 class TestUnixSignalAdd(unittest.TestCase):
@@ -260,7 +265,7 @@ class TestUnixSignalAdd(unittest.TestCase):
 
 
 class TestFailureTriggers(TmpConfigCase):
-    def test_a_failed_twitch_check_does_not_check_the_network(self):
+    def test_a_failed_twitch_check_asks_for_a_probe(self):
         self.conf('[twitch]\nchan\n')
 
         class Stub:
@@ -276,7 +281,7 @@ class TestFailureTriggers(TmpConfigCase):
         stub = Stub()
         with mock.patch.object(rt, 'check_twitch_live_channels', return_value=None):
             stub._check_twitch_guarded()
-        stub.note_request_failure.assert_not_called()  # only news, weather, podcasts, films and series do
+        stub.note_request_failure.assert_called_once()
 
     def test_a_successful_twitch_check_does_not(self):
         self.conf('[twitch]\nchan\n')
@@ -296,7 +301,7 @@ class TestFailureTriggers(TmpConfigCase):
             stub._check_twitch_guarded()
         stub.note_request_failure.assert_not_called()
 
-    def test_a_failed_youtube_check_does_not_check_the_network(self):
+    def test_a_failed_youtube_check_asks_for_a_probe(self):
         self.conf('[youtube]\n@chan\n')
 
         class Stub:
@@ -312,7 +317,7 @@ class TestFailureTriggers(TmpConfigCase):
         stub = Stub()
         with mock.patch.object(rt, 'check_youtube_live_channels', return_value=None):
             stub._check_youtube_guarded()
-        stub.note_request_failure.assert_not_called()
+        stub.note_request_failure.assert_called_once()
 
     def test_weather_failure_only_counts_when_weather_is_configured(self):
         class Stub:
@@ -327,6 +332,11 @@ class TestFailureTriggers(TmpConfigCase):
         with mock.patch.object(rt, 'fetch_weather', return_value=None), mock.patch.object(rt.GLib, 'idle_add'):
             configured._fetch_weather_bg()
         configured.note_request_failure.assert_called_once()
+        alerts_lost = Stub()  # the forecast came, the alerts did not
+        alerts_lost._fetch_alerts_bg = lambda: None
+        with mock.patch.object(rt, 'fetch_weather', return_value={}), mock.patch.object(rt.GLib, 'idle_add'):
+            alerts_lost._fetch_weather_bg()
+        alerts_lost.note_request_failure.assert_called_once()
         self.conf('[feeds]\n')
         unconfigured = Stub()
         with mock.patch.object(rt, 'fetch_weather', return_value=None), mock.patch.object(rt.GLib, 'idle_add'):
@@ -342,6 +352,7 @@ class TestUpdatesDue(TmpConfigCase):
             self.lock = rt.threading.Lock()
             self._xbps_lock = rt.threading.Lock()
             self.state = {'updates_last_checked': last_checked}
+            self.note_request_failure = mock.Mock()
 
     def _scans(self, last_checked_ago_hours, force=False):
         now = 1_000_000_000.0
@@ -350,6 +361,7 @@ class TestUpdatesDue(TmpConfigCase):
                 mock.patch.object(rt, 'list_all_updates', return_value=None) as scan, \
                 mock.patch.object(rt, 'save_state'):
             stub.check_updates_if_due(force=force)
+        self.assertEqual(stub.note_request_failure.call_count, scan.call_count)  # every scan here fails
         return scan.call_count
 
     def test_default_is_twice_a_day(self):

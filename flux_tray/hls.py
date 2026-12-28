@@ -22,6 +22,7 @@ import urllib.request
 from collections import deque
 
 from .links import is_web_url
+from .network import request_failed
 from .updates import topgrade_env  # the environment for a tool run from the tray: UTF-8, plus ~/.local/bin on PATH
 
 
@@ -126,6 +127,7 @@ def local_copy(url, headers=None):
         with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as out:
             out.write(whole)
     except (OSError, ValueError):
+        request_failed()
         return url
     return path
 
@@ -246,6 +248,7 @@ def stream_seconds(url, headers=None, screen=None):
     try:
         return playlist_seconds(_fetch_text(variant_to_play(url, headers, screen), dict(headers or {})))
     except Exception:  # whatever is wrong with it, playing it will say
+        request_failed()
         return 0
 
 

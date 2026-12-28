@@ -192,6 +192,11 @@ class TestDisplayNameInTheWindowTitle(unittest.TestCase):
     def test_the_refined_title_keeps_the_configured_name_over_the_platforms_author(self):
         self.assertEqual(self.refined('Some Name', 'SomeAuthor'), 'Twitch \u00b7 Some Name \u00b7 Live now')
 
+    def test_a_title_that_cannot_be_read_checks_the_connection(self):
+        with mock.patch.object(rt.subprocess, 'run', side_effect=OSError('down')), mock.patch.object(rt, 'request_failed') as failed:
+            rt._apply_stream_title(FakeStreamlinkProc([]), 'twitch.tv/x', 'Twitch', 'x')
+        failed.assert_called_once_with()
+
     def test_without_a_name_the_platforms_author_is_used_as_before(self):
         self.assertEqual(self.refined(None, 'SomeAuthor'), 'Twitch \u00b7 SomeAuthor \u00b7 Live now')
         self.assertEqual(self.refined(None, None), 'Twitch \u00b7 x \u00b7 Live now')
@@ -234,8 +239,10 @@ class TestSharedMpv(unittest.TestCase):
         proc = FakeStreamlinkProc(['error: no plugin\n'])
         with mock.patch.object(rt.subprocess, 'Popen', return_value=proc), \
                 mock.patch.object(rt, '_load_in_mpv') as load, \
+                mock.patch.object(rt, 'request_failed') as failed, \
                 mock.patch.object(rt.webbrowser, 'open') as wb_open:
             rt._play_in_shared_mpv('twitch.tv/x', 'best', 'Twitch', 'x', 'https://twitch.tv/x')
+        failed.assert_called_once_with()  # a stream that could not be had: the connection is checked
         load.assert_not_called()
         wb_open.assert_called_once_with('https://twitch.tv/x')
         self.assertTrue(proc.terminated)

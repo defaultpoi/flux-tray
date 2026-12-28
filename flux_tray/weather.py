@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from .config import load_weather_settings
 from .constants import WEATHER_GLYPH_COLOR
 from .log import _log
+from .network import request_failed
 
 
 def build_weather_api_url(lat, lon):
@@ -160,6 +161,7 @@ def _fetch_meteoalarm_detail(feed_entry_id):
                 break
     except Exception as e:
         _log(f'MeteoAlarm detail fetch failed: {e}')
+        request_failed()
     if len(_ALERT_DETAIL_CACHE) >= 50:
         _ALERT_DETAIL_CACHE.clear()
     _ALERT_DETAIL_CACHE[url] = text
