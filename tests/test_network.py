@@ -28,7 +28,17 @@ class TestConnectivityState(unittest.TestCase):
         self.assertEqual(rt.next_connectivity(online, failures, False)[0], False)
 
 
+def never_seen(case):
+    """No wait has found the network yet, as at the app's start."""
+    patcher = mock.patch.object(rt, '_online_seen', None)
+    patcher.start()
+    case.addCleanup(patcher.stop)
+
+
 class TestRunWhenOnline(unittest.TestCase):
+    def setUp(self):
+        never_seen(self)
+
     def test_waits_in_the_background_until_online_then_runs(self):
         done = rt.threading.Event()
         with mock.patch.object(rt, 'is_online', side_effect=[False, False, True]) as probe, \
@@ -63,6 +73,19 @@ class TestOnePollerForEveryCaller(unittest.TestCase):
             patcher = mock.patch.object(rt, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+        never_seen(self)
+
+    def test_a_network_found_a_moment_ago_is_not_checked_for_again(self):
+        ran = []
+        with mock.patch.object(rt, 'is_online', return_value=True) as probe, \
+                mock.patch.object(rt.time_module, 'monotonic', return_value=1000.0) as clock:
+            for at, checks in ((1000.0, 1), (1005.0, 1), (1000.0 + rt.ONLINE_STILL_SECONDS + 1, 2)):
+                clock.return_value = at
+                done = rt.threading.Event()
+                rt.run_when_online(lambda: (ran.append(at), done.set()))
+                self.assertTrue(done.wait(5))
+                self.assertEqual(probe.call_count, checks)
+        self.assertEqual(len(ran), 3)
 
     def test_all_the_waiting_callers_share_one_polling_thread(self):
         pollers = set()
@@ -115,7 +138,7 @@ class TestOnePollerForEveryCaller(unittest.TestCase):
             rt.run_when_online(done.set)
             self.assertTrue(done.wait(5))
         again = rt.threading.Event()
-        with mock.patch.object(rt, 'is_online', return_value=True):
+        with mock.patch.object(rt, '_online_seen', None), mock.patch.object(rt, 'is_online', return_value=True):
             rt.run_when_online(again.set)  # the shared wait is not left stuck as "running"
             self.assertTrue(again.wait(5))
 

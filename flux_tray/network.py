@@ -147,11 +147,17 @@ _offline_waiting = []  # told, once each, when a check of the wait finds no netw
 _online_poller_running = False  # a thread is polling for them, guarded by _online_lock
 
 
+ONLINE_STILL_SECONDS = 30  # a wait that found the network this recently answers the next one too: one check at start
+
+
+_online_seen = None  # the monotonic time at which a wait last found the network
+
+
 def _wait_for_network():
     """The one poller behind run_when_online: waits until the network is up,
     then starts every callback that has been added meanwhile on a thread of its
     own (one slow callback must not hold up the others)."""
-    global _online_poller_running
+    global _online_poller_running, _online_seen
     while True:
         try:
             if is_online():
@@ -165,6 +171,7 @@ def _wait_for_network():
             fn()
         time_module.sleep(NETWORK_RETRY_SECONDS)
     with _online_lock:
+        _online_seen = time_module.monotonic()
         del _offline_waiting[:]
         callbacks = list(_online_waiting)
         del _online_waiting[:]
@@ -180,9 +187,14 @@ def run_when_online(fn, offline=None):
     probe target, so it must never run on the GTK main loop: while offline
     that froze the tray for seconds at every retry. Every caller shares one
     poller: with a thread per caller, five of them probed the network (and
-    could each leave a lookup stuck in a hung resolver) every few seconds."""
+    could each leave a lookup stuck in a hung resolver) every few seconds. A
+    network found within ONLINE_STILL_SECONDS is not checked for again: the
+    first reads at start are a few seconds apart, and each would check."""
     global _online_poller_running
     with _online_lock:
+        if _online_seen is not None and time_module.monotonic() - _online_seen < ONLINE_STILL_SECONDS:
+            threading.Thread(target=fn, daemon=True).start()
+            return
         _online_waiting.append(fn)
         if offline:
             _offline_waiting.append(offline)
