@@ -89,7 +89,8 @@ class TestOnlyWhatChanged(TmpConfigCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        self.conf(f'[feeds]\nhttp://127.0.0.1:{server.server_port}/feed\n')
+        self.url = f'http://127.0.0.1:{server.server_port}/feed'
+        self.conf(f'[feeds]\n{self.url}\n')
         self.stub = TestFeedCheckRobustness.Stub()
 
     def check(self, day=0):
@@ -103,6 +104,13 @@ class TestOnlyWhatChanged(TmpConfigCase):
         self.assertEqual(self.asked, [None, '"1"'])
         self.stub.note_request_failure.assert_not_called()
         self.assertEqual([e['title'] for e in self.stub.state['unread']], ['a'])
+
+    def test_a_tick_with_no_feed_due_writes_nothing(self):
+        self.stub.state['last_checked'] = {self.url: time.time()}
+        with mock.patch.object(rt, 'save_state') as save:
+            self.stub.check_feeds()
+        save.assert_not_called()
+        self.assertEqual(self.asked, [])
 
     def forgetting_time(self):
         """An item read once, then a feed unchanged for longer than a seen record is kept, then a new item."""

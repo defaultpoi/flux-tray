@@ -16,9 +16,6 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 Streams:
 - [found] A stream with several subtitles, or with several headers besides Referer and User-Agent, gets only the last of each: `mpv_stream_options` gives one `sub-files-append` (`http-header-fields-append`) each and mpv keeps the last of two options with one name (seen with two subtitles on 0.42, 2026-12-24).
 
-News:
-- [found] `state.json` is written every 60 s even when no feed is due: `check_feeds` saves at every scheduler tick (2026-12-27, run with a feed that was not due: no read, one save). Skip the save when nothing was read.
-
 Tests:
 - [found] A real mpv in `TestAStreamPlaylistInARealMpv` gave no reply to `get_property` for over 3 s in one full run of seven (2026-12-24) and none of 100 runs of the test alone, half on a loaded CPU. The cause is not known; the test's read now waits 10 s. If it times out again, start that mpv with `--log-file` and keep the log.
 - [found] `test_the_watcher_follows_mpv_to_the_next_entry_and_mpv_is_quit_when_that_one_ends` (real mpv) reported nothing within 25 s in one full run (2026-12-24); the next full run and 31 runs of the test alone passed. The cause is not known.

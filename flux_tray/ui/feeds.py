@@ -75,7 +75,10 @@ class FeedsMixin:
         newly_seen_ids, new_items, later_items, feed_links = set(), [], [], {}
         summaries = {}  # feed url -> {item id: summary} of the feeds that give one; kept in memory only
         read = {}  # url -> (what to ask with next time, the ids listed), kept once the state is saved
-        for url, interval in feeds_due(feeds, last_checked, now, force):
+        due = feeds_due(feeds, last_checked, now, force)
+        if not due:
+            return  # nothing to read, so state.json has nothing new to keep
+        for url, interval in due:
             previous = self.feed_validators.get(url)  # of the last read that listed something: ask only for a change since
             try:
                 parsed = fetch_json_feed(url) if is_json_feed(url) else feedparser.parse(url, **(previous[0] if previous else {}))
