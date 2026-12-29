@@ -23,7 +23,7 @@ from ..tmdb import TmdbError, read_details, read_genres, read_list, read_search,
 from ..watching import track_line
 from .following import FollowingMixin
 from .keygrab import KeyboardGrab
-from .rows import MEDIA_MARKER_COLORS, _destroy_rows, create_metadata_tooltip, kind_tag, media_accordion_height
+from .rows import MEDIA_MARKER_COLORS, _destroy_rows, create_metadata_tooltip, kind_tag, media_accordion_height, place_beside
 
 NO_KEY_NOTICE = 'Find needs tmdb_key in [movies] (the API Read Access Token of themoviedb.org).'
 SEARCHING = 'Searching TMDb\u2026'  # what Find says while TMDb is asked
@@ -335,23 +335,7 @@ class LibraryMixin(FollowingMixin):
         meta_window.add(content_widget)
         content_widget.show_all()
 
-        main_x, main_y = self.popup.get_position()
-        main_w, _main_h = self.popup.get_size()
-        meta_window_width = main_w  # as wide as the popup
-        meta_window_height = 400
-        meta_x = main_x - meta_window_width - 12  # 12 px from the popup
-        meta_y = main_y  # its top level with the popup's
-
-        display = Gdk.Display.get_default()
-        monitor = display.get_primary_monitor() or display.get_monitor(0)
-        geo = monitor.get_geometry()
-        meta_x = max(meta_x, geo.x)
-        meta_y = max(meta_y, geo.y)
-        if meta_y + meta_window_height > geo.y + geo.height:
-            meta_y = geo.y + geo.height - meta_window_height
-
-        meta_window.move(meta_x, meta_y)
-        meta_window.resize(meta_window_width, meta_window_height)
+        meta_window.resize(place_beside(self.popup, meta_window, 400), 400)
         meta_window.show_all()
         self._metadata_popover = meta_window
         self._metadata_popover_row = row

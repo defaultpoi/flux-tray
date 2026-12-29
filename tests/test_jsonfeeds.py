@@ -52,6 +52,9 @@ class TestEntriesFromPayload(unittest.TestCase):
     def entries(self, payload=None):
         return rt.entries_from_payload(G1LINE_RESPONSE if payload is None else payload)
 
+    def test_the_picture_s_address_is_the_entry_s_image_when_there_is_one(self):
+        self.assertEqual([e.get('image') for e in self.entries()], ['https://img.example.com/1.jpg', None, None])
+
     def test_the_title_is_the_source_then_the_title(self):
         self.assertEqual(self.entries()[0]['title'], 'The Example Post: Prima știre, cu diacritice')
 

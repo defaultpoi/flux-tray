@@ -1,0 +1,267 @@
+"""The window beside the popup for a news row. A pointer resting on the row shows what its feed sends (picture, text,
+categories); a middle click keeps the window, which then scrolls, loads the article of the item's page
+(`article.py`) and has a button that opens it in the browser."""
+
+import functools
+import threading
+
+from ..article import ArticleError, better_article, download_bytes, fetch_article, wants_article_page, without_headline
+from ..gi_env import GLib, Gdk, GdkPixbuf, Gtk, Pango
+from ..links import is_web_url, open_link
+from ..log import _log
+from ..rules import item_detail_text, item_summary
+from .popup import MAX_TITLE_LEN
+from .rows import place_beside, screen_geometry
+
+NEWS_HOVER_DELAY_MS = 450  # a pointer on its way down the list opens nothing
+NEWS_HOVER_HEIGHT_PX = 400  # at most, as the hover of a title is tall
+NEWS_PINNED_HEIGHT_SHARE = 0.7  # of the screen, at most
+NEWS_PICTURE_HEIGHT_PX = 220
+NEWS_PICTURE_MAX_BYTES = 2_000_000
+NEWS_MARGIN_PX = 8
+
+
+@functools.lru_cache(maxsize=8)
+def news_picture(url, max_width):
+    """The picture at `url`, no larger than `max_width` by NEWS_PICTURE_HEIGHT_PX. For a worker thread; raises when
+    it cannot be had, which is not kept."""
+    def fit(loader, width, height):
+        scale = min(1, max_width / width, NEWS_PICTURE_HEIGHT_PX / height)
+        loader.set_size(max(1, int(width * scale)), max(1, int(height * scale)))
+
+    loader = GdkPixbuf.PixbufLoader()
+    loader.connect('size-prepared', fit)
+    try:
+        loader.write(download_bytes(url, NEWS_PICTURE_MAX_BYTES))
+    finally:
+        loader.close()
+    return loader.get_pixbuf()
+
+
+def _news_label(text='', markup=''):
+    label = Gtk.Label()
+    label.set_xalign(0)
+    label.set_line_wrap(True)
+    label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    label.set_max_width_chars(40)  # the window's width decides, not the longest line
+    label.get_style_context().add_class('menu-text')  # black on the window's white, whatever the theme
+    if markup:
+        label.set_markup(markup)
+    else:
+        label.set_text(text)
+    return label
+
+
+def _small_print(text):
+    return f'<span size="small" foreground="#555555">{GLib.markup_escape_text(text)}</span>'
+
+
+class ReaderMixin:
+    _reader = None  # the window, while one shows
+    _reader_item = None  # the id of the item it shows
+    _reader_pinned = False
+    _reader_timer = 0  # the wait before a resting pointer opens it
+    _hover_row = None
+
+    def _connect_reader(self, listbox):
+        """The news list asks for the window: by the pointer's motion, and by a middle click."""
+        listbox.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        listbox.connect('motion-notify-event', self._on_news_motion)
+        listbox.connect('leave-notify-event', self._on_news_leave)
+        listbox.connect('button-press-event', self._on_news_button)  # ahead of the list's own handler
+        listbox.connect('remove', lambda *_: self._drop_news_hover())  # the row under the pointer may be gone
+        listbox.connect('unmap', lambda *_: self.close_reader())  # the popup was closed
+
+    @staticmethod
+    def _news_row_at(listbox, event):
+        """The news row under the pointer, else None. Over the button of a row the event's position is the button's."""
+        widget = Gtk.get_event_widget(event)
+        where = widget.translate_coordinates(listbox, int(event.x), int(event.y)) if widget else None
+        row = listbox.get_row_at_y(where[1] if where else int(event.y))
+        return row if getattr(row, 'news_item', None) else None
+
+    def _on_news_motion(self, listbox, event):
+        row = self._news_row_at(listbox, event)
+        if row is not self._hover_row:
+            self._drop_news_hover()
+            self._hover_row = row
+            if row is not None and not self._reader_pinned:
+                self._reader_timer = GLib.timeout_add(NEWS_HOVER_DELAY_MS, self._news_hover_elapsed, row)
+        return False
+
+    def _news_hover_elapsed(self, row):
+        self._reader_timer = 0
+        self.show_reader(row.news_item, pinned=False)
+        return False
+
+    def _on_news_leave(self, _listbox, event):
+        if event.detail != Gdk.NotifyType.INFERIOR:  # not into a button of a row
+            self._drop_news_hover()
+        return False
+
+    def _on_news_button(self, listbox, event):
+        row = self._news_row_at(listbox, event) if event.button == 2 else None
+        if row is None:
+            self._drop_news_hover()  # a click acts on the row: what the pointer opened goes
+            return False
+        if event.type == Gdk.EventType.BUTTON_PRESS:  # not the extra event of a double click
+            same = self._reader_pinned and self._reader_item == row.news_item.get('id')
+            self._drop_news_hover()
+            if same:
+                self.close_reader()
+            else:
+                self.show_reader(row.news_item, pinned=True)
+        return True
+
+    def _drop_news_hover(self):
+        """Forgets the row under the pointer and takes away the window it opened; a pinned one stays."""
+        self._hover_row = None
+        if self._reader_timer:
+            GLib.source_remove(self._reader_timer)
+            self._reader_timer = 0
+        if not self._reader_pinned:
+            self._destroy_reader()
+
+    def close_reader(self):
+        self._destroy_reader()
+        self._drop_news_hover()
+
+    def _destroy_reader(self):
+        window, self._reader = self._reader, None
+        self._reader_item, self._reader_pinned = None, False
+        if window is not None:
+            window.destroy()
+
+    def show_reader(self, item, pinned):
+        """The window for `item`. A resting pointer opens none for a row that has nothing more to show."""
+        if self.popup is None or not self.popup.get_visible():
+            return
+        text = item_summary(self.item_summaries, item)
+        picture = item_summary(self.item_images, item)  # the same shape: {feed url: {item id: address}}
+        details = '\n'.join(filter(None, ('Updated since last check' if item.get('live') else '',
+                                          item_detail_text(item))))
+        title = item.get('title') or ''
+        if not pinned and not (text or picture or details or len(title) > MAX_TITLE_LEN):
+            return
+        self._destroy_reader()
+
+        window = Gtk.Window(type=Gtk.WindowType.POPUP)
+        window.set_decorated(False)
+        window.set_skip_taskbar_hint(True)
+        window.set_skip_pager_hint(True)
+        window.set_type_hint(Gdk.WindowTypeHint.TOOLTIP)
+        window.set_keep_above(True)
+        window.get_style_context().add_class('popup-content')  # white, as the list
+        frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        frame.set_border_width(NEWS_MARGIN_PX)
+        window.add(frame)
+        window.bar = None
+        if pinned:
+            window.bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+            browser = Gtk.Button(label='Open in browser')
+            browser.set_sensitive(self.online and is_web_url(item.get('link')))
+            browser.connect('clicked', lambda *_: self._reader_to_browser(item))
+            close = Gtk.Button(label='\u2715')
+            close.set_tooltip_text('Close')
+            close.connect('clicked', lambda *_: self.close_reader())
+            window.bar.pack_start(browser, False, False, 0)
+            window.bar.pack_end(close, False, False, 0)
+            frame.pack_start(window.bar, False, False, 0)
+
+        window.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        window.picture = Gtk.Image()
+        window.picture.set_no_show_all(True)  # it takes no room until there is a picture
+        window.status = _news_label()
+        window.status.set_no_show_all(True)  # shown only when there is something to say
+        window.text = _news_label(text)
+        window.text.set_no_show_all(True)
+        window.text.set_visible(bool(text))
+        heading = _news_label(markup=f'<span size="larger" weight="bold">{GLib.markup_escape_text(title)}</span>')
+        for widget in (window.picture, heading, window.status, window.text):
+            window.body.pack_start(widget, False, False, 0)
+        if details:
+            window.body.pack_start(_news_label(markup=_small_print(details)), False, False, 0)
+        window.scroller = Gtk.ScrolledWindow()
+        window.scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        window.scroller.add(window.body)
+        frame.pack_start(window.scroller, True, True, 0)
+
+        window.limit = int(screen_geometry().height * NEWS_PINNED_HEIGHT_SHARE) if pinned else NEWS_HOVER_HEIGHT_PX
+        window.width = place_beside(self.popup, window, window.limit + (50 if pinned else 2 * NEWS_MARGIN_PX))
+        self._reader, self._reader_item, self._reader_pinned = window, item.get('id'), pinned
+        frame.show_all()
+        if pinned:
+            self._start_article(window, item.get('link'), title, text)
+        self._fit_reader()
+        window.show()
+
+        if picture and self.online:
+            threading.Thread(target=self._load_news_picture, args=(window, picture), daemon=True).start()
+
+    def _fit_reader(self):
+        """The window as tall as what it holds, up to its limit; what is longer scrolls."""
+        window = self._reader
+        wanted = window.body.get_preferred_height_for_width(window.width - 2 * NEWS_MARGIN_PX)[1]
+        window.scroller.set_min_content_height(min(wanted, window.limit))
+        window.resize(window.width, 1)
+
+    def _say_in_reader(self, window, words):
+        window.status.set_markup(_small_print(words))
+        window.status.set_visible(bool(words))
+
+    def _start_article(self, window, link, title, feed_text):
+        if not wants_article_page(link):
+            self._say_in_reader(window, '' if feed_text else 'The feed sends no text for this item.')
+        elif not self.online:
+            self._say_in_reader(window, 'Offline: only what the feed sent.')
+        else:
+            self._say_in_reader(window, 'Loading the article\u2026')
+            threading.Thread(target=self._load_article, args=(window, link, title, feed_text), daemon=True).start()
+
+    def _load_article(self, window, link, title, feed_text):
+        """In a thread of its own."""
+        try:
+            article = better_article(feed_text, without_headline(fetch_article(link), title))
+            problem = '' if article else ('The page gave no more text than the feed.' if feed_text
+                                          else 'The page gave no article text.')
+        except ArticleError as error:
+            article, problem = '', str(error)
+        GLib.idle_add(self._article_loaded, window, article, problem)
+
+    def _article_loaded(self, window, article, problem):
+        if window is self._reader:  # else it was closed, or shows another item by now
+            if article:
+                window.text.set_text(article)
+                window.text.show()
+            self._say_in_reader(window, problem)
+            self._fit_reader()
+        return False
+
+    def _load_news_picture(self, window, url):
+        """In a thread of its own."""
+        try:
+            pixbuf = news_picture(url, window.width - 2 * NEWS_MARGIN_PX)
+        except Exception as error:
+            _log(f'a news picture could not be had: {type(error).__name__}')
+            return
+        GLib.idle_add(self._news_picture_loaded, window, pixbuf)
+
+    def _news_picture_loaded(self, window, pixbuf):
+        if window is self._reader and pixbuf is not None:
+            window.picture.set_from_pixbuf(pixbuf)
+            window.picture.show()
+            self._fit_reader()
+        return False
+
+    def _reader_to_browser(self, item):
+        """As a left click on the row: the page is opened and the item leaves the list it is in."""
+        self.close_reader()
+        with self.lock:
+            saved = any(held.get('id') == item.get('id') for held in self.state.get('read_later', []))
+        if saved:
+            self.open_read_later(item.get('id'), item.get('link'))
+        else:
+            self._remove_unread(item.get('id'))
+            open_link(item.get('link'))
+            self.update_icon()
+            self.refresh_list()

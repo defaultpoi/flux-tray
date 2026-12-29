@@ -36,6 +36,8 @@ Chromium through Playwright and skip without it; `tools/check.sh` does not put P
 the browser's build goes with (1.63.0 with Chromium 1243): `uv pip install --python .venv/bin/python playwright==1.63.0` (look at the
 version of the system's one with `pip list | grep playwright`). A newer Playwright wants a newer browser build, which the sandbox cannot download.
 
+One test of `test_article` runs the real `trafilatura` and skips without it, as in CI: `uv pip install --python .venv/bin/python trafilatura`.
+
 Tests that need `mpv` skip when it is missing, so a run without it says "skipped",
 not "passed". A fix comes with a test that fails on the old code: run the test
 against the old code and watch it fail.

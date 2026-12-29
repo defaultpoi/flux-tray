@@ -15,7 +15,7 @@ from ..constants import CONFIG_FILE, OFFLINE_BANNER_TEXT, TIMER_HEIGHT_COUNTDOWN
 from ..desktop import edit_file_externally, is_fullscreen_active, run_launcher_command
 from ..links import open_link
 from ..playback import open_twitch_stream, open_youtube_stream
-from ..rules import group_unread_by_feed, item_detail_text, item_is_highlighted, item_summary
+from ..rules import group_unread_by_feed, item_is_highlighted
 from ..updates import format_change
 from .library import LibraryAccordion
 from .timer import TIMER_RESERVED_HEIGHT_PX, format_timer_countdown
@@ -305,6 +305,7 @@ class PopupMixin:
         self.scroller = scroller
         self.listbox = Gtk.ListBox()
         self.listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+        self._connect_reader(self.listbox)
         self.listbox.connect('row-activated', self.on_row_activated)
         self.listbox.connect('button-press-event', self.on_listbox_button_press)
 
@@ -328,6 +329,7 @@ class PopupMixin:
         list_events.connect('button-press-event', self.on_empty_area_button_press)
         list_events.add(list_content)
         scroller.add(list_events)
+        scroller.get_vadjustment().connect('value-changed', lambda *_: self._drop_news_hover())  # scrolled away
 
         content_overlay = Gtk.Overlay()
         content_overlay.add(scroller)
@@ -888,6 +890,7 @@ class PopupMixin:
             row.entry_id = entry['id']
             row.feed_url = entry.get('feed_url')  # so that its header can go with the last of its items
         row.link = entry['link']
+        row.news_item = entry  # what the window beside the popup shows (ui/reader.py)
 
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
         box.set_margin_start(3)
@@ -911,14 +914,7 @@ class PopupMixin:
             box.pack_start(live_label, False, False, 0)
 
         full_title = entry['title']
-        label, truncated = _title_label(full_title)
-        summary = item_summary(getattr(self, 'item_summaries', None), entry)
-        tooltip = '\n'.join(part for part in (full_title if truncated else '', summary, item_detail_text(entry)) if part)
-        if entry.get('live'):
-            tooltip = 'Updated since last check\n' + tooltip
-        if tooltip:
-            row.set_tooltip_text(tooltip)
-            label.set_tooltip_text(tooltip)
+        label, _truncated = _title_label(full_title)  # the whole title is in the window beside the popup
         if not saved and item_is_highlighted(entry, self._highlight_words):
             self._breaking_rows.append(row)
             self._apply_breaking_state()

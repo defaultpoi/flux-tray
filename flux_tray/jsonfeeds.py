@@ -73,6 +73,8 @@ def entries_from_payload(payload):
             entry['id'] = f'g1line:{str(number).strip()}'
         if _text(item.get('summary')):
             entry['summary'] = _text(item['summary'])
+        if is_web_url(_text(item.get('image_url'))):
+            entry['image'] = _text(item['image_url'])
         if _text(item.get('region')):
             entry['tags'] = [{'term': _text(item['region'])}]
         entries.append(entry)

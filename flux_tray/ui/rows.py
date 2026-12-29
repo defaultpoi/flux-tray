@@ -30,6 +30,26 @@ def media_accordion_height():
     return int(screen_height * 0.5)
 
 
+def screen_geometry():
+    """The primary monitor's rectangle."""
+    display = Gdk.Display.get_default()
+    return (display.get_primary_monitor() or display.get_monitor(0)).get_geometry()
+
+
+def place_beside(popup, window, height):
+    """Moves `window` to the left of the popup (towards the centre of the screen), its top level with the popup's and
+    `height` pixels of it on the screen. Returns the popup's width, which is the window's."""
+    main_x, main_y = popup.get_position()
+    width = popup.get_size()[0]
+    geo = screen_geometry()
+    x = max(main_x - width - 12, geo.x)  # 12 px from the popup
+    y = max(main_y, geo.y)
+    if y + height > geo.y + geo.height:
+        y = geo.y + geo.height - height
+    window.move(x, y)
+    return width
+
+
 def describe_media_error(error):
     """A source's failure as one line for its row: a driver's own message as it is
     (a ValueError, or no driver), anything else with the kind of error."""

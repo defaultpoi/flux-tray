@@ -175,6 +175,7 @@ class TestFeedMuteRules(TmpConfigCase):
                 self.lock = rt.threading.Lock()
                 self.state = {'seen': {}, 'unread': [], 'last_checked': {}}
                 self.feed_validators = {}
+                self.item_summaries, self.item_images = {}, {}
                 self.on_new_items = mock.Mock()
                 self.note_request_failure = mock.Mock()
         stub = Stub()
@@ -209,6 +210,7 @@ class TestFeedMuteRules(TmpConfigCase):
             self.lock = rt.threading.Lock()
             self.state = {'seen': {}, 'unread': [], 'last_checked': {}}
             self.feed_validators = {}
+            self.item_summaries, self.item_images = {}, {}
             self.on_new_items = mock.Mock()
             self.note_request_failure = mock.Mock()
             self._read_later_changed = mock.Mock()
@@ -286,6 +288,7 @@ class TestFeedMuteRules(TmpConfigCase):
                 self.lock = rt.threading.Lock()
                 self.state = {'seen': {}, 'unread': [], 'last_checked': {}}
                 self.feed_validators = {}
+                self.item_summaries, self.item_images = {}, {}
                 self.on_new_items = mock.Mock()
                 self.note_request_failure = mock.Mock()
         stub = Stub()

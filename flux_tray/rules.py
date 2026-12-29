@@ -179,7 +179,7 @@ def count_feed_terms(entries):
 
 
 def item_detail_text(item):
-    """The category / author lines shown in a news item's tooltip ('' if the
+    """The category / author lines of a news item, shown in the window beside the popup ('' if the
     item has none stored)."""
     lines = []
     tags = [t for t in item.get('tags') or [] if isinstance(t, str)]
@@ -191,8 +191,8 @@ def item_detail_text(item):
 
 
 def item_summary(summaries, item):
-    """The summary a feed gave for `item` at its last read ('' if it gave none): `summaries` is
-    {feed url: {item id: text}}, which is kept in memory and not in state.json."""
+    """What a feed gave for `item` when it last listed it ('' if nothing): `summaries` is {feed url: {item id: text}},
+    its text or its picture's address, kept in memory and not in state.json."""
     text = ((summaries or {}).get(item.get('feed_url')) or {}).get(item.get('id'))
     return text if isinstance(text, str) else ''
 

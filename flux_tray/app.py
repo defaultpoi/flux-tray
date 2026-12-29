@@ -29,18 +29,20 @@ from .ui.live import LiveMixin
 from .ui.music import MusicMixin
 from .ui.podcasts import PodcastsMixin
 from .ui.popup import PopupMixin, WINDOW_WIDTH
+from .ui.reader import ReaderMixin
 from .ui.timer import TimerMixin
 from .ui.updates import UpdatesMixin
 from .ui.weather import WeatherMixin
 
 
-class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin, MusicMixin, PodcastsMixin, PopupMixin, TimerMixin,
-               UpdatesMixin, WeatherMixin):
+class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin, MusicMixin, PodcastsMixin, PopupMixin, ReaderMixin,
+               TimerMixin, UpdatesMixin, WeatherMixin):
     def __init__(self):
         ensure_config()
         self.state = load_state()
         self.lock = threading.Lock()
-        self.item_summaries = {}  # feed url -> {item id: summary} for the feeds that give one (g1line), in memory only
+        self.item_summaries = {}  # feed url -> {item id: the feed's text}, in memory only
+        self.item_images = {}  # feed url -> {item id: picture address}, in memory only
         self.feed_validators = {}  # feed url -> (etag/modified to ask with, entry ids) of its last read, in memory only
         self._check_lock = threading.Lock()  # guards overlapping feed-check cycles only
         self._xbps_lock = threading.Lock()   # guards xbps db access (scans + installs), separately

@@ -472,7 +472,6 @@
                       "markup": true,
                       "sensitive": true,
                       "text": "<span foreground=\"#000000\"><b>Harbour reopens after the storm</b></span>",
-                      "tooltip": "Categories: World\nAuthor: A. Writer",
                       "type": "Label",
                       "visible": true,
                       "wrap": false,
@@ -492,7 +491,6 @@
                   ],
                   "selectable": true,
                   "sensitive": true,
-                  "tooltip": "Categories: World\nAuthor: A. Writer",
                   "type": "ListBoxRow",
                   "visible": true
                  },
@@ -529,7 +527,6 @@
                       "markup": true,
                       "sensitive": true,
                       "text": "<span foreground=\"#000000\"><b>A much longer headline that goes on and on to show how the …</b></span>",
-                      "tooltip": "A much longer headline that goes on and on to show how the popup shortens a title when it does not fit the line any more",
                       "type": "Label",
                       "visible": true,
                       "wrap": false,
@@ -549,7 +546,6 @@
                   ],
                   "selectable": true,
                   "sensitive": true,
-                  "tooltip": "A much longer headline that goes on and on to show how the popup shortens a title when it does not fit the line any more",
                   "type": "ListBoxRow",
                   "visible": true
                  },

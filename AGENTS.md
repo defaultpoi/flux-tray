@@ -13,7 +13,8 @@ The history is `git log`; per-change evidence older than 2026-11-27 is in [docs/
    `git clone https://github.com/defaultpoi/flux-tray.git`, and later `H="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"; git -c http.extraheader="$H" push origin HEAD:main`
 2. **The clone.** `git config user.name defaultpoi; git config user.email defaultpoi@users.noreply.github.com; git config core.hooksPath .githooks`
    (the hook refuses a push that would drop commits from origin).
-3. **Baseline.** `tools/check.sh` (the first run makes `.venv`; the system libraries are in [docs/WORKFLOW.md](docs/WORKFLOW.md)). Know it is green before you change anything.
+3. **Baseline.** Do not run the whole suite before changing anything: only this assistant commits, and it pushes green (the owner, 2026-12-29).
+   `tools/check.sh setup` makes `.venv`; the system libraries are in [docs/WORKFLOW.md](docs/WORKFLOW.md).
 4. **Before every push.** `git fetch`, then `git log HEAD..origin/main` must be empty; if not, stop and tell the owner. Never force-push.
    After the push, run `tools/ci.py` with the token in `GITHUB_TOKEN` (WORKFLOW.md, "CI, read from outside"); do not report green before it says passed.
 
@@ -46,6 +47,7 @@ A task is a line from the owner: a bug or a feature. Answer a question before do
 | A site provider (what a title or episode resolves to) | `addons/providers/`: `fsonline_one.py` (asked first) and `sitefilme_com.py` (films only, after it; a leading `_` in a name stops a plugin loading). The contract is in README, "Providers" (a `resolve` may also ask for a browser window: `flux_tray/browsercatch.py`, `ui/following.py`'s `_library_files_from_browser`, docs/BROWSER-STREAM-PLAN.md). The sites are out of the sandbox's reach |
 | Popup, rows, what keeps it open or closes it | `ui/popup.py` (`refresh_list`, `show_popup`), `tests/test_ui_popup.py`, `tests/golden/` (CONTRIBUTING.md says how to regenerate) |
 | News feeds, mute and read-later rules | `ui/feeds.py`, `rules.py`, `state.py` (`state.json`) |
+| The window beside the popup for news (hover, middle click, full article) | `ui/reader.py`, `article.py` |
 | Weather, alerts, the tray icon | `weather.py`, `ui/weather.py`, `ui/icon.py` |
 | Live channels, mpv | `live.py`, `ui/live.py`, `playback.py`, `hls.py` |
 | Timer and schedule; package updates | `schedule.py`, `ui/timer.py`; `updates.py`, `ui/updates.py` |

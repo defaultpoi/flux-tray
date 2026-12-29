@@ -210,45 +210,35 @@ class TestBreakingPulse(unittest.TestCase):
         self.assertIn('row.breaking-on { background:', rt.POPUP_CSS)
 
 
-class TestItemTooltipDetails(unittest.TestCase):
-    def tooltip(self, entry, summaries=None):
+class TestANewsRowHasNoTooltip(unittest.TestCase):
+    """What a tooltip said of a news item is in the window beside the popup (ui/reader.py)."""
+
+    def build(self, entry, saved=False):
         stub = TestBreakingPulse.Stub()
-        stub.item_summaries = summaries
         row = mock.MagicMock()
         with mock.patch.object(rt.Gtk, 'ListBoxRow', return_value=row), mock.patch.object(rt.Gtk, 'Box'), \
-                mock.patch.object(rt.Gtk, 'Button'), mock.patch.object(rt.Gtk, 'Image'), mock.patch.object(rt.Gtk, 'Label'), \
+                mock.patch.object(rt.Gtk, 'Button'), mock.patch.object(rt.Gtk, 'Image'), mock.patch.object(rt.Gtk, 'Label') as label, \
                 mock.patch.object(rt.GLib, 'markup_escape_text', side_effect=lambda x: x):
-            stub.build_row(entry)
-        return row.set_tooltip_text.call_args[0][0] if row.set_tooltip_text.called else None
+            stub.build_row(entry, saved=saved)
+        return row, label.return_value
 
-    def test_categories_and_author_are_in_the_tooltip(self):
-        self.assertEqual(self.tooltip({'id': '1', 'link': 'l', 'title': 'Short', 'tags': ['a', 'b'], 'author': 'X'}),
-                         'Categories: a, b\nAuthor: X')
+    def test_a_long_title_with_categories_sets_no_tooltip(self):
+        row, label = self.build({'id': '1', 'link': 'l', 'title': 'x' * (rt.MAX_TITLE_LEN + 20), 'tags': ['a'], 'live': True})
+        row.set_tooltip_text.assert_not_called()
+        label.set_tooltip_text.assert_not_called()
 
-    def test_a_long_title_comes_first(self):
-        long_title = 'x' * (rt.MAX_TITLE_LEN + 20)
-        text = self.tooltip({'id': '1', 'link': 'l', 'title': long_title, 'tags': ['a']})
-        self.assertEqual(text, long_title + '\nCategories: a')
+    def test_the_row_carries_its_item_for_the_window(self):
+        entry = {'id': '1', 'link': 'l', 'title': 'Short'}
+        for saved in (False, True):
+            self.assertIs(self.build(entry, saved=saved)[0].news_item, entry)
 
-    def test_no_tooltip_for_a_short_title_without_details(self):
-        self.assertIsNone(self.tooltip({'id': '1', 'link': 'l', 'title': 'Short'}))
 
-    SUMMARIES = {'feed': {'1': 'What it is about.'}}
-
-    def test_the_summary_a_feed_gave_is_in_the_tooltip_before_the_categories(self):
-        self.assertEqual(self.tooltip({'id': '1', 'link': 'l', 'title': 'Short', 'feed_url': 'feed', 'tags': ['a']}, self.SUMMARIES),
-                         'What it is about.\nCategories: a')
-
-    def test_a_trimmed_title_comes_first_then_the_summary(self):
-        long_title = 'x' * (rt.MAX_TITLE_LEN + 20)
-        self.assertEqual(self.tooltip({'id': '1', 'link': 'l', 'title': long_title, 'feed_url': 'feed'}, self.SUMMARIES),
-                         long_title + '\nWhat it is about.')
-
-    def test_a_short_title_is_not_repeated_in_the_tooltip(self):
-        self.assertNotIn('Short', self.tooltip({'id': '1', 'link': 'l', 'title': 'Short', 'feed_url': 'feed'}, self.SUMMARIES))
-
-    def test_an_item_of_another_feed_gets_no_summary(self):
-        self.assertIsNone(self.tooltip({'id': '1', 'link': 'l', 'title': 'Short', 'feed_url': 'other'}, self.SUMMARIES))
+class TestTheNewsListAsksForItsWindow(unittest.TestCase):
+    def test_the_list_is_connected_to_the_reader(self):
+        app = with_real_popup_builders(mock.MagicMock())
+        with mock.patch.object(rt, 'Gtk', mock.MagicMock()), mock.patch.object(rt, 'Gdk', mock.MagicMock()):
+            rt.FluxTray._build_list_overlay(app)
+        app._connect_reader.assert_called_once_with(app.listbox)
 
 
 POPUP_BUILDERS = ('_new_popup_window', '_add_weather_bar', '_add_offline_banner', '_add_schedule_warning',

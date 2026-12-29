@@ -5,6 +5,7 @@ import threading
 import time as time_module
 
 from ..gi_env import GLib, Gdk, Gtk, Pango
+from ..article import entry_previews
 from ..config import load_feeds, load_mute_filters
 from ..desktop import is_mpv_fullscreen, play_notification_sound
 from ..jsonfeeds import fetch_json_feed, is_json_feed
@@ -73,7 +74,7 @@ class FeedsMixin:
         feed_mute_rules = load_feed_mute_rules()
         feed_later_rules = load_feed_readlater_rules()
         newly_seen_ids, new_items, later_items, feed_links = set(), [], [], {}
-        summaries = {}  # feed url -> {item id: summary} of the feeds that give one; kept in memory only
+        texts, pictures = {}, {}  # feed url -> {item id: text or picture address}, for the window beside the popup
         read = {}  # url -> (what to ask with next time, the ids listed), kept once the state is saved
         due = feeds_due(feeds, last_checked, now, force)
         if not due:
@@ -92,9 +93,8 @@ class FeedsMixin:
             site_link = (getattr(parsed, 'feed', None) or {}).get('link')
             if isinstance(site_link, str) and site_link:
                 feed_links[url] = site_link
-            if is_json_feed(url):  # the hover text of its rows: every entry of this read, seen or not
-                summaries[url] = {entry_id(e, url): e['summary'] for e in parsed.entries if e.get('summary')}
             if parsed.entries:
+                texts[url], pictures[url] = entry_previews(parsed.entries, url)  # every entry of this read, seen or not
                 asking = {name: getattr(parsed, name) for name in ('etag', 'modified') if getattr(parsed, name, None)}
                 read[url] = (asking, {entry_id(e, url) for e in parsed.entries})
             elif previous:  # not changed (304, or the status of a redirect before it): what it listed is still listed
@@ -113,8 +113,11 @@ class FeedsMixin:
                 self.state, now, newly_seen_ids, last_checked, feed_links, new_items, later_items)
             save_state(self.state)
             self.feed_validators.update(read)
-            if summaries:
-                self.item_summaries.update(summaries)
+            # an item still unread or saved keeps its text after its feed stops listing it
+            held = {item.get('id') for name in ('unread', 'read_later') for item in self.state.get(name, [])}
+            for kept, found in ((self.item_summaries, texts), (self.item_images, pictures)):
+                for url, by_id in found.items():
+                    kept[url] = {**{i: v for i, v in kept.get(url, {}).items() if i in held}, **by_id}
         if new_items:
             # a live update (an entry that was edited) sounds twice; one that was not really added does not count
             if any(item.get('live') for item in new_items):

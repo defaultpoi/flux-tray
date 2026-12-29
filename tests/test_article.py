@@ -1,0 +1,167 @@
+"""article.py: what a feed sends of an item, which pages are downloaded, the download, and the process that reads the
+article out of a page."""
+import gzip
+import http.server
+import importlib.util
+import os
+import shutil
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+from facade import rt
+
+
+class TestWhatTheFeedSends(unittest.TestCase):
+    def test_the_longer_of_content_and_summary_a_line_per_block(self):
+        entry = {'summary': '<p>Teaser.</p>',
+                 'content': [{'value': '<p>First   one.</p><script>no()</script><p>Second<br>line &amp; more.</p>'}]}
+        self.assertEqual(rt.entry_preview(entry)[0], 'First one.\n\nSecond\nline & more.')
+
+    def test_preformatted_lines_stay(self):  # a commit message, as GitHub's feed sends it
+        entry = {'content': [{'value': '<pre>lib: require ./\n\nReported-By: T</pre>'}]}
+        self.assertEqual(rt.entry_preview(entry)[0], 'lib: require ./\n\nReported-By: T')
+
+    def test_plain_text_and_nothing(self):
+        self.assertEqual(rt.entry_preview({'summary': 'Rezumat: a < b.'}), ('Rezumat: a < b.', ''))
+        self.assertEqual(rt.entry_preview({}), ('', ''))
+
+    def test_the_picture_of_g1line_the_feed_s_media_then_the_text(self):
+        img = {'summary': '<img src="https://a.example/in-text.jpg">'}
+        media = {'media_content': [{'url': 'https://a.example/media.jpg'}], **img}
+        self.assertEqual(rt.entry_preview(img)[1], 'https://a.example/in-text.jpg')
+        self.assertEqual(rt.entry_preview(media)[1], 'https://a.example/media.jpg')
+        self.assertEqual(rt.entry_preview({'image': 'https://a.example/g1.jpg', **media})[1], 'https://a.example/g1.jpg')
+        enclosure = {'enclosures': [{'href': 'https://a.example/a.mp3', 'type': 'audio/mpeg'},
+                                    {'href': 'https://a.example/e.jpg', 'type': 'image/jpeg'}]}
+        self.assertEqual(rt.entry_preview(enclosure)[1], 'https://a.example/e.jpg')
+
+    def test_no_avatar_no_tracking_pixel_no_video_no_local_address(self):
+        for entry in ({'media_thumbnail': [{'url': 'https://a.example/u.png', 'width': '30', 'height': '30'}]},
+                      {'summary': '<img src="https://a.example/p.gif" width="1" height="1">'},
+                      {'media_content': [{'url': 'https://a.example/v.mp4', 'medium': 'video'}]},
+                      {'summary': '<img src="file:///etc/x.png">'}):
+            self.assertEqual(rt.entry_preview(entry)[1], '', entry)
+
+    def test_one_read_is_keyed_by_item_id(self):
+        entries = [{'link': 'https://a.example/1', 'summary': 'One'}, {'link': 'https://a.example/2'}]
+        self.assertEqual(rt.entry_previews(entries, 'feed'), ({rt.entry_id(entries[0], 'feed'): 'One'}, {}))
+
+
+class TestWhichPagesAreDownloaded(unittest.TestCase):
+    def test_articles(self):
+        for link in ('https://news.example.com/2026/a-story', 'https://news.example.com/?p=7', 'http://a.example/index.php?id=2'):
+            self.assertTrue(rt.wants_article_page(link), link)
+
+    def test_not_a_front_page_nor_a_site_whose_feed_is_the_text_nor_no_address(self):
+        for link in ('https://g1line.ro/index.php', 'https://a.example', 'https://a.example/', 'file:///etc/passwd', '',
+                     None, 'https://github.com/o/r/commit/abc', 'https://www.reddit.com/r/x/comments/1/t/'):
+            self.assertFalse(rt.wants_article_page(link), link)
+
+    def test_the_page_must_give_more_than_the_feed_did(self):
+        long = 'x' * (rt.MIN_ARTICLE_CHARS + 1)
+        self.assertEqual(rt.better_article('teaser', long), long)
+        self.assertEqual(rt.better_article(long + 'y', long), '')
+        self.assertEqual(rt.better_article('', 'Accept our cookies.'), '')
+
+
+class TestTheHeadlineOfThePage(unittest.TestCase):
+    def test_a_first_line_that_is_the_title_again_goes(self):
+        article = 'Harbour reopens after the storm\n\nText.'
+        for title in ('Harbour reopens after the storm', 'Local: HARBOUR REOPENS after the storm'):
+            self.assertEqual(rt.without_headline(article, title), 'Text.')
+
+    def test_any_other_first_line_stays(self):
+        for article in ('The first ferries left at nine.\n\nText.', 'Harbour\n\nText.', 'Harbour reopens after the storm'):
+            self.assertEqual(rt.without_headline(article, 'Harbour reopens after the storm'), article)
+
+
+class Pages(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b'<html>' + b'a' * 100
+        self.send_response(404 if self.path == '/gone' else 200)
+        if self.path == '/gzip':
+            self.send_header('Content-Encoding', 'gzip')
+            body = gzip.compress(body)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+class TestDownloadingAPage(unittest.TestCase):
+    """Against a real server on this machine."""
+
+    def setUp(self):
+        server = http.server.HTTPServer(('127.0.0.1', 0), Pages)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.base = f'http://127.0.0.1:{server.server_address[1]}'
+
+    def test_it_is_cut_at_the_limit_and_an_unasked_gzip_is_opened(self):
+        self.assertEqual(rt.download_bytes(self.base + '/a', 10), b'<html>aaaa')
+        self.assertEqual(rt.download_bytes(self.base + '/gzip', 1000), b'<html>' + b'a' * 100)
+
+    def test_an_address_with_letters_that_are_not_ascii(self):
+        self.assertTrue(rt.download_bytes(self.base + '/\u0219tire', 1000))
+
+    def test_a_failed_request_says_why_and_starts_a_connection_check(self):
+        with mock.patch.object(rt, 'request_failed') as failed, self.assertRaisesRegex(rt.ArticleError, 'HTTP 404'):
+            rt.download_bytes(self.base + '/gone', 1000)
+        failed.assert_called_once_with()
+
+    def test_nothing_but_a_web_address_is_opened(self):
+        with self.assertRaises(rt.ArticleError):
+            rt.download_bytes('file:///etc/hostname', 1000)
+
+
+class TestReadingTheArticleInAChildProcess(unittest.TestCase):
+    """A real child process; `trafilatura` is a stand-in on PYTHONPATH, so this runs where it is not installed."""
+
+    def extract(self, module, page=b'<html></html>'):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        with open(os.path.join(folder, 'trafilatura.py'), 'w') as handle:
+            handle.write(module)
+        with mock.patch.dict(os.environ, {'PYTHONPATH': folder}), mock.patch.object(rt, 'VENV_PYTHON', folder + '/none'):
+            return rt.extract_article(page)
+
+    def test_its_paragraphs_come_back_and_comments_are_not_asked_for(self):
+        module = ('def extract(page, include_comments=True):\n'
+                  '    return f"{page.decode()}\\n \\nDou\\u0103 {include_comments}"\n')
+        self.assertEqual(self.extract(module, b'Unu'), 'Unu\n\nDou\u0103 False')
+
+    def test_nothing_found(self):
+        self.assertEqual(self.extract('def extract(page, include_comments=True):\n    return None\n'), '')
+
+    def test_not_installed(self):
+        with self.assertRaisesRegex(rt.ArticleError, 'needs trafilatura'):
+            self.extract('raise ImportError("no")\n')
+
+    def test_it_crashed(self):
+        with mock.patch.object(rt, '_log') as log, self.assertRaisesRegex(rt.ArticleError, 'could not be read'):
+            self.extract('def extract(page, include_comments=True):\n    raise ValueError("bad page")\n')
+        self.assertIn('bad page', log.call_args[0][0])
+
+    def test_the_venv_of_the_readme_is_the_python_used_when_it_is_there(self):
+        with mock.patch.object(rt, 'VENV_PYTHON', '/bin/true'), mock.patch.object(rt.subprocess, 'run') as run:
+            run.return_value = mock.Mock(returncode=0, stdout=b'')
+            rt.extract_article(b'')
+        self.assertEqual(run.call_args[0][0][0], '/bin/true')
+
+    @unittest.skipUnless(importlib.util.find_spec('trafilatura'), 'trafilatura is not installed')
+    def test_the_real_trafilatura(self):
+        story = ''.join(f'<p>Paragraph {n} of the story says something about the river and the town.</p>' for n in range(8))
+        page = f'<html><body><nav><a href="/">Home</a></nav><article><h1>River</h1>{story}</article></body></html>'
+        with mock.patch.object(rt, 'VENV_PYTHON', '/nonexistent'):
+            text = rt.extract_article(page.encode())
+        self.assertIn('Paragraph 0 of the story', text)
+        self.assertIn('Paragraph 7 of the story', text)
+        self.assertNotIn('Home', text)
+
+
+if __name__ == '__main__':
+    unittest.main()

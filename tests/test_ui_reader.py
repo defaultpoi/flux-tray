@@ -1,0 +1,249 @@
+"""ui/reader.py: the window beside the popup for a news row. Real GTK widgets; the pointer events are made here, and the
+real run under xdotool is where real ones were sent."""
+import time
+import types
+import unittest
+from unittest import mock
+
+from facade import rt
+
+REAL_GTK = unittest.skipIf(isinstance(rt.Gtk, mock.Mock), 'needs the real GTK bindings')
+FEED = 'https://a.example/feed'
+LONG = 'A whole article. ' * 40
+
+
+class App:
+    """The reader's methods on a real popup with a real list; the rest of the app is mocks."""
+
+    def __init__(self, items, texts=None, online=True):
+        for name in dir(rt.ReaderMixin):
+            if not name.startswith('__'):
+                value = rt.ReaderMixin.__dict__[name]
+                setattr(self, name, value.__func__ if isinstance(value, staticmethod) else
+                        types.MethodType(value, self) if callable(value) else value)
+        self.online = online
+        self.lock = rt.threading.Lock()
+        self.state = {'read_later': []}
+        self.item_summaries = {FEED: texts or {}}
+        self.item_images = {}
+        for name in ('open_read_later', '_remove_unread', 'update_icon', 'refresh_list'):
+            setattr(self, name, mock.Mock())
+        self.popup = rt.Gtk.Window(type=rt.Gtk.WindowType.POPUP)
+        self.listbox = rt.Gtk.ListBox()
+        self._connect_reader(self.listbox)
+        for item in items:
+            row = rt.Gtk.ListBoxRow()
+            label = rt.Gtk.Label(label=item['title'])
+            label.set_size_request(300, 24)
+            row.add(label)
+            row.news_item = item
+            self.listbox.add(row)
+        self.popup.add(self.listbox)
+        self.popup.move(500, 50)
+        self.popup.show_all()
+        pump()
+
+    def rows(self):
+        return self.listbox.get_children()
+
+    def _event(self, index, **more):
+        allocation = self.rows()[index].get_allocation()
+        return types.SimpleNamespace(x=5, y=allocation.y + allocation.height // 2, **more)
+
+    def point_at(self, index):
+        with mock.patch.object(rt.Gtk, 'get_event_widget', return_value=self.listbox):
+            self._on_news_motion(self.listbox, self._event(index))
+
+    def click(self, index, button=2):
+        event = self._event(index, button=button, type=rt.Gdk.EventType.BUTTON_PRESS)
+        with mock.patch.object(rt.Gtk, 'get_event_widget', return_value=self.listbox):
+            return self._on_news_button(self.listbox, event)
+
+    def leave(self):
+        self._on_news_leave(self.listbox, types.SimpleNamespace(detail=rt.Gdk.NotifyType.NONLINEAR))
+
+    def said(self):
+        """Every visible label and button of the window, joined."""
+        found = []
+
+        def walk(widget):
+            if not widget.get_visible():
+                return
+            if isinstance(widget, rt.Gtk.Label):
+                found.append(widget.get_text())
+            elif isinstance(widget, rt.Gtk.Container):
+                for child in widget.get_children():
+                    walk(child)
+        walk(self._reader)
+        return '\n'.join(found)
+
+
+def pump(until=None, seconds=0.1):
+    """Runs GTK for `seconds`, or until `until` answers (within 3 seconds)."""
+    end = time.monotonic() + (3.0 if until else seconds)
+    while time.monotonic() < end:
+        while rt.Gtk.events_pending():
+            rt.Gtk.main_iteration_do(False)
+        if until and until():
+            return
+        time.sleep(0.005)
+    if until:
+        raise AssertionError('timed out')
+
+
+def item(number, title=None, **more):
+    return {'id': str(number), 'title': title or f'Story {number}', 'link': f'https://a.example/{number}',
+            'feed_url': FEED, **more}
+
+
+@REAL_GTK
+class TestWhatAPointerAndAMiddleClickDo(unittest.TestCase):
+    def app(self, items=None, texts=None, **kwargs):
+        app = App(items or [item(1, tags=['World']), item(2), item(3)], texts={'1': 'First teaser.', '2': 'Second teaser.'}
+                  if texts is None else texts, **kwargs)
+        self.addCleanup(app.popup.destroy)
+        self.addCleanup(app.close_reader)
+        patches = [mock.patch.object(rt, 'NEWS_HOVER_DELAY_MS', 20), mock.patch.object(rt, 'fetch_article', return_value=LONG)]
+        self.fetch = [p.start() for p in patches][1]
+        for patch in patches:
+            self.addCleanup(patch.stop)
+        return app
+
+    def test_over_a_widget_inside_a_row_the_row_is_still_that_one(self):
+        app = self.app()
+        inside = app.rows()[1].get_child()  # its events carry positions in itself, near 0, 0
+        with mock.patch.object(rt.Gtk, 'get_event_widget', return_value=inside):
+            self.assertIs(app._news_row_at(app.listbox, types.SimpleNamespace(x=1, y=1)), app.rows()[1])
+
+    def test_a_resting_pointer_shows_the_window_and_leaving_takes_it_away(self):
+        app = self.app()
+        app.point_at(0)
+        self.assertIsNone(app._reader)  # not at once: the pointer may be on its way down the list
+        pump(lambda: app._reader)
+        for words in ('Story 1', 'First teaser.', 'Categories: World'):
+            self.assertIn(words, app.said())
+        self.assertIsNone(app._reader.bar)
+        app.leave()
+        self.assertIsNone(app._reader)
+        self.fetch.assert_not_called()  # a hover downloads no page
+
+    def test_passing_over_a_row_opens_only_the_one_the_pointer_stops_on(self):
+        app = self.app()
+        app.point_at(0)
+        app.point_at(1)
+        pump(lambda: app._reader)
+        self.assertIn('Second teaser.', app.said())
+
+    def test_a_row_with_nothing_more_to_show_opens_on_a_middle_click_only(self):
+        app = self.app()
+        app.point_at(2)
+        pump(seconds=0.2)
+        self.assertIsNone(app._reader)
+        self.assertTrue(app.click(2))
+        self.assertIn('Story 3', app.said())
+
+    def test_a_pinned_window_stays_until_the_same_row_is_middle_clicked_again(self):
+        app = self.app()
+        app.click(0)
+        app.leave()
+        app.point_at(1)
+        pump()
+        self.assertIn('Story 1', app.said())
+        app.click(1)  # another row takes its place
+        self.assertIn('Story 2', app.said())
+        app.click(1)
+        self.assertIsNone(app._reader)
+
+    def test_a_middle_click_while_a_hover_is_waited_for_is_not_undone_by_it(self):
+        app = self.app()
+        app.point_at(1)
+        app.click(0)
+        pump(seconds=0.2)
+        self.assertTrue(app._reader_pinned)
+        self.assertIn('Story 1', app.said())
+
+    def test_other_buttons_close_the_hover_and_go_on_to_the_list(self):
+        app = self.app()
+        app.point_at(0)
+        pump(lambda: app._reader)
+        self.assertFalse(app.click(0, button=3))
+        self.assertIsNone(app._reader)
+
+    def test_a_row_taken_away_takes_its_hover_and_a_closed_popup_takes_the_pinned_window(self):
+        app = self.app()
+        app.point_at(0)
+        pump(lambda: app._reader)
+        app.listbox.remove(app.rows()[0])
+        self.assertIsNone(app._reader)
+        app.click(0)
+        app.popup.hide()
+        pump()
+        self.assertIsNone(app._reader)
+
+    def test_a_pinned_window_shows_the_article_of_the_page(self):
+        app = self.app()
+        app.click(0)
+        pump(lambda: 'A whole article.' in app.said())
+        self.assertNotIn('First teaser.', app.said())
+        self.assertNotIn('Loading', app.said())
+        self.fetch.assert_called_once_with('https://a.example/1')
+
+    def test_a_long_article_scrolls_inside_the_screen(self):
+        app = self.app()
+        self.fetch.return_value = LONG * 40
+        app.click(0)
+        pump(lambda: 'A whole article.' in app.said())
+        pump()
+        adjustment = app._reader.scroller.get_vadjustment()
+        self.assertGreater(adjustment.get_upper(), adjustment.get_page_size())
+        self.assertLessEqual(app._reader.get_size()[1], rt.screen_geometry().height)
+
+    def test_a_page_that_gives_less_or_nothing_leaves_the_feed_s_text_and_says_so(self):
+        app = self.app()
+        for answer, words in (('Cookies.', 'no more text than the feed'), (rt.ArticleError('The page could not be loaded: HTTP 403.'), 'HTTP 403')):
+            self.fetch.side_effect = [answer]
+            app.click(0)
+            pump(lambda: words in app.said())
+            self.assertIn('First teaser.', app.said())
+            app.click(0)
+
+    def test_no_page_is_downloaded_offline_or_for_a_github_commit(self):
+        app = self.app(items=[item(1, link='https://github.com/o/r/commit/a')], texts={'1': 'fix: a thing'})
+        app.click(0)
+        self.assertIn('fix: a thing', app.said())
+        self.assertNotIn('Loading', app.said())
+        offline = self.app(online=False)
+        offline.click(0)
+        self.assertIn('Offline', offline.said())
+        pump()
+        self.fetch.assert_not_called()
+
+    def test_an_answer_for_a_window_that_is_gone_is_dropped(self):
+        app = self.app()
+        app.click(0)
+        old = app._reader
+        app.click(1)
+        app._article_loaded(old, 'Text of the first page.', '')
+        self.assertNotIn('Text of the first page.', app.said())
+
+    def test_open_in_browser_is_a_click_on_the_row(self):
+        app = self.app()
+        app.click(0)
+        with mock.patch.object(rt, 'open_link') as opened:
+            app._reader.bar.get_children()[0].clicked()
+        opened.assert_called_once_with('https://a.example/1')
+        app._remove_unread.assert_called_once_with('1')
+        app.refresh_list.assert_called_once_with()
+        self.assertIsNone(app._reader)
+
+    def test_open_in_browser_on_a_saved_item_takes_it_off_read_later(self):
+        app = self.app()
+        app.state['read_later'] = [item(1)]
+        app.click(0)
+        app._reader.bar.get_children()[0].clicked()
+        app.open_read_later.assert_called_once_with('1', 'https://a.example/1')
+        app._remove_unread.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()

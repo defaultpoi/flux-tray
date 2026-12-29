@@ -17,6 +17,10 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 Streams:
 - [found] A stream with several subtitles, or with several headers besides Referer and User-Agent, gets only the last of each: `mpv_stream_options` gives one `sub-files-append` (`http-header-fields-append`) each and mpv keeps the last of two options with one name (seen with two subtitles on 0.42, 2026-12-24).
 
+Popup:
+- [found] A right click on a news row's save button opens the first feed's menu instead of marking that row read: `on_listbox_button_press` takes the position in the button's window for the list's (seen under Xvfb, 2026-12-29; `ReaderMixin._news_row_at` translates it).
+- [found] A rebuild of the list (a new item, a finished library check) takes away the news hover window until the pointer moves again.
+
 Tests:
 - [found] A real mpv in `TestAStreamPlaylistInARealMpv` gave no reply to `get_property` for over 3 s in one full run of seven (2026-12-24) and none of 100 runs of the test alone, half on a loaded CPU. The cause is not known; the test's read now waits 10 s. If it times out again, start that mpv with `--log-file` and keep the log.
 - [found] `test_the_watcher_follows_mpv_to_the_next_entry_and_mpv_is_quit_when_that_one_ends` (real mpv) reported nothing within 25 s in one full run (2026-12-24); the next full run and 31 runs of the test alone passed. The cause is not known.

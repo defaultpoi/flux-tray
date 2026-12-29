@@ -18,6 +18,7 @@ class TestFeedCheckRobustness(TmpConfigCase):
             self.lock = rt.threading.Lock()
             self.state = {'seen': {}, 'unread': [], 'last_checked': {}}
             self.feed_validators = {}
+            self.item_summaries, self.item_images = {}, {}
             self.on_new_items = mock.Mock()
             self.note_request_failure = mock.Mock()
 
@@ -145,6 +146,7 @@ class TestG1lineFeed(TmpConfigCase):
             self.lock = rt.threading.Lock()
             self.state = {'seen': {}, 'unread': [], 'last_checked': {}}
             self.feed_validators = {}
+            self.item_summaries, self.item_images = {}, {}
             self.item_summaries = {}
             self.on_new_items = mock.Mock()
             self.note_request_failure = mock.Mock()
@@ -212,6 +214,26 @@ class TestG1lineFeed(TmpConfigCase):
         self.assertEqual([i['title'] for i in stub.state['unread']][0], 'BBC: Third')
         self.assertEqual(len(stub.state['unread']), 3)
 
+    def test_an_item_still_unread_keeps_its_text_when_the_feed_no_longer_lists_it(self):
+        stub = self.Stub()
+        self.check(stub)
+        stub.state['unread'] = [i for i in stub.state['unread'] if i['title'] == 'AP: First']  # the other was read
+        self.check(stub, rt.entries_from_payload({'items': [{'id': 3, 'source': 'BBC', 'title': 'Third', 'summary': 'New.'}]}))
+        self.assertEqual(sorted(stub.item_summaries[self.URL].values()), ['About the first.', 'New.'])
+
+    def test_an_rss_feed_s_text_and_picture_are_kept_too(self):
+        stub = self.Stub()
+        url = 'https://a.example/feed'
+        self.conf(f'[feeds]\n{url}\n')
+        entry = {'title': 'T', 'link': 'https://a.example/1', 'summary': '<p>Words.</p><img src="https://a.example/1.jpg">'}
+        parsed = mock.Mock(bozo=False, entries=[entry])
+        with mock.patch.object(rt.feedparser, 'parse', return_value=parsed), \
+                mock.patch.object(rt, 'save_state'), mock.patch.object(rt.GLib, 'idle_add'):
+            stub.check_feeds(force=True)
+        stored = stub.state['unread'][0]
+        self.assertEqual(rt.item_summary(stub.item_summaries, stored), 'Words.')
+        self.assertEqual(rt.item_summary(stub.item_images, stored), 'https://a.example/1.jpg')
+
     def test_a_failed_read_is_a_failed_fetch(self):
         stub = self.Stub()
         self.conf(f'[feeds]\n{self.URL}\n')
@@ -240,6 +262,7 @@ class TestLiveUpdates(TmpConfigCase):
             self.lock = rt.threading.Lock()
             self.state = {'seen': {}, 'unread': [], 'last_checked': {}}
             self.feed_validators = {}
+            self.item_summaries, self.item_images = {}, {}
             self.note_request_failure = mock.Mock()
             self.update_icon = mock.Mock()
             self.show_popup = mock.Mock()
@@ -325,6 +348,7 @@ class TestUnreadCap(TmpConfigCase):
                 old = [{'id': f'old{i}', 'title': 't', 'link': '', 'feed_url': 'u'} for i in range(rt.MAX_UNREAD_ITEMS)]
                 self.state = {'seen': {}, 'unread': old, 'last_checked': {}}
                 self.feed_validators = {}
+                self.item_summaries, self.item_images = {}, {}
                 self.on_new_items = mock.Mock()
         stub = Stub()
         entries = [{'id': f'new{i}', 'title': 'x', 'link': f'l{i}'} for i in range(3)]

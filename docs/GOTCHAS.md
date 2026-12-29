@@ -50,3 +50,7 @@ Read before touching GTK threads, popups, mpv, ffmpeg, yt-dlp, feedparser or any
 - **mpv says that it could not load an entry only as an event** (`end-file`, reason `error`): no property holds it, and
   `path` shows the entry while it is being tried, so the watcher listens on a connection opened before the `loadfile`
   (`playback._MpvEndings`).
+- An event of a `Gtk.ListBox` that started over a button of a row carries the position in the button's window, so
+  `get_row_at_y(event.y)` names a row at the top of the list; translate it from `Gtk.get_event_widget(event)` (2026-12-29).
+- `trafilatura` reads a GitHub commit page as the site's own words ("You signed in with another tab…", 370 characters,
+  longer than most commit messages), so those pages are not downloaded (2026-12-29).
