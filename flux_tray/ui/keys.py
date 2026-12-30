@@ -1,0 +1,128 @@
+"""The popup driven from the keyboard. Right Shift + / (`hotkey.py`) opens it holding the keyboard: Up and Down move a
+highlight through the news rows, Left opens the window beside one, Right dismisses it, Enter opens it in the browser.
+Only a popup opened this way holds the keyboard, so one that opens by itself takes nothing that is being typed."""
+
+from ..gi_env import GLib, Gdk, Gtk
+from ..hotkey import RightShiftSlash
+from ..log import _log
+from .keygrab import KeyboardGrab
+from .popup import LIST_BOTTOM_SPACE_PX
+
+KEY_ROW_CLASS = 'key-row'
+KEY_SCROLL_SHARE = 0.9  # of the article window's height, per Space or Page key
+
+
+class KeysMixin:
+    _popup_keys = None  # the popup's hold on the keyboard, when the key opened it
+    _key_id = None  # the news item highlighted
+    _key_at = 0  # its place among the news rows: where the highlight goes when the item is gone
+    _key_closing = False  # Shift+/ went down in the popup: letting go of it closes the popup
+
+    def start_hotkey(self):
+        self._hotkey = RightShiftSlash(lambda: GLib.idle_add(self.toggle_popup_by_key))
+        self._hotkey.start()
+        return False
+
+    def toggle_popup_by_key(self):
+        if self.popup and self.popup.get_visible():
+            self.popup.hide()
+        else:
+            self.show_popup()
+            self._take_popup_keys()
+        return False
+
+    def _connect_popup_keys(self, window):
+        window.connect('key-press-event', self._on_row_key)
+        window.connect('key-release-event', self._on_row_key_release)
+
+    def _has_popup_keys(self):
+        return self._popup_keys is not None and self._popup_keys.held
+
+    def _take_popup_keys(self):
+        self._popup_keys = KeyboardGrab(self.popup, on_release=self._popup_keys_gone)
+        self._key_id, self._key_at, self._key_closing = None, 0, False
+        if not self._popup_keys.take():
+            _log('the popup could not take the keyboard: another program holds it')
+        self.mark_key_row()
+
+    def _popup_keys_gone(self):
+        for row in self._news_rows():
+            row.get_style_context().remove_class(KEY_ROW_CLASS)
+
+    def _news_rows(self):
+        return [row for row in self.listbox.get_children() if getattr(row, 'news_item', None)]
+
+    def _highlighted_row(self):
+        return next((row for row in self._news_rows() if row.news_item.get('id') == self._key_id), None)
+
+    def mark_key_row(self):
+        """The highlight, after the list was made or changed: on its item, else on the row now in that place."""
+        if not self._has_popup_keys():
+            return
+        rows = self._news_rows()
+        if rows:
+            at = next((i for i, row in enumerate(rows) if row.news_item.get('id') == self._key_id),
+                      min(self._key_at, len(rows) - 1))
+            self._highlight(rows, at)
+
+    def _highlight(self, rows, at):
+        for row in rows:
+            row.get_style_context().remove_class(KEY_ROW_CLASS)
+        rows[at].get_style_context().add_class(KEY_ROW_CLASS)
+        self._key_id, self._key_at = rows[at].news_item.get('id'), at
+
+    def _move_highlight(self, step):
+        rows = self._news_rows()
+        if not rows:
+            return
+        self.close_reader()
+        at = (self._key_at + step) % len(rows)
+        self._highlight(rows, at)
+        adjustment = self.scroller.get_vadjustment()
+        if at == 0:
+            adjustment.set_value(0)  # with the header over the first row
+        else:
+            area = rows[at].get_allocation()  # in the list, which is at the top of what scrolls
+            covered = LIST_BOTTOM_SPACE_PX if self.timer_visible else 0  # the timer slide lies over the bottom
+            adjustment.clamp_page(area.y, area.y + area.height + covered)
+
+    def _on_row_key(self, window, event):
+        """A box that is being typed in keeps its keys."""
+        if not self._has_popup_keys() or isinstance(window.get_focus(), Gtk.Entry):
+            return False
+        key, row = event.keyval, self._highlighted_row()
+        if key in (Gdk.KEY_Up, Gdk.KEY_Down):
+            self._move_highlight(-1 if key == Gdk.KEY_Up else 1)
+        elif key == Gdk.KEY_Left:
+            if row is not None:
+                self.toggle_pinned_reader(row.news_item)
+        elif key == Gdk.KEY_Right:
+            if row is not None:
+                self.close_reader()
+                if hasattr(row, 'readlater_id'):
+                    self.remove_read_later(row.readlater_id)
+                else:
+                    self._remove_unread_row(row, row.entry_id)
+        elif key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            if row is not None:
+                self.close_reader()
+                self.on_row_activated(self.listbox, row)  # as a left click
+        elif key in (Gdk.KEY_space, Gdk.KEY_Page_Down, Gdk.KEY_Page_Up):
+            if self._reader_pinned:
+                adjustment = self._reader.scroller.get_vadjustment()
+                step = KEY_SCROLL_SHARE * adjustment.get_page_size()
+                adjustment.set_value(adjustment.get_value() + (-step if key == Gdk.KEY_Page_Up else step))
+        elif key == Gdk.KEY_question:
+            self._key_closing = True  # on its release: closing now would let a held key open the popup again
+        elif key == Gdk.KEY_Escape and self._reader_pinned:
+            self.close_reader()
+        else:
+            return False
+        return True  # Enter and Space would otherwise press whichever button GTK gave the focus
+
+    def _on_row_key_release(self, window, event):
+        if self._key_closing and event.keyval in (Gdk.KEY_question, Gdk.KEY_slash):  # Shift may be up already
+            self._key_closing = False
+            window.hide()
+            return True
+        return False

@@ -83,6 +83,7 @@ row.breaking-on { background: #ffc9c9; }
 .timer-status label.missed-text, label.missed-text { color: #b3261e; font-weight: bold; }
 .timer-status label { color: #333333; font-size: 11px; }
 .live-badge { color: #b3261e; font-weight: bold; font-size: 10px; padding: 0 4px; }
+row.key-row { background: #b9d4f5; }
 """
 
 
@@ -238,6 +239,7 @@ class PopupMixin:
         win.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU)
         win.set_keep_above(True)
         win.set_default_size(WINDOW_WIDTH, -1)
+        self._connect_popup_keys(win)  # ahead of Escape's handler: in a popup opened by the key it closes the article first
         win.connect('key-press-event', self.on_popup_key)
         return win
 
@@ -695,6 +697,8 @@ class PopupMixin:
             if show_orphans:
                 self.add_orphan_rows(orphans, is_first=is_first_section)
         self.listbox.show_all()
+        if getattr(self, '_popup_keys', None) is not None:
+            self.mark_key_row()
 
     def add_read_later_rows(self, read_later, is_first=False):
         """The Read later list: saved items, newest first, under their own header. Neither
@@ -1049,6 +1053,8 @@ class PopupMixin:
                     if getattr(header, 'header_feed_url', None) == feed_url:
                         self.listbox.remove(header)  # a header with nothing under it says nothing
                         break
+        if getattr(self, '_popup_keys', None) is not None:
+            self.mark_key_row()
         self.update_icon()
         with self.lock:
             nothing_unread = not self.state.get('unread')

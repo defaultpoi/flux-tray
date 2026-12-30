@@ -1,5 +1,5 @@
 """The window beside the popup for a news row. A pointer resting on the row shows its picture (the feed's, else the
-one its page names), author, the feed's text and categories; a middle click keeps the window, which then scrolls, loads
+one its page names), author, the feed's text and categories; a middle click (or Left, in a popup opened by the key) keeps the window, which then scrolls, loads
 the article of the item's page (`article.py`) and has a button that opens it in the browser."""
 
 import functools
@@ -111,13 +111,17 @@ class ReaderMixin:
             self._drop_news_hover()  # a click acts on the row: what the pointer opened goes
             return False
         if event.type == Gdk.EventType.BUTTON_PRESS:  # not the extra event of a double click
-            same = self._reader_pinned and self._reader_item == row.news_item.get('id')
-            self._drop_news_hover()
-            if same:
-                self.close_reader()
-            else:
-                self.show_reader(row.news_item, pinned=True)
+            self.toggle_pinned_reader(row.news_item)
         return True
+
+    def toggle_pinned_reader(self, item):
+        """The window for `item`, kept; taken away when it is the one already kept."""
+        same = self._reader_pinned and self._reader_item == item.get('id')
+        self._drop_news_hover()
+        if same:
+            self.close_reader()
+        else:
+            self.show_reader(item, pinned=True)
 
     def _drop_news_hover(self):
         """Forgets the row under the pointer and takes away the window it opened; a pinned one stays."""

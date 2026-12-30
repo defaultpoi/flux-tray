@@ -23,6 +23,7 @@ from .state import load_state
 from .ui.connectivity import ConnectivityMixin
 from .ui.feeds import FeedsMixin
 from .ui.icon import IconMixin
+from .ui.keys import KeysMixin
 from .providers import Providers
 from .ui.library import LibraryMixin
 from .ui.live import LiveMixin
@@ -35,7 +36,7 @@ from .ui.updates import UpdatesMixin
 from .ui.weather import WeatherMixin
 
 
-class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin, MusicMixin, PodcastsMixin, PopupMixin, ReaderMixin,
+class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, KeysMixin, LibraryMixin, LiveMixin, MusicMixin, PodcastsMixin, PopupMixin, ReaderMixin,
                TimerMixin, UpdatesMixin, WeatherMixin):
     def __init__(self):
         ensure_config()
@@ -125,6 +126,7 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, LibraryMixin, LiveMixin
         GLib.timeout_add_seconds(1, self.initial_check)
         GLib.timeout_add_seconds(SCHEDULER_TICK_SECONDS, self.periodic_check)
         GLib.timeout_add(800, self.maybe_auto_show_startup)
+        GLib.idle_add(self.start_hotkey)
         GLib.timeout_add_seconds(2, self.initial_weather_check)
         GLib.timeout_add_seconds(load_weather_refresh_interval(), self.periodic_weather_check)
         GLib.timeout_add_seconds(3, self.initial_twitch_check)

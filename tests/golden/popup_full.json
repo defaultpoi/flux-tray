@@ -23,7 +23,8 @@
   ".missed-on { background: #ffc9c9; }",
   ".timer-status label.missed-text, label.missed-text { color: #b3261e; font-weight: bold; }",
   ".timer-status label { color: #333333; font-size: 11px; }",
-  ".live-badge { color: #b3261e; font-weight: bold; font-size: 10px; padding: 0 4px; }"
+  ".live-badge { color: #b3261e; font-weight: bold; font-size: 10px; padding: 0 4px; }",
+  "row.key-row { background: #b9d4f5; }"
  ],
  "tree": {
   "children": [
