@@ -32,6 +32,8 @@ MIN_ARTICLE_CHARS = 200  # a page that gives less is a notice (cookies, a paywal
 FEED_IS_THE_ARTICLE_HOSTS = ('github.com', 'reddit.com')  # the feed has the text; their pages add the site's own words
 SMALL_PICTURE_PX = 100  # a picture the feed says is smaller is an avatar or a tracking pixel
 DROPPED_DIV_CLASSES = ('donate__instructions',)  # blocks a site puts in its articles: G4media's appeal for donations
+DROPPED_DIV_IDS = ('bd-support',)  # Biziday's appeal for support
+PHOTO_CREDIT_HOSTS = ('biziday.ro',)  # whose "Foto: …" line is left out of an article
 
 NO_EXTRACTOR = 'Full text needs trafilatura: see "News window" in the README.'
 UNREADABLE_PAGE = 'The article could not be read out of the page.'
@@ -39,7 +41,10 @@ UNREADABLE_PAGE = 'The article could not be read out of the page.'
 _BLOCK_TAGS = frozenset(('address', 'article', 'blockquote', 'br', 'div', 'figcaption', 'figure', 'h1', 'h2', 'h3',
                          'h4', 'h5', 'h6', 'li', 'ol', 'p', 'pre', 'section', 'table', 'tr', 'ul'))
 
-_DROPPED_XPATHS = [f'//div[contains(concat(" ", normalize-space(@class), " "), " {name} ")]' for name in DROPPED_DIV_CLASSES]
+_PHOTO_CREDIT = re.compile(r'^Foto\s*:.{0,150}$', re.MULTILINE | re.IGNORECASE)  # a longer line is a paragraph
+
+_DROPPED_XPATHS = ([f'//div[contains(concat(" ", normalize-space(@class), " "), " {name} ")]' for name in DROPPED_DIV_CLASSES]
+                   + [f'//div[@id="{name}"]' for name in DROPPED_DIV_IDS])
 
 # Run by another Python process, so that nothing it loads stays in the app. 3 says trafilatura is not installed.
 _EXTRACT = f"""
@@ -57,6 +62,23 @@ class ArticleError(Exception):
     """Why a page gave no article, as a sentence for the window."""
 
 
+def _is_dropped_div(attrs):
+    return attrs.get('id') in DROPPED_DIV_IDS or not set((attrs.get('class') or '').split()).isdisjoint(DROPPED_DIV_CLASSES)
+
+
+def _is_on(link, hosts):
+    """Whether `link` is on one of `hosts` or under it."""
+    name = urllib.parse.urlsplit(link or '').hostname or ''
+    return any(name == host or name.endswith('.' + host) for host in hosts)
+
+
+def without_photo_credit(text, link):
+    """`text` without its "Foto: …" lines, for an article of PHOTO_CREDIT_HOSTS."""
+    if not _is_on(link, PHOTO_CREDIT_HOSTS):
+        return text
+    return re.sub(r'\n{3,}', '\n\n', _PHOTO_CREDIT.sub('', text)).strip()
+
+
 class _FeedHtml(html.parser.HTMLParser):
     """The words of a feed's HTML, a line per block, and the pictures it names."""
 
@@ -64,10 +86,10 @@ class _FeedHtml(html.parser.HTMLParser):
         super().__init__()
         self.parts, self.pictures = [], []
         self._hidden = self._preformatted = 0
-        self._dropped = 0  # how many divs deep inside one of DROPPED_DIV_CLASSES
+        self._dropped = 0  # how many divs deep inside a dropped one
 
     def handle_starttag(self, tag, attrs):
-        if self._dropped or (tag == 'div' and set((dict(attrs).get('class') or '').split()) & set(DROPPED_DIV_CLASSES)):
+        if self._dropped or (tag == 'div' and _is_dropped_div(dict(attrs))):
             self._dropped += tag == 'div'
             return
         if tag in ('script', 'style'):
@@ -149,7 +171,7 @@ def entry_preview(entry):
         reader.feed(markup)
         reader.close()
         pictures += reader.pictures
-        text = max(text, reader.text(), key=len)
+        text = max(text, without_photo_credit(reader.text(), entry.get('link')), key=len)
     for picture in pictures:
         address = picture.get('url') or picture.get('href') or picture.get('src')
         kind = str(picture.get('type') or picture.get('medium') or '')
@@ -175,9 +197,9 @@ def wants_article_page(link):
     feed already is the text."""
     if not is_web_url(link):
         return False
-    parts = urllib.parse.urlsplit(link)
-    if any(parts.hostname == host or parts.hostname.endswith('.' + host) for host in FEED_IS_THE_ARTICLE_HOSTS):
+    if _is_on(link, FEED_IS_THE_ARTICLE_HOSTS):
         return False
+    parts = urllib.parse.urlsplit(link)
     return bool(parts.query) or parts.path.rstrip('/') not in ('', '/index.php', '/index.html')
 
 
@@ -238,7 +260,7 @@ def page_picture(link):
 
 
 def fetch_article(link):
-    return extract_article(download_bytes(link, ARTICLE_MAX_PAGE_BYTES))
+    return without_photo_credit(extract_article(download_bytes(link, ARTICLE_MAX_PAGE_BYTES)), link)
 
 
 def without_headline(article, title):

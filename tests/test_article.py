@@ -29,6 +29,23 @@ class TestWhatTheFeedSends(unittest.TestCase):
         entry = {'content': [{'value': f'<div><p>Story.</p>{block}<p>After.</p></div>'}]}
         self.assertEqual(rt.entry_preview(entry), ('Story.\n\nAfter.', ''))
 
+    def test_a_dropped_block_is_known_by_its_id_too(self):
+        entry = {'summary': '<p>Story.</p><div id="bd-support"><p>Support us.</p><a href="https://a.example">Do</a></div><p>After.</p>'}
+        self.assertEqual(rt.entry_preview(entry)[0], 'Story.\n\nAfter.')
+
+    def test_biziday_s_photo_credit_goes_whatever_it_names(self):
+        for credit in ('<p>Foto: <a href="https://a.example/x">Name</a><span> | </span><a href="https://a.example/">Agency</a></p>',
+                       '<p>FOTO:&nbsp;Other Agency</p>'):
+            entry = {'link': 'https://www.biziday.ro/a-story/', 'summary': f'<p>Story.</p>{credit}<p>After.</p>'}
+            self.assertEqual(rt.entry_preview(entry)[0], 'Story.\n\nAfter.', credit)
+
+    def test_that_line_stays_elsewhere_and_a_long_one_stays_there(self):
+        summary = '<p>Foto: Name | Agency</p>'
+        for link in ('https://news.example.com/a', 'https://notbiziday.ro/a', None):
+            self.assertEqual(rt.entry_preview({'link': link, 'summary': summary})[0], 'Foto: Name | Agency', link)
+        long = ('Foto: ' + 'a paragraph of the story ' * 10).strip()
+        self.assertEqual(rt.without_photo_credit(long, 'https://biziday.ro/a'), long)
+
     def test_plain_text_and_nothing(self):
         self.assertEqual(rt.entry_preview({'summary': 'Rezumat: a < b.'}), ('Rezumat: a < b.', ''))
         self.assertEqual(rt.entry_preview({}), ('', ''))
@@ -53,6 +70,13 @@ class TestWhatTheFeedSends(unittest.TestCase):
     def test_one_read_is_keyed_by_item_id(self):
         entries = [{'link': 'https://a.example/1', 'summary': 'One'}, {'link': 'https://a.example/2'}]
         self.assertEqual(rt.entry_previews(entries, 'feed'), ({rt.entry_id(entries[0], 'feed'): 'One'}, {}))
+
+
+class TestTheArticleOfAPage(unittest.TestCase):
+    def test_biziday_s_photo_credit_is_left_out_of_it(self):
+        with mock.patch.object(rt, 'download_bytes', return_value=b''), \
+                mock.patch.object(rt, 'extract_article', return_value='One.\n\nFoto: Name | Agency\n\nTwo.'):
+            self.assertEqual(rt.fetch_article('https://www.biziday.ro/a-story/'), 'One.\n\nTwo.')
 
 
 class TestWhichPagesAreDownloaded(unittest.TestCase):
@@ -194,12 +218,15 @@ class TestReadingTheArticleInAChildProcess(unittest.TestCase):
 
     def test_the_dropped_blocks_are_named_to_trafilatura(self):
         module = 'def extract(page, include_comments=True, prune_xpath=None):\n    return " ".join(prune_xpath)\n'
-        self.assertIn('donate__instructions', self.extract(module))
+        named = self.extract(module)
+        self.assertIn('donate__instructions', named)
+        self.assertIn('bd-support', named)
 
     @unittest.skipUnless(importlib.util.find_spec('trafilatura'), 'trafilatura is not installed')
     def test_the_real_trafilatura(self):
         story = ''.join(f'<p>Paragraph {n} of the story says something about the river and the town.</p>' for n in range(8))
-        appeal = '<div class="donate__instructions"><p>Readers, support a free press with a donation today.</p></div>'
+        appeal = ('<div class="donate__instructions"><p>Readers, support a free press with a donation today.</p></div>'
+                  '<div id="bd-support"><p>Our team took no government money, so help the newsroom.</p></div>')
         page = f'<html><body><nav><a href="/">Home</a></nav><article><h1>River</h1>{story}{appeal}</article></body></html>'
         with mock.patch.object(rt, 'VENV_PYTHON', '/nonexistent'):
             text = rt.extract_article(page.encode())
@@ -207,6 +234,7 @@ class TestReadingTheArticleInAChildProcess(unittest.TestCase):
         self.assertIn('Paragraph 7 of the story', text)
         self.assertNotIn('Home', text)
         self.assertNotIn('donation', text)
+        self.assertNotIn('newsroom', text)
 
 
 if __name__ == '__main__':
