@@ -29,6 +29,7 @@ ITEM_TEXT_MAX_CHARS = 30_000
 MIN_ARTICLE_CHARS = 200  # a page that gives less is a notice (cookies, a paywall), not the article
 FEED_IS_THE_ARTICLE_HOSTS = ('github.com', 'reddit.com')  # the feed has the text; their pages add the site's own words
 SMALL_PICTURE_PX = 100  # a picture the feed says is smaller is an avatar or a tracking pixel
+DROPPED_DIV_CLASSES = ('donate__instructions',)  # blocks a site puts in its articles: G4media's appeal for donations
 
 NO_EXTRACTOR = 'Full text needs trafilatura: see "News window" in the README.'
 UNREADABLE_PAGE = 'The article could not be read out of the page.'
@@ -36,14 +37,16 @@ UNREADABLE_PAGE = 'The article could not be read out of the page.'
 _BLOCK_TAGS = frozenset(('address', 'article', 'blockquote', 'br', 'div', 'figcaption', 'figure', 'h1', 'h2', 'h3',
                          'h4', 'h5', 'h6', 'li', 'ol', 'p', 'pre', 'section', 'table', 'tr', 'ul'))
 
+_DROPPED_XPATHS = [f'//div[contains(concat(" ", normalize-space(@class), " "), " {name} ")]' for name in DROPPED_DIV_CLASSES]
+
 # Run by another Python process, so that nothing it loads stays in the app. 3 says trafilatura is not installed.
-_EXTRACT = """
+_EXTRACT = f"""
 import sys
 try:
     import trafilatura
 except ImportError:
     sys.exit(3)
-text = trafilatura.extract(sys.stdin.buffer.read(), include_comments=False) or ''
+text = trafilatura.extract(sys.stdin.buffer.read(), include_comments=False, prune_xpath={_DROPPED_XPATHS!r}) or ''
 sys.stdout.buffer.write(text.encode('utf-8', 'replace'))
 """
 
@@ -59,8 +62,12 @@ class _FeedHtml(html.parser.HTMLParser):
         super().__init__()
         self.parts, self.pictures = [], []
         self._hidden = self._preformatted = 0
+        self._dropped = 0  # how many divs deep inside one of DROPPED_DIV_CLASSES
 
     def handle_starttag(self, tag, attrs):
+        if self._dropped or (tag == 'div' and set((dict(attrs).get('class') or '').split()) & set(DROPPED_DIV_CLASSES)):
+            self._dropped += tag == 'div'
+            return
         if tag in ('script', 'style'):
             self._hidden += 1
         elif tag == 'img':
@@ -71,6 +78,9 @@ class _FeedHtml(html.parser.HTMLParser):
             self.parts.append('\n')
 
     def handle_endtag(self, tag):
+        if self._dropped:
+            self._dropped -= tag == 'div'
+            return
         if tag in ('script', 'style'):
             self._hidden = max(0, self._hidden - 1)
         elif tag == 'pre':
@@ -79,7 +89,7 @@ class _FeedHtml(html.parser.HTMLParser):
             self.parts.append('\n')
 
     def handle_data(self, data):
-        if not self._hidden:
+        if not (self._hidden or self._dropped):
             self.parts.append(data if self._preformatted else re.sub(r'\s+', ' ', data))
 
     def text(self):

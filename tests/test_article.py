@@ -23,6 +23,12 @@ class TestWhatTheFeedSends(unittest.TestCase):
         entry = {'content': [{'value': '<pre>lib: require ./\n\nReported-By: T</pre>'}]}
         self.assertEqual(rt.entry_preview(entry)[0], 'lib: require ./\n\nReported-By: T')
 
+    def test_a_dropped_block_goes_with_all_in_it_and_what_follows_stays(self):
+        block = ('<div class="x donate__instructions"><p><b>Give.</b></p><div><img src="https://a.example/bank.jpg">Account</div>'
+                 '<p>At a bank.</p></div>')
+        entry = {'content': [{'value': f'<div><p>Story.</p>{block}<p>After.</p></div>'}]}
+        self.assertEqual(rt.entry_preview(entry), ('Story.\n\nAfter.', ''))
+
     def test_plain_text_and_nothing(self):
         self.assertEqual(rt.entry_preview({'summary': 'Rezumat: a < b.'}), ('Rezumat: a < b.', ''))
         self.assertEqual(rt.entry_preview({}), ('', ''))
@@ -130,12 +136,12 @@ class TestReadingTheArticleInAChildProcess(unittest.TestCase):
             return rt.extract_article(page)
 
     def test_its_paragraphs_come_back_and_comments_are_not_asked_for(self):
-        module = ('def extract(page, include_comments=True):\n'
+        module = ('def extract(page, include_comments=True, prune_xpath=None):\n'
                   '    return f"{page.decode()}\\n \\nDou\\u0103 {include_comments}"\n')
         self.assertEqual(self.extract(module, b'Unu'), 'Unu\n\nDou\u0103 False')
 
     def test_nothing_found(self):
-        self.assertEqual(self.extract('def extract(page, include_comments=True):\n    return None\n'), '')
+        self.assertEqual(self.extract('def extract(page, include_comments=True, prune_xpath=None):\n    return None\n'), '')
 
     def test_not_installed(self):
         with self.assertRaisesRegex(rt.ArticleError, 'needs trafilatura'):
@@ -143,7 +149,7 @@ class TestReadingTheArticleInAChildProcess(unittest.TestCase):
 
     def test_it_crashed(self):
         with mock.patch.object(rt, '_log') as log, self.assertRaisesRegex(rt.ArticleError, 'could not be read'):
-            self.extract('def extract(page, include_comments=True):\n    raise ValueError("bad page")\n')
+            self.extract('def extract(page, include_comments=True, prune_xpath=None):\n    raise ValueError("bad page")\n')
         self.assertIn('bad page', log.call_args[0][0])
 
     def test_the_venv_of_the_readme_is_the_python_used_when_it_is_there(self):
@@ -152,15 +158,21 @@ class TestReadingTheArticleInAChildProcess(unittest.TestCase):
             rt.extract_article(b'')
         self.assertEqual(run.call_args[0][0][0], '/bin/true')
 
+    def test_the_dropped_blocks_are_named_to_trafilatura(self):
+        module = 'def extract(page, include_comments=True, prune_xpath=None):\n    return " ".join(prune_xpath)\n'
+        self.assertIn('donate__instructions', self.extract(module))
+
     @unittest.skipUnless(importlib.util.find_spec('trafilatura'), 'trafilatura is not installed')
     def test_the_real_trafilatura(self):
         story = ''.join(f'<p>Paragraph {n} of the story says something about the river and the town.</p>' for n in range(8))
-        page = f'<html><body><nav><a href="/">Home</a></nav><article><h1>River</h1>{story}</article></body></html>'
+        appeal = '<div class="donate__instructions"><p>Readers, support a free press with a donation today.</p></div>'
+        page = f'<html><body><nav><a href="/">Home</a></nav><article><h1>River</h1>{story}{appeal}</article></body></html>'
         with mock.patch.object(rt, 'VENV_PYTHON', '/nonexistent'):
             text = rt.extract_article(page.encode())
         self.assertIn('Paragraph 0 of the story', text)
         self.assertIn('Paragraph 7 of the story', text)
         self.assertNotIn('Home', text)
+        self.assertNotIn('donation', text)
 
 
 if __name__ == '__main__':
