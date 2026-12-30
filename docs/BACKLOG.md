@@ -22,7 +22,7 @@ Popup:
 - [found] A rebuild of the list (a new item, a finished library check) takes away the news hover window until the pointer moves again.
 
 Tests:
-- [found] CI, 41c6385 (2026-12-29): `test_ui_podcasts.TestStreamingInARealMpv.test_a_dead_first_address_is_said_on_the_row…` failed once: the first good episode after the dead one was not marked watched within 25 s, the second was. Not reproduced with mpv 0.42 here: 12 runs idle and 6 under CPU load, on that commit and the one before, and the whole suite once. A guess, not confirmed: the watcher misses the start of a 1.5 s clip.
+- [found] CI, twice (41c6385 on 2026-12-29, 3e9a42c on 2026-12-30): two tests of `test_ui_podcasts.TestStreamingInARealMpv` failed the same way, the first episode mpv plays is not marked watched within 25 s while the later ones are. Neither commit touched podcasts. Not reproduced with mpv 0.42 here (12 runs idle and 6 under CPU load of one of the two tests, and the whole suite several times). A guess, not confirmed: the watcher misses the start of a 1.5 s clip on a slow runner.
 - [found] A real mpv in `TestAStreamPlaylistInARealMpv` gave no reply to `get_property` for over 3 s in one full run of seven (2026-12-24) and none of 100 runs of the test alone, half on a loaded CPU. The cause is not known; the test's read now waits 10 s. If it times out again, start that mpv with `--log-file` and keep the log.
 - [found] `test_the_watcher_follows_mpv_to_the_next_entry_and_mpv_is_quit_when_that_one_ends` (real mpv) reported nothing within 25 s in one full run (2026-12-24); the next full run and 31 runs of the test alone passed. The cause is not known.
 
