@@ -103,8 +103,10 @@ class TestWhatAPointerAndAMiddleClickDo(unittest.TestCase):
                   if texts is None else texts, **kwargs)
         self.addCleanup(app.popup.destroy)
         self.addCleanup(app.close_reader)
-        patches = [mock.patch.object(rt, 'NEWS_HOVER_DELAY_MS', 20), mock.patch.object(rt, 'fetch_article', return_value=LONG)]
-        self.fetch = [p.start() for p in patches][1]
+        patches = [mock.patch.object(rt, 'NEWS_HOVER_DELAY_MS', 20), mock.patch.object(rt, 'fetch_article', return_value=LONG),
+                   mock.patch.object(rt, 'page_picture', return_value=''),
+                   mock.patch.object(rt, 'news_picture', return_value=rt.GdkPixbuf.Pixbuf.new(rt.GdkPixbuf.Colorspace.RGB, False, 8, 40, 30))]
+        _delay, self.fetch, self.page_picture, self.news_picture = [p.start() for p in patches]
         for patch in patches:
             self.addCleanup(patch.stop)
         return app
@@ -134,8 +136,53 @@ class TestWhatAPointerAndAMiddleClickDo(unittest.TestCase):
         pump(lambda: app._reader)
         self.assertIn('Second teaser.', app.said())
 
-    def test_a_row_with_nothing_more_to_show_opens_on_a_middle_click_only(self):
+    def test_the_author_is_under_the_title_and_the_categories_at_the_end(self):
+        app = self.app(items=[item(1, author='Ana Pop', tags=['World'])])
+        app.click(0)
+        lines = app.said().split('\n')
+        self.assertEqual(lines[lines.index('Story 1') + 1], 'Ana Pop')
+        self.assertIn('Categories: World', lines)
+        self.assertNotIn('Author:', app.said())
+
+    def test_the_title_and_the_text_are_larger_than_the_list_s(self):
         app = self.app()
+        app.click(0)
+        self.assertIn('size="large"', app._reader.text.get_label())
+        pump(lambda: 'A whole article.' in app.said())
+        self.assertIn('size="large"', app._reader.text.get_label())
+        self.assertIn('size="x-large"', str([c.get_label() for c in app._reader.body.get_children() if isinstance(c, rt.Gtk.Label)]))
+
+    def test_without_a_picture_from_the_feed_the_page_s_is_shown(self):
+        app = self.app()
+        self.page_picture.return_value = 'https://a.example/page.jpg'
+        app.point_at(2)  # a row with nothing from its feed
+        pump(lambda: app._reader and app._reader.picture.get_visible())
+        self.page_picture.assert_called_once_with('https://a.example/3')
+        self.assertEqual(self.news_picture.call_args[0][0], 'https://a.example/page.jpg')
+
+    def test_with_a_picture_from_the_feed_the_page_is_not_asked(self):
+        app = self.app()
+        app.item_images = {FEED: {'1': 'https://a.example/feed.jpg'}}
+        app.point_at(0)
+        pump(lambda: app._reader and app._reader.picture.get_visible())
+        self.page_picture.assert_not_called()
+
+    def test_a_page_that_names_no_picture_shows_none(self):
+        app = self.app()
+        app.point_at(0)
+        pump(lambda: app._reader)
+        pump(seconds=0.2)
+        self.assertFalse(app._reader.picture.get_visible())
+        self.news_picture.assert_not_called()
+
+    def test_offline_and_on_github_no_page_is_asked_for_a_picture(self):
+        for app in (self.app(online=False), self.app(items=[item(1, link='https://github.com/o/r/commit/a')])):
+            app.click(0)
+            pump(seconds=0.2)
+        self.page_picture.assert_not_called()
+
+    def test_a_row_with_nothing_more_to_show_opens_on_a_middle_click_only(self):
+        app = self.app(items=[item(1), item(2), item(3, link='https://github.com/o/r/commit/a')], texts={})
         app.point_at(2)
         pump(seconds=0.2)
         self.assertIsNone(app._reader)

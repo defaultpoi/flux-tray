@@ -1,11 +1,12 @@
-"""The window beside the popup for a news row. A pointer resting on the row shows what its feed sends (picture, text,
-categories); a middle click keeps the window, which then scrolls, loads the article of the item's page
-(`article.py`) and has a button that opens it in the browser."""
+"""The window beside the popup for a news row. A pointer resting on the row shows its picture (the feed's, else the
+one its page names), author, the feed's text and categories; a middle click keeps the window, which then scrolls, loads
+the article of the item's page (`article.py`) and has a button that opens it in the browser."""
 
 import functools
 import threading
 
-from ..article import ArticleError, better_article, download_bytes, fetch_article, wants_article_page, without_headline
+from ..article import (ArticleError, better_article, download_bytes, fetch_article, page_picture, wants_article_page,
+                       without_headline)
 from ..gi_env import GLib, Gdk, GdkPixbuf, Gtk, Pango
 from ..links import is_web_url, open_link
 from ..log import _log
@@ -52,8 +53,13 @@ def _news_label(text='', markup=''):
     return label
 
 
-def _small_print(text):
-    return f'<span size="small" foreground="#555555">{GLib.markup_escape_text(text)}</span>'
+def _body_text(text):
+    return f'<span size="large">{GLib.markup_escape_text(text)}</span>'
+
+
+def _quiet_text(text):
+    """Author, categories and what the window says of itself: the list's own size, in grey."""
+    return f'<span foreground="#555555">{GLib.markup_escape_text(text)}</span>'
 
 
 class ReaderMixin:
@@ -138,10 +144,13 @@ class ReaderMixin:
             return
         text = item_summary(self.item_summaries, item)
         picture = item_summary(self.item_images, item)  # the same shape: {feed url: {item id: address}}
+        author = str(item.get('author') or '')
         details = '\n'.join(filter(None, ('Updated since last check' if item.get('live') else '',
                                           item_detail_text(item))))
         title = item.get('title') or ''
-        if not pinned and not (text or picture or details or len(title) > MAX_TITLE_LEN):
+        link = item.get('link')
+        look_in_page = not picture and self.online and wants_article_page(link)
+        if not pinned and not (text or picture or look_in_page or author or details or len(title) > MAX_TITLE_LEN):
             return
         self._destroy_reader()
 
@@ -159,7 +168,7 @@ class ReaderMixin:
         if pinned:
             window.bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
             browser = Gtk.Button(label='Open in browser')
-            browser.set_sensitive(self.online and is_web_url(item.get('link')))
+            browser.set_sensitive(self.online and is_web_url(link))
             browser.connect('clicked', lambda *_: self._reader_to_browser(item))
             close = Gtk.Button(label='\u2715')
             close.set_tooltip_text('Close')
@@ -173,14 +182,15 @@ class ReaderMixin:
         window.picture.set_no_show_all(True)  # it takes no room until there is a picture
         window.status = _news_label()
         window.status.set_no_show_all(True)  # shown only when there is something to say
-        window.text = _news_label(text)
+        window.text = _news_label(markup=_body_text(text))
         window.text.set_no_show_all(True)
         window.text.set_visible(bool(text))
-        heading = _news_label(markup=f'<span size="larger" weight="bold">{GLib.markup_escape_text(title)}</span>')
-        for widget in (window.picture, heading, window.status, window.text):
+        heading = _news_label(markup=f'<span size="x-large" weight="bold">{GLib.markup_escape_text(title)}</span>')
+        byline = [_news_label(markup=_quiet_text(author))] if author else []
+        for widget in (window.picture, heading, *byline, window.status, window.text):
             window.body.pack_start(widget, False, False, 0)
         if details:
-            window.body.pack_start(_news_label(markup=_small_print(details)), False, False, 0)
+            window.body.pack_start(_news_label(markup=_quiet_text(details)), False, False, 0)
         window.scroller = Gtk.ScrolledWindow()
         window.scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         window.scroller.add(window.body)
@@ -191,12 +201,12 @@ class ReaderMixin:
         self._reader, self._reader_item, self._reader_pinned = window, item.get('id'), pinned
         frame.show_all()
         if pinned:
-            self._start_article(window, item.get('link'), title, text)
+            self._start_article(window, link, title, text)
         self._fit_reader()
         window.show()
 
-        if picture and self.online:
-            threading.Thread(target=self._load_news_picture, args=(window, picture), daemon=True).start()
+        if look_in_page or (picture and self.online):
+            threading.Thread(target=self._load_news_picture, args=(window, picture, link), daemon=True).start()
 
     def _fit_reader(self):
         """The window as tall as what it holds, up to its limit; what is longer scrolls."""
@@ -206,7 +216,7 @@ class ReaderMixin:
         window.resize(window.width, 1)
 
     def _say_in_reader(self, window, words):
-        window.status.set_markup(_small_print(words))
+        window.status.set_markup(_quiet_text(words))
         window.status.set_visible(bool(words))
 
     def _start_article(self, window, link, title, feed_text):
@@ -231,15 +241,18 @@ class ReaderMixin:
     def _article_loaded(self, window, article, problem):
         if window is self._reader:  # else it was closed, or shows another item by now
             if article:
-                window.text.set_text(article)
+                window.text.set_markup(_body_text(article))
                 window.text.show()
             self._say_in_reader(window, problem)
             self._fit_reader()
         return False
 
-    def _load_news_picture(self, window, url):
-        """In a thread of its own."""
+    def _load_news_picture(self, window, url, link):
+        """In a thread of its own. Without a picture from the feed (`url` is ''), the one the page at `link` names."""
         try:
+            url = url or page_picture(link)
+            if not url:
+                return
             pixbuf = news_picture(url, window.width - 2 * NEWS_MARGIN_PX)
         except Exception as error:
             _log(f'a news picture could not be had: {type(error).__name__}')

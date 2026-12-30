@@ -83,9 +83,37 @@ class TestTheHeadlineOfThePage(unittest.TestCase):
             self.assertEqual(rt.without_headline(article, 'Harbour reopens after the storm'), article)
 
 
+class TestThePictureAPageNames(unittest.TestCase):
+    def test_og_image_before_the_others_made_absolute(self):
+        page = (b'<html><head><link rel="image_src" href="/l.jpg"><meta name="twitter:image" content="https://a.example/t.jpg">'
+                b'<meta property="og:image" content="/og.jpg?w=1&amp;h=2"></head><body></body></html>')
+        self.assertEqual(rt.picture_in_page(page, 'https://news.example.com/a/story'), 'https://news.example.com/og.jpg?w=1&h=2')
+
+    def test_twitter_s_or_image_src_when_there_is_no_og(self):
+        self.assertEqual(rt.picture_in_page(b'<meta name="twitter:image" content="https://a.example/t.jpg">', 'https://a.example/x'),
+                         'https://a.example/t.jpg')
+        self.assertEqual(rt.picture_in_page(b'<link rel="image_src" href="l.jpg">', 'https://a.example/x/y'), 'https://a.example/x/l.jpg')
+
+    def test_none_named_and_nothing_but_the_web(self):
+        for page in (b'<html><head></head><body><img src="a.jpg"></body></html>', b'<meta property="og:image" content="">',
+                     b'<meta property="og:image" content="file:///etc/x.png">', b'<meta charset="utf-8">'):
+            self.assertEqual(rt.picture_in_page(page, 'https://a.example/x'), '', page)
+
+    def test_a_page_is_asked_once_also_when_it_fails(self):
+        self.addCleanup(rt.page_picture.cache_clear)
+        for answer in (b'<meta property="og:image" content="/p.jpg">', rt.ArticleError('no')):
+            rt.page_picture.cache_clear()
+            with mock.patch.object(rt, 'download_bytes', side_effect=[answer]) as asked:
+                first = rt.page_picture('https://a.example/x')
+                self.assertEqual(rt.page_picture('https://a.example/x'), first)
+            asked.assert_called_once_with('https://a.example/x', rt.PAGE_PICTURE_MAX_BYTES, until=b'</head>')
+
+
 class Pages(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         body = b'<html>' + b'a' * 100
+        if self.path == '/long':
+            body = b'<html></head>' + b'a' * 200_000
         self.send_response(404 if self.path == '/gone' else 200)
         if self.path == '/gzip':
             self.send_header('Content-Encoding', 'gzip')
@@ -110,6 +138,12 @@ class TestDownloadingAPage(unittest.TestCase):
     def test_it_is_cut_at_the_limit_and_an_unasked_gzip_is_opened(self):
         self.assertEqual(rt.download_bytes(self.base + '/a', 10), b'<html>aaaa')
         self.assertEqual(rt.download_bytes(self.base + '/gzip', 1000), b'<html>' + b'a' * 100)
+
+    def test_it_stops_once_what_was_asked_for_has_come(self):
+        body = rt.download_bytes(self.base + '/long', 500_000, until=b'</head>')
+        self.assertIn(b'</head>', body)
+        self.assertLess(len(body), 40_000)
+        self.assertEqual(len(rt.download_bytes(self.base + '/long', 500_000)), 200_013)
 
     def test_an_address_with_letters_that_are_not_ascii(self):
         self.assertTrue(rt.download_bytes(self.base + '/\u0219tire', 1000))

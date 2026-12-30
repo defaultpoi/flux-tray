@@ -5,6 +5,7 @@ The feed's part is taken from every item and kept in memory only. The page is do
 trafilatura reads the article out of it in a process of its own: loaded, it and its libraries held some 45 MB
 (119 saved pages, 2026-12-29), which the process gives back when it ends."""
 
+import functools
 import html.parser
 import os
 import re
@@ -25,6 +26,7 @@ from .rules import entry_id
 ARTICLE_USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0'
 ARTICLE_TIMEOUT_SECONDS = 15  # for the download, and again for the extraction
 ARTICLE_MAX_PAGE_BYTES = 3_000_000
+PAGE_PICTURE_MAX_BYTES = 500_000  # a page names its picture in its head; the download stops where that ends
 ITEM_TEXT_MAX_CHARS = 30_000
 MIN_ARTICLE_CHARS = 200  # a page that gives less is a notice (cookies, a paywall), not the article
 FEED_IS_THE_ARTICLE_HOSTS = ('github.com', 'reddit.com')  # the feed has the text; their pages add the site's own words
@@ -105,6 +107,33 @@ def _is_small_picture(picture):
     return False
 
 
+class _PageHead(html.parser.HTMLParser):
+    """What a page says of itself in its <meta> and <link> tags."""
+
+    def __init__(self):
+        super().__init__()
+        self.named = {}
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == 'meta':
+            self.named.setdefault(str(attrs.get('property') or attrs.get('name')).lower(), attrs.get('content'))
+        elif tag == 'link' and attrs.get('rel') == 'image_src':
+            self.named.setdefault('image_src', attrs.get('href'))
+
+
+def picture_in_page(page, link):
+    """The picture the HTML `page` at `link` names for itself (what a link preview shows), absolute, else ''."""
+    head = _PageHead()
+    head.feed(page.split(b'</head>', 1)[0].decode('utf-8', 'replace'))
+    for name in ('og:image', 'og:image:secure_url', 'og:image:url', 'twitter:image', 'twitter:image:src', 'image_src'):
+        if head.named.get(name):
+            address = urllib.parse.urljoin(link, head.named[name])
+            if is_web_url(address):
+                return address
+    return ''
+
+
 def entry_preview(entry):
     """(text, picture address) of a feed entry, '' for what it has none of: the longer of its content and summary as
     plain text, and the first picture it names that is not declared small."""
@@ -152,8 +181,9 @@ def wants_article_page(link):
     return bool(parts.query) or parts.path.rstrip('/') not in ('', '/index.php', '/index.html')
 
 
-def download_bytes(url, limit):
-    """At most `limit` bytes of what is at `url`. Raises ArticleError; a failed request starts a connection check."""
+def download_bytes(url, limit, until=None):
+    """At most `limit` bytes of what is at `url`, and nothing more once `until` has come. Raises ArticleError; a failed
+    request starts a connection check."""
     if not is_web_url(url):
         raise ArticleError('Not a web address.')
     if not url.isascii():  # urllib takes only ASCII
@@ -161,7 +191,12 @@ def download_bytes(url, limit):
     try:
         request = urllib.request.Request(url, headers={'User-Agent': ARTICLE_USER_AGENT})
         with urllib.request.urlopen(request, timeout=ARTICLE_TIMEOUT_SECONDS) as response:
-            body = response.read(limit)
+            body = b''
+            while len(body) < limit and not (until and until in body):
+                piece = response.read(min(16384, limit - len(body)))
+                if not piece:
+                    break
+                body += piece
             if (response.headers.get('Content-Encoding') or '').lower() == 'gzip':  # sent unasked by some servers
                 body = zlib.decompressobj(31).decompress(body, limit)
     except Exception as error:
@@ -191,6 +226,15 @@ def extract_article(page):
         raise ArticleError(UNREADABLE_PAGE)
     lines = done.stdout.decode('utf-8', 'replace').split('\n')
     return '\n\n'.join(line.strip() for line in lines if line.strip())[:ITEM_TEXT_MAX_CHARS]
+
+
+@functools.lru_cache(maxsize=200)
+def page_picture(link):
+    """The picture the page at `link` names, '' if none can be had; that is kept too, so a page is asked once."""
+    try:
+        return picture_in_page(download_bytes(link, PAGE_PICTURE_MAX_BYTES, until=b'</head>'), link)
+    except ArticleError:
+        return ''
 
 
 def fetch_article(link):

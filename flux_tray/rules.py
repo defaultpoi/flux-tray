@@ -179,15 +179,10 @@ def count_feed_terms(entries):
 
 
 def item_detail_text(item):
-    """The category / author lines of a news item, shown in the window beside the popup ('' if the
-    item has none stored)."""
-    lines = []
+    """The category line of a news item, shown at the end of the window beside the popup ('' if the
+    item has none stored). Its author is under its title."""
     tags = [t for t in item.get('tags') or [] if isinstance(t, str)]
-    if tags:
-        lines.append('Categories: ' + ', '.join(tags))
-    if item.get('author'):
-        lines.append('Author: ' + str(item['author']))
-    return '\n'.join(lines)
+    return 'Categories: ' + ', '.join(tags) if tags else ''
 
 
 def item_summary(summaries, item):
