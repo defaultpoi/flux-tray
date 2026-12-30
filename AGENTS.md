@@ -11,11 +11,10 @@ The history is `git log`; per-change evidence older than 2026-11-27 is in [docs/
    Cloning needs none (the repo is public); only a push and the GitHub API do. If there is none, or a push fails on it, ask the owner for a new one; do not work around it.
    It goes into a command as a header, never into a URL, a file, a commit, a log or a reply (the API takes `Authorization: Bearer`):
    `git clone https://github.com/defaultpoi/flux-tray.git`, and later `H="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"; git -c http.extraheader="$H" push origin HEAD:main`
-2. **The clone.** `git config user.name defaultpoi; git config user.email defaultpoi@users.noreply.github.com; git config core.hooksPath .githooks`
-   (the hook refuses a push that would drop commits from origin).
+2. **The clone.** `git config user.name defaultpoi; git config user.email defaultpoi@users.noreply.github.com`
 3. **Baseline.** Do not run the whole suite before changing anything: only this assistant commits, and it pushes green (the owner, 2026-12-29).
    `tools/check.sh setup` makes `.venv`; the system libraries are in [docs/WORKFLOW.md](docs/WORKFLOW.md).
-4. **Before every push.** `git fetch`, then `git log HEAD..origin/main` must be empty; if not, stop and tell the owner. Never force-push.
+4. **Before every push.** `git fetch`, then `git log HEAD..origin/main` must be empty; if not, stop and tell the owner. Never force-push (a GitHub ruleset on `main` refuses that, and deleting the branch).
    After the push, run `tools/ci.py` with the token in `GITHUB_TOKEN` (WORKFLOW.md, "CI, read from outside"); do not report green before it says passed.
 
 ## Taking a task
