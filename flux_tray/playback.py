@@ -611,10 +611,8 @@ def _watch_one_file(path, on_finished, poll=WATCH_POLL_SECONDS, total_seconds=No
             here, left = values.get('percent-pos'), values.get('time-remaining')
             at = values.get('time-pos')
             if isinstance(at, (int, float)):
-                if position is not None and 0 < at - position <= max_step:
-                    played += at - position
-                elif played is None:
-                    played = 0.0
+                step = at - (position or 0.0)  # the first look counts from the beginning: mpv played that far before it
+                played = (played or 0.0) + (step if 0 < step <= max_step else 0.0)
                 position = at
             if not total_seconds and isinstance(values.get('duration'), (int, float)) and values['duration'] > 0:
                 duration = values['duration']

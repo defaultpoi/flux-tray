@@ -1048,6 +1048,16 @@ class _RealMpvCase(PodcastCase):
         patcher = mock.patch.object(rt, '_watch_local_playback', side_effect=quick)
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.looks, get = [], rt._mpv_get_properties
+
+        def recorded(names, *args, **kwargs):
+            values = get(names, *args, **kwargs)
+            if 'percent-pos' in names:  # a look of the watcher
+                self.looks.append((time.monotonic(), (values or {}).get('path'), (values or {}).get('time-pos')))
+            return values
+        patcher = mock.patch.object(rt, '_mpv_get_properties', side_effect=recorded)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
         def end():
             try:
@@ -1077,6 +1087,17 @@ class _RealMpvCase(PodcastCase):
 
     def entries(self):
         return [e['filename'] for e in rt.mpv_playlist() or ()]
+
+    def why(self):
+        """The message of a failed wait for a watched mark (CI shows it, and nothing else of the run): what is still unwatched,
+        and what the watcher read at each look, as `seconds since its first look=mpv's time in the file`."""
+        said, last = [], ''
+        for at, path, position in list(self.looks):
+            if path != last:
+                said.append(f'{os.path.basename(path) if path else "no file"}:')
+                last = path
+            said.append(f'{at - self.looks[0][0]:.2f}={"-" if position is None else format(position, ".2f")}')
+        return f'unwatched {[e["id"] for e in self.stub.podcasts.next_unwatched(POD, 5)]}; the watcher read {" ".join(said)}'
 
 
 @unittest.skipUnless(shutil.which('mpv') and shutil.which('ffmpeg'), 'needs mpv and ffmpeg')
@@ -1111,7 +1132,7 @@ class TestStreamingInARealMpv(_RealMpvCase):
         self.assertEqual(self.entries(), [f'{base}/c.wav', f'{base}/b.wav', f'{base}/a.wav'])
         self.assertTrue(rt.is_media_playing(POD))
         self.stub.popup.hide.assert_called_once_with()
-        self.assertTrue(self.until(lambda: not self.stub.podcasts.next_unwatched(POD, 5)), self.stub.podcasts.next_unwatched(POD, 5))
+        self.assertTrue(self.until(lambda: not self.stub.podcasts.next_unwatched(POD, 5)), self.why())
         self.assertEqual([path for path in self.site.requests if path.endswith('.wav')][:3], ['/c.wav', '/b.wav', '/a.wav'])
         self.assertTrue(self.until(lambda: not rt.is_media_playing(POD)))  # the row stops saying playing when the last one ends
         self.assertEqual(os.listdir(self.dir), [])  # nothing was saved
@@ -1135,7 +1156,7 @@ class TestStreamingInARealMpv(_RealMpvCase):
                    episode('b', '2026-02-01', url=self.site.base + '/b.wav'), episode('a', '2026-01-01', url=self.site.base + '/a.wav'))
         self.stub.on_podcast_row_clicked(POD)
         self.assertTrue(self.until(lambda: [e['id'] for e in self.stub.podcasts.next_unwatched(POD, 5)] == ['d', 'a']),
-                        self.stub.podcasts.next_unwatched(POD, 5))  # the two behind it (ahead=) are marked; the dead one is neither watched nor skipped
+                        self.why())  # the two behind it (ahead=) are marked; the dead one is neither watched nor skipped
         self.assertIn((POD, 'd'), self.stub.podcast_unplayable)
         self.assertEqual(len(self.stub.podcast_unplayable), 1)
 

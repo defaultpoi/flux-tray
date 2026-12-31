@@ -618,6 +618,23 @@ class TestWatchingTime(WatcherCase):
     def test_steps_of_normal_playback_add_up(self):
         self.assertEqual(self.played([0, 2, 4, 6, 8]), 8.0)
 
+    def test_what_played_before_the_first_look_counts(self):
+        self.assertEqual(self.played([2, 4, 6]), 6.0)
+
+    def test_a_first_reading_further_in_than_a_step_of_playing_is_not_played_time(self):
+        self.assertEqual(self.played([900, 902]), 2.0)  # carried on from a place (counted by the caller), or a seek
+
+    def test_a_file_carried_on_from_a_place_is_never_near_enough_to_the_beginning_to_count_twice(self):
+        # the caller adds the place it carried on from to what was played, so the first look must not count it too
+        self.assertGreater(rt.resume_point(rt.RESUME_MIN_SECONDS, watched=False), rt.WATCH_POLL_SECONDS * rt.WATCH_MAX_PLAY_SPEED + 1)
+
+    def test_a_short_file_looked_at_too_early_the_first_time_is_still_watched_when_played_through(self):
+        # CI's failure: a 1.5 s clip, the first look before mpv has a time, and mpv gone to the next file at 1.05 s
+        early = {'path': '/v/a.mp4', 'percent-pos': None, 'time-remaining': None, 'time-pos': None, 'duration': None, 'pause': False}
+        done = self.watch([early] + [timed(p, 1.5) for p in (0.21, 0.42, 0.63, 0.84)], poll=0.2)
+        info = self.stopped[0]
+        self.assertTrue(rt.counts_as_watched(*done[0], info['played'] / info['duration']), info)
+
     def test_a_seek_forward_is_not_played_time(self):
         self.assertEqual(self.played([0, 2, 4, 900, 902]), 6.0)
 
