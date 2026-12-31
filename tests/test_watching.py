@@ -26,7 +26,7 @@ class TestWhatTheWatchTabLists(unittest.TestCase):
 class TestTheRowOfATitleInWatch(unittest.TestCase):
     def test_the_next_episode_with_its_number_and_its_own_title_and_what_is_done_about_it(self):
         name, text, stats, tooltip, color = view(ep(2, 5, 'A Show S02E05 The Wedding'))
-        self.assertEqual((name, text, stats, color), ('A Show', 'S02E05 The Wedding', 'stream', 'ready'))
+        self.assertEqual((name, text, stats, color), ('A Show', 'S02E05 The Wedding', '', 'ready'))
         self.assertEqual(tooltip, 'S02E05 The Wedding\nClick to play from the site\n1 unwatched')
 
     def test_the_number_of_episodes_of_the_whole_show_follows_the_number_when_tmdb_said_it(self):
@@ -100,12 +100,12 @@ def stream_view(episode=None, stream=None, **more):
 
 
 class TestTheRowOfATitleThatStreams(unittest.TestCase):
-    """docs/STREAM-PLAN.md, fork 8 and M2: `stream` in the colour of ready, `Looking…` while the site is asked, one sentence
+    """docs/STREAM-PLAN.md, fork 8 and M2: no status word in the colour of ready, `Looking…` while the site is asked, one sentence
     when it fails, `playing` as before."""
 
-    def test_the_row_says_stream_and_that_a_click_plays_it_from_the_site(self):
+    def test_the_row_has_no_status_word_and_the_hover_says_a_click_plays_it_from_the_site(self):
         name, text, stats, tooltip, color = stream_view(ep(2, 5, 'A Show S02E05 The Wedding'))
-        self.assertEqual((name, text, stats, color), ('A Show', 'S02E05 The Wedding', 'stream', 'ready'))
+        self.assertEqual((name, text, stats, color), ('A Show', 'S02E05 The Wedding', '', 'ready'))
         self.assertEqual(tooltip, 'S02E05 The Wedding\nClick to play from the site\n1 unwatched')
 
     def test_a_file_or_a_download_is_said_instead(self):
@@ -140,7 +140,7 @@ class TestTheRowOfATitleThatStreams(unittest.TestCase):
         self.assertEqual(stream_view(ep(), ('looking', None), playing=True)[2:5:2], ('Looking…', 'busy'))  # another episode is asked for
 
     def test_new_episodes_are_still_counted_after_the_words(self):
-        self.assertEqual(stream_view(ep(), counts=(3, 2, 8))[2], 'stream - 2 new')
+        self.assertEqual(stream_view(ep(), counts=(3, 2, 8))[2], '2 new')
         self.assertEqual(stream_view(ep(), ('looking', None), counts=(3, 2, 8))[2], 'Looking… - 2 new')
 
     def test_a_title_with_nothing_to_watch_says_nothing_of_the_site(self):

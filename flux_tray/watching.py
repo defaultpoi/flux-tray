@@ -38,7 +38,7 @@ def stream_words(stream, playing):
         return 'failed', 'failed', f"Could not play it from the site: {stream[1] or 'unknown error'} (click to try again)"
     if playing:
         return 'playing', 'playing', 'Playing in mpv'
-    return 'stream', 'ready', 'Click to play from the site'
+    return '', 'ready', 'Click to play from the site'
 
 
 def download_words(state):
@@ -67,7 +67,7 @@ def watch_row_view(name, episode, counts, state, ready, playing, error, last, to
     whether its file is on disk, `playing` whether mpv is on this title, `error` why the last look at the site failed, `last`
     the episode watched last. `names` are the other names the site gives the title, to cut from the front of an episode's title.
     `stream` is what the last click that asked the site is at (see `stream_words`); it goes before what the download says.
-    With no click, no download and no file the row says `stream`: what a click does, plays it from the site."""
+    With no click, no download and no file the row says nothing: the green marker and the hover say a click plays it."""
     unwatched, news, listed = counts
     last_text = ' '.join(p for p in (episode_label(last, total_episodes),
                                      clean_title(last.get('title'), (name, *names)) or last['id']) if p) if last else ''

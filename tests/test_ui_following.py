@@ -1062,7 +1062,7 @@ class TestTheHeartOfAFilm(FollowingCase):
 
     def test_the_row_of_a_film_that_is_no_favourite_says_nothing_of_a_job_that_is_winding_down(self):
         with mock.patch.object(self.stub.library_queue, 'state', return_value={'state': 'downloading', 'percent': 42}):
-            self.assertEqual(self.stub.library_row_view(self.film, (1, 0, 1))[2], 'stream')
+            self.assertEqual(self.stub.library_row_view(self.film, (1, 0, 1))[2], '')
             self.favourite(self.film)
             self.assertEqual(self.stub.library_row_view(self.film, (1, 0, 1))[2], '42%')
 
@@ -2213,7 +2213,7 @@ class TestWhatWatchLists(Episodes):
     def test_the_view_of_a_row_is_the_one_the_words_make_of_what_is_kept(self):
         self.store.mark_watched(self.echo, self.ident(1), 1.0)
         name, text, stats, tooltip, color = self.stub.library_row_view(self.echo, self.counts()[self.echo])
-        self.assertEqual((name, text, stats, color), ('Echo', 'S01E02 Name 2', 'stream', 'ready'))
+        self.assertEqual((name, text, stats, color), ('Echo', 'S01E02 Name 2', '', 'ready'))
         self.assertIn('Last watched: S01E01 Name 1', tooltip)
         self.stub.library_errors[self.echo] = 'site down'
         self.assertIn('Last check failed: site down', self.stub.library_row_view(self.echo, self.counts()[self.echo])[3])
@@ -2314,7 +2314,7 @@ class TestPlayingFromTheSiteInARealMpv(FollowingCase):
         self.assertIsNone(episode['resume'])
         self.assertFalse(rt.is_media_playing(self.echo))
         row = self.stub.library_row_view(self.echo, self.store.watch_counts()[self.echo])
-        self.assertEqual((row[1], row[2]), ('S01E02 Name 2', 'stream'))
+        self.assertEqual((row[1], row[2]), ('S01E02 Name 2', ''))
 
     def test_an_episode_closed_part_way_keeps_its_place_and_is_not_watched(self):
         for name, value in (('RESUME_MIN_SECONDS', 1), ('RESUME_REWIND_SECONDS', 0.5)):  # (the clip is 4 s long; a place is kept after 20)
@@ -2428,11 +2428,11 @@ class TestPlayingFromTheSite(Episodes):
         self.assertTrue(rt.is_media_playing(self.echo))
         self.assertEqual(self.row()[1:3], ('S01E01 Name 1', 'playing'))
         self.end_of_playing(10.0, 1000.0, position=100.0, duration=1100.0, played=100.0)
-        self.assertEqual(self.row()[1:3], ('S01E01 Name 1', 'stream'))
+        self.assertEqual(self.row()[1:3], ('S01E01 Name 1', ''))
         self.assertFalse(rt.is_media_playing(self.echo))
 
     def test_the_row_says_stream_without_a_file_and_ready_with_one(self):
-        self.assertEqual(self.row()[1:3], ('S01E01 Name 1', 'stream'))
+        self.assertEqual(self.row()[1:3], ('S01E01 Name 1', ''))
         self.assertEqual(self.row()[3:5][1], 'ready')
         self.assertIn('Click to play from the site', self.row()[3])
         self.have(1)
@@ -2623,7 +2623,7 @@ class TestPlayingFromTheSite(Episodes):
         self.stub._library_streaming.discard(self.echo)
         self.stub.forget_stream_failures()
         self.assertEqual(self.stub.library_streams, {})
-        self.assertEqual(self.row()[2], 'stream')
+        self.assertEqual(self.row()[2], '')
 
     def test_nothing_is_started_for_a_title_with_nothing_to_watch(self):
         for number in (1, 2, 3):

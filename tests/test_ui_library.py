@@ -603,10 +603,10 @@ class TestTheWatchTabWhileStreaming(LibraryCase):
     def watch_rows(self):
         return self.accordion.watch_listbox.get_children()
 
-    def test_a_row_says_stream_in_the_place_of_not_downloaded(self):
+    def test_a_row_with_no_file_has_no_status_word(self):
         film, show = self.watch_rows()
-        self.assertEqual(label_texts(film), ['\u25cf', 'Delta', '- stream', '\u2661'])
-        self.assertEqual(label_texts(show), ['\u25cf', 'Echo - S01E02 Episode 2', '- stream', '\u2661'])
+        self.assertEqual(label_texts(film), ['\u25cf', 'Delta', '', '\u2661'])
+        self.assertEqual(label_texts(show), ['\u25cf', 'Echo - S01E02 Episode 2', '', '\u2661'])
 
     def test_a_failure_is_failed_on_the_row_in_place_with_its_sentence_in_the_hover(self):
         film, show = self.watch_rows()
@@ -659,8 +659,8 @@ class TestTheWatchAndTrackTabs(LibraryCase):
     def test_a_row_says_the_title_its_next_episode_and_what_is_done_about_it(self):
         self.accordion.refresh()
         film, show = self.watch_rows()
-        self.assertEqual(label_texts(film), ['\u25cf', 'Delta', '- stream', '\u2661'])  # (a film has a heart, a show none)
-        self.assertEqual(label_texts(show), ['\u25cf', 'Echo - S01E02 Episode 2', '- stream', '\u2661'])  # the first is before the start
+        self.assertEqual(label_texts(film), ['\u25cf', 'Delta', '', '\u2661'])  # (a film has a heart, a show none)
+        self.assertEqual(label_texts(show), ['\u25cf', 'Echo - S01E02 Episode 2', '', '\u2661'])  # the first is before the start
         self.assertEqual(show.get_child().popover_data, {'type': 'library', 'key': 'tv:5'})
 
     def test_a_row_that_is_downloading_shows_the_percent_in_place_without_being_made_again(self):
