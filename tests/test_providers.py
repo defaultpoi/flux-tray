@@ -142,6 +142,14 @@ class TestTheEpisodesASiteLists(unittest.TestCase):
         self.assertEqual(rows[0]['name'], 'a')  # no title: the id is its name
 
 
+class TestAnEpisodeWithNoTitleOfItsOwn(unittest.TestCase):
+    def test_a_numbered_one_stays_without_and_another_goes_by_its_id(self):
+        listed = [{'id': 'https://example.com/e5', 'title': '', 'season': 1, 'episode': 5}, {'id': 'x', 'title': ''}]
+        _title, episodes = rt.normalize_episodes('drv', ('Show', listed))
+        self.assertEqual([e['title'] for e in episodes], ['', 'x'])
+        self.assertEqual([r['name'] for r in rt.episode_rows(episodes)], ['', 'x'])
+
+
 class TestNormalizeEpisodes(unittest.TestCase):
     def norm(self, episodes, title='Show', name='drv'):
         return rt.normalize_episodes(name, (title, episodes))

@@ -235,6 +235,14 @@ class TestFsonlineResolve(unittest.TestCase):
             self.fetch_subtitles.side_effect = self.http_error(500)  # not found out: nothing is hidden for it
             self.assertNotIn('no_subs', self.plugin.list_episodes(self.PAGE)[1][0])
 
+    def test_an_episode_the_site_gives_no_name_has_no_title(self):
+        import bs4
+        links = '<a href="/episod/echo/s1-e1/">Episod 1</a><a href="/episod/echo/s1-e2/">Episod 2: Plecarea</a>'
+        self.get_soup.return_value = bs4.BeautifulSoup(links, 'html.parser')
+        with mock.patch.object(self.plugin, '_has_no_subtitles', return_value=False):
+            episodes = self.plugin.list_episodes('https://fsonline.example/seriale/echo/')[1]
+        self.assertEqual([e['title'] for e in episodes], ['', 'Plecarea'])
+
     def test_the_newest_episodes_without_subtitles_are_marked_and_no_older_one_is_asked(self):
         links = ''.join(f'<a href="/episod/echo/s1-e{n}/">Episod {n}</a>' for n in (1, 2, 3, 4))
         import bs4

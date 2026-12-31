@@ -446,7 +446,7 @@ def list_episodes(source: str):
             name = re.sub(r'^\s*Episod\s+\d+\s*:?\s*', '', link.get_text(strip=True), flags=re.IGNORECASE)
             ep_data = {
                 'id': full_url,
-                'title': name or f'Episod {episode}',
+                'title': name,
                 'season': season,
                 'episode': episode,
                 'ref': full_url,

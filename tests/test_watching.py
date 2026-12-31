@@ -24,6 +24,12 @@ class TestWhatTheWatchTabLists(unittest.TestCase):
 
 
 class TestTheRowOfATitleInWatch(unittest.TestCase):
+    def test_an_episode_with_no_title_of_its_own_is_its_number(self):
+        name, text, _stats, tooltip, _color = view(ep(1, 5, ''), last=ep(1, 4, ''))
+        self.assertEqual((name, text), ('A Show', 'S01E05'))
+        self.assertIn('Last watched: S01E04', tooltip)
+        self.assertNotIn('e14', tooltip)  # its id
+
     def test_a_film_is_named_once_however_the_site_writes_its_title(self):
         site = 'Delta - Delta Partea III'  # a title and its translation, which is also the site's name of the page
         name, text, _stats, tooltip, _color = rt.watch_row_view('Delta', ep(None, None, site), (1, 0, 1), None, False, False, None, None,

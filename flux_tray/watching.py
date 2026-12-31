@@ -70,8 +70,8 @@ def watch_row_view(name, episode, counts, state, ready, playing, error, last, to
     `stream` is what the last click that asked the site is at (see `stream_words`); it goes before what the download says.
     With no click, no download and no file the row says nothing: the green marker and the hover say a click plays it."""
     unwatched, news, listed = counts
-    last_text = ' '.join(p for p in (episode_label(last, total_episodes),
-                                     clean_title(last.get('title'), (name, *names)) or last['id']) if p) if last else ''
+    last_text = (' '.join(p for p in (episode_label(last, total_episodes), clean_title(last.get('title'), (name, *names))) if p)
+                 or last['id']) if last else ''
     last_line = f'Last watched: {last_text}' if last else ''
     error_line = f'Last check failed: {error}' if error else ''
     if episode is None:

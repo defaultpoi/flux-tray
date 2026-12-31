@@ -100,7 +100,8 @@ def episode_rows(episodes):
         season, number = episode.get('season'), episode.get('episode')
         if not all(isinstance(n, int) and not isinstance(n, bool) for n in (season, number)):
             season, number = season_episode(episode.get('title'))
-        rows.append({'id': ident, 'name': str(episode.get('title') or ident), 'season': season, 'episode': number,
+        unnamed = '' if season is not None and number is not None else ident  # the number is enough to show
+        rows.append({'id': ident, 'name': str(episode.get('title') or unnamed), 'season': season, 'episode': number,
                      'date': episode.get('date') or '', 'data': dict(episode)})
     return rows
 
@@ -234,7 +235,8 @@ def normalize_episodes(driver_name, result):
         seen.add(ident)
         episode = dict(entry)
         episode['id'] = ident
-        episode['title'] = str(entry.get('title') or ident)
+        numbered = all(isinstance(entry.get(k), int) for k in ('season', 'episode'))
+        episode['title'] = str(entry.get('title') or ('' if numbered else ident))
         date = str(entry.get('date') or '')[:10]
         episode['date'] = date if _DATE_RE.fullmatch(date) else ''
         episode['driver'] = driver_name
