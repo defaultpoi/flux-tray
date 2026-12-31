@@ -19,7 +19,7 @@ from ..hls import DownloadCancelled, local_copy, variant_to_play, PLACEHOLDER_SE
 from ..library import follow_due, is_released, look_due, preview_episode, today
 from ..links import is_web_url, open_link
 from ..log import _log
-from ..mediafiles import clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files, resolve_files
+from ..mediafiles import clean_title, download_episode, episode_basepath, episode_label, episode_paths, partial_files, resolve_files, videos_in
 from ..playback import (
     PlayRequest, clear_media_playing, counts_as_watched, is_media_playing, mpv_append_playlist, mpv_append_stream, mpv_move_entry, mpv_playlist,
     mpv_remove_entry, play_media_file, play_stream, playing_media_episode, resume_point, set_media_playing,
@@ -259,7 +259,12 @@ class FollowingMixin:
         name, names = self._library_names(key)
         root = load_media_settings()['path']
         for episode in store.episodes(key):
-            self._remove_partial_files(episode_basepath(root, name, episode, store.taken_paths(key, episode['id']), names=names))
+            if self._library_file_ready(episode):  # (what is left of it is beside the file, wherever a new one would go)
+                base = os.path.splitext(episode['video'])[0]
+            else:
+                named, taken = self._library_file_naming(key, episode, root, name)
+                base = episode_basepath(root, name, named, taken, names=names)
+            self._remove_partial_files(base)
         gone = [episode_id for episode_id, files in store.files_of(key) if self._trash_episode_files(files)]
         if gone:
             store.clear_files(key, gone)
@@ -286,6 +291,14 @@ class FollowingMixin:
         title = self.library.title(key)
         return (title['title'] if title else key), (self.library.page_title(key) or None,)
 
+    def _library_file_naming(self, key, episode, root, name):
+        """(the episode as its files are named after it, the paths whose names are taken). A film's files carry its name
+        alone, so a video already in its folder (another film of that name, or one put there by hand) is not written over."""
+        taken = self.library.taken_paths(key, episode['id'])
+        if (self.library.title(key) or {}).get('type') != 'movie':
+            return episode, taken
+        return {}, taken | videos_in(root, name)
+
     def _download_library_episode(self, key, episode_id, control):
         """The job of one episode: runs on the download queue's thread, raises when the download fails, and leaves no partial
         file behind when it was cancelled (a failed one keeps them, so the next try carries on)."""
@@ -294,8 +307,9 @@ class FollowingMixin:
         if episode is None or self._library_file_ready(episode):  # (queued again while a stopped run of it still finished)
             return
         name, names = self._library_names(key)
-        root, taken = load_media_settings()['path'], store.taken_paths(key, episode_id)
-        base = episode_basepath(root, name, episode, taken, names=names)
+        root = load_media_settings()['path']
+        named, taken = self._library_file_naming(key, episode, root, name)
+        base = episode_basepath(root, name, named, taken, names=names)
         try:
             driver = self.media_registry.provider_of(episode)
             if driver.download:  # the provider fetches the files itself
@@ -303,7 +317,7 @@ class FollowingMixin:
             else:
                 kind, found = normalize_resolution(driver.resolve(episode) if driver.resolve else resolve_files(episode))
                 files = self._library_files_from_browser(key, episode_id, found, control) if kind == 'browser' else found
-                paths = episode_paths(root, name, episode, files, taken, names=names)
+                paths = episode_paths(root, name, named, files, taken, names=names)
                 saved = normalize_saved(download_episode(paths, files, progress=control.progress, cancelled=control.cancelled,
                                                          screen=media_target_size()))
         except Exception as error:

@@ -112,10 +112,10 @@ def safe_name(text, limit=90):
 
 
 def episode_basename(source_title, episode, names=()):
-    """'Show - S01E05 - Title' (the label is the date when there is no number);
-    `names` are other names the source goes by, to cut from the front of the title."""
+    """'Show - S01E05 - Title' (the label is the date when there is no number, and what an episode has none of is left out:
+    {} gives the source's name alone); `names` are other names the source goes by, to cut from the front of the title."""
     title = clean_title(episode.get('title'), (source_title, *names))
-    parts = [safe_name(source_title), episode_label(episode), safe_name(title)]
+    parts = [safe_name(source_title), episode_label(episode), safe_name(title) if title else '']
     return ' - '.join(p for p in parts if p)
 
 
@@ -134,6 +134,16 @@ def episode_basepath(root, source_title, episode, taken=(), names=()):
 
 
 PARTIAL_SUFFIXES = ('.part', '.ytdl')
+
+
+def videos_in(root, source_title):
+    """The finished videos in a source's folder."""
+    directory = os.path.join(os.path.expanduser(root), safe_name(source_title))
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return set()
+    return {os.path.join(directory, name) for name in names if os.path.splitext(name)[1].lower() in VIDEO_EXTENSIONS}
 
 
 def partial_files(base):

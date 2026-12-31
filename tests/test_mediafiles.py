@@ -430,5 +430,11 @@ class TestDownloads(SiteCase):
             rt.download_episode(paths, files, cancelled=lambda: True)
 
 
+class TestTheNameOfAFileWithNoTitle(unittest.TestCase):
+    def test_what_there_is_none_of_is_left_out(self):
+        self.assertEqual(rt.episode_basename('Show', {'title': '', 'season': 1, 'episode': 5, 'date': ''}), 'Show - S01E05')
+        self.assertEqual(rt.episode_basename('Delta', {}), 'Delta')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -1011,7 +1011,7 @@ class TestTheHeartOfAFilm(FollowingCase):
         with mock.patch.object(self.stub, '_plan_library_downloads'):
             self.follow()
         self.stub._trash_episode_files = mock.Mock(side_effect=self.trash)
-        self.path = os.path.join(self.dir, 'Delta', 'Delta - Delta.mp4')
+        self.path = os.path.join(self.dir, 'Delta', 'Delta.mp4')
 
     def trash(self, files):
         if os.path.exists(files['video']):
@@ -1032,6 +1032,23 @@ class TestTheHeartOfAFilm(FollowingCase):
         self.heart(False)
         self.assertIsNone(self.video())
         self.assertFalse(os.path.exists(self.path))
+
+    def test_a_video_already_in_the_folder_under_that_name_is_not_written_over(self):
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, 'wb') as other:
+            other.write(b'another film of that name')
+        self.heart(True)
+        self.assertEqual(self.video(), os.path.join(self.dir, 'Delta', 'Delta (2).mp4'))
+        with open(self.path, 'rb') as other:
+            self.assertEqual(other.read(), b'another film of that name')
+
+    def test_the_heart_taken_off_leaves_the_partial_file_of_another_film_of_that_name(self):
+        self.heart(True)
+        other = os.path.join(self.dir, 'Delta', 'Delta (2).mp4.part')
+        for path in (self.path + '.part', other):
+            open(path, 'wb').close()
+        self.heart(False)
+        self.assertEqual((os.path.exists(self.path + '.part'), os.path.exists(other)), (False, True))
 
     def test_the_heart_taken_off_stops_the_job_drops_the_partial_file_and_forgets_the_browser_window(self):
         os.makedirs(os.path.dirname(self.path))
