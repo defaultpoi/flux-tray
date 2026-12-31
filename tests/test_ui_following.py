@@ -958,6 +958,14 @@ class TestFilms(FollowingCase):
     def watch(self):
         self.stub._on_library_played(self.film, FILM_PAGE, 100.0, 0.0)
 
+    def test_a_film_is_named_once_in_watch_and_in_mpv_whatever_the_site_calls_it(self):
+        site = 'Delta - Delta Partea III'
+        self.store.merge_episodes(self.film, rt.episode_rows([film_episode(site)]))
+        self.store.set_page(self.film, 'one', FILM_PAGE, site, 3.0)
+        name, text, *_rest = self.stub.library_row_view(self.film, (1, 0, 1))
+        self.assertEqual((name, text), ('Delta', ''))
+        self.assertEqual(self.stub._library_play_title(self.film, self.store.episode(self.film, FILM_PAGE)), 'Delta')
+
     def test_a_film_watched_through_goes_to_seen_at_once_and_its_file_stays(self):
         self.watch()
         self.assertEqual(self.store.mark_of(self.film)['state'], 'seen')

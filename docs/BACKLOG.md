@@ -27,6 +27,9 @@ Tests:
 - [found] A real mpv in `TestAStreamPlaylistInARealMpv` gave no reply to `get_property` for over 3 s in one full run of seven (2026-12-24) and none of 100 runs of the test alone, half on a loaded CPU. The cause is not known; the test's read now waits 10 s. If it times out again, start that mpv with `--log-file` and keep the log.
 - [found] `test_the_watcher_follows_mpv_to_the_next_entry_and_mpv_is_quit_when_that_one_ends` (real mpv) reported nothing within 25 s in one full run (2026-12-24); the next full run and 31 runs of the test alone passed. The cause is not known.
 
+Movies:
+- [found] A favourite film's file is named after your title and the site's (`Delta - Delta.mp4`, or with a translation `Dune Part Three - Dune Part Three - Dune Partea III.mp4`): `episode_basename` cuts the site's name from the front and falls back to all of it when nothing is left (seen 2026-12-31). Watch and mpv name a film once since then.
+
 ## Needs the owner's desktop
 
 - [found] The popup given its height back when an open list is collapsed (2026-12-24) was run under Xvfb with no window manager, not on XFCE.

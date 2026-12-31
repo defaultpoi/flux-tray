@@ -357,10 +357,12 @@ class FollowingMixin:
 
     def _library_play_title(self, key, episode):
         name, names = self._library_names(key)
-        total = self.library.total_episodes(key) if self.library.title(key)['type'] == 'tv' else None
+        if self.library.title(key)['type'] == 'movie':
+            return name  # a film is its name only, whatever the site calls it
+        total = self.library.total_episodes(key)
         shown = clean_title(episode.get('title'), (name, *names))
         parts = ' '.join(p for p in (episode_label(episode, total), '' if shown.lower() == name.lower() else shown) if p)
-        return f'{name} \u00b7 {parts}'.strip(' \u00b7') if parts else name  # a film is its name only
+        return f'{name} \u00b7 {parts}'.strip(' \u00b7') if parts else name
 
     def on_library_row_clicked(self, key):
         """Plays a title's next episode to watch, from where it stopped: its file when it is on disk, else from its site
@@ -1060,4 +1062,4 @@ class FollowingMixin:
             bool(episode) and self._library_file_ready(episode), is_media_playing(key), self.library_errors.get(key),
             store.last_watched(key),
             store.total_episodes(key) if title['type'] == 'tv' else None, self._library_names(key)[1],
-            stream=self.library_streams.get(key))
+            stream=self.library_streams.get(key), film=title['type'] == 'movie')

@@ -59,13 +59,14 @@ def download_words(state):
     return None
 
 
-def watch_row_view(name, episode, counts, state, ready, playing, error, last, total_episodes=None, names=(), stream=None):
+def watch_row_view(name, episode, counts, state, ready, playing, error, last, total_episodes=None, names=(), stream=None, film=False):
     """What a title's row in Watch shows: (name, next episode text, stats text, tooltip, marker colour key).
 
     `episode` is the next one to watch (None when there is none), `counts` is (to watch, new, listed), `state` its entry in
     the downloads ('queued', 'downloading' with a percent or, while a browser window is wanted, `browser` ('starting' or 'waiting'), or 'failed' with an error, and `by_hand` when only a click tries it again; None when nothing is going on), `ready`
     whether its file is on disk, `playing` whether mpv is on this title, `error` why the last look at the site failed, `last`
-    the episode watched last. `names` are the other names the site gives the title, to cut from the front of an episode's title.
+    the episode watched last. `names` are the other names the site gives the title, to cut from the front of an episode's title. A `film` is named once, by
+    `name`: what a site calls it may carry a translation.
     `stream` is what the last click that asked the site is at (see `stream_words`); it goes before what the download says.
     With no click, no download and no file the row says nothing: the green marker and the hover say a click plays it."""
     unwatched, news, listed = counts
@@ -79,7 +80,7 @@ def watch_row_view(name, episode, counts, state, ready, playing, error, last, to
         return name, text, stats, '\n'.join(html.escape(p, quote=False) for p in (last_line, error_line) if p), 'idle'
     label = episode_label(episode, total_episodes)
     shown = clean_title(episode.get('title'), (name, *names))
-    text = ' '.join(p for p in (label, '' if shown.lower() == name.lower() else shown) if p)  # a film is its name only
+    text = '' if film else ' '.join(p for p in (label, '' if shown.lower() == name.lower() else shown) if p)
     download = download_words(state)
     if stream:
         stats, color, hint = stream_words(stream, playing)
