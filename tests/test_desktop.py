@@ -20,11 +20,11 @@ class TestListAllUpdates(unittest.TestCase):
     def test_success(self):
         line = 'cryptsetup-2.8.8_1 update x86_64 https://r 1 2\n'
         with mock.patch.object(rt.subprocess, 'Popen', return_value=self._proc(out=line)):
-            self.assertEqual(rt.list_all_updates(), ['cryptsetup'])
+            self.assertEqual(rt.list_all_updates(), {'cryptsetup': '2.8.8_1'})
 
-    def test_no_updates_is_empty_list_not_none(self):
+    def test_no_updates_is_empty_not_none(self):
         with mock.patch.object(rt.subprocess, 'Popen', return_value=self._proc()):
-            self.assertEqual(rt.list_all_updates(), [])
+            self.assertEqual(rt.list_all_updates(), {})
 
     def test_nonzero_exit_is_failure(self):
         with mock.patch.object(rt.subprocess, 'Popen', return_value=self._proc(rc=1)):

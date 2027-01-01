@@ -429,6 +429,17 @@ class TestUpdateScanVsInstall(TestUpdatesDue):
         scan.assert_not_called()
         self.assertEqual(stub.state.get('updates_fail_count', 0), 0)  # skipped, not failed
 
+    def test_each_update_keeps_the_version_it_brings(self):
+        stub = self.Stub(0)
+        stub.on_new_items = mock.Mock()
+        stub.state['available_updates'] = [{'id': 'x', 'title': 'Update available for a', 'link': '', 'pkgname': 'a'}]
+        with mock.patch.object(rt.time_module, 'time', return_value=1_000_000_000.0), \
+                mock.patch.object(rt, 'list_all_updates', return_value={'a': '2.0_1', 'b': '1.1_3'}), \
+                mock.patch.object(rt, 'save_state'), mock.patch.object(rt.GLib, 'idle_add'):
+            stub.check_updates_if_due(force=True)
+        self.assertEqual([(e['pkgname'], e['version']) for e in stub.state['available_updates']],
+                         [('a', '2.0_1'), ('b', '1.1_3')])
+
     def test_lock_is_released_after_a_scan(self):
         stub = self.Stub(0)
         with mock.patch.object(rt.time_module, 'time', return_value=1_000_000_000.0), \

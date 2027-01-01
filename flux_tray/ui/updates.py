@@ -124,6 +124,7 @@ class UpdatesMixin:
                     }
                     existing[pkgname] = entry
                     promoted_new.append(entry)
+                existing[pkgname]['version'] = pkgnames[pkgname]  # for the window beside the popup
             self.state['available_updates'] = [existing[p] for p in pkgnames if p in existing]
             self.state['updates_last_checked'] = now
             self.state['updates_fail_count'] = 0

@@ -1,5 +1,5 @@
-"""What the window beside the popup adds for a void-packages commit: for an installed package, what its changelog says
-above the installed version; for any other, its description and homepage. No GTK.
+"""What the window beside the popup adds for a void-packages commit or a row of Updates available: for an installed
+package, what its changelog says above the installed version; for any other, its description and homepage. No GTK.
 
 xbps itself has the changelog address, homepage and description of an installed package (so subpackages count by their
 own names); for one that is not installed they are read from the template at the commit."""
@@ -40,6 +40,14 @@ def package_commit(item):
         return None
     update = None if new_package else _PKG_UPDATE.match(subject.group(2))
     return link.group(1), subject.group(1), update.group(1).rstrip('.:') if update else None
+
+
+def package_of(item):
+    """What package_note is asked for a row, (commit, package, new version), else None. A row of Updates available has
+    no commit, and its version carries the revision; one saved before the versions were kept has none."""
+    if item.get('pkgname'):
+        return (None, item['pkgname'], item['version']) if item.get('version') else None
+    return package_commit(item)
 
 
 def _older(one, other):
@@ -169,16 +177,21 @@ def _changes(url, installed, new):
 
 
 def package_note(commit, name, new):
-    """What the window adds for a commit of `name`: {'heading', 'text', 'link', 'button'} ('' for what there is none
+    """What the window adds for a commit of `name`, or with no commit for its update to `new`: {'heading', 'text', 'link', 'button'} ('' for what there is none
     of), or None for nothing. Runs xbps-query and may download: for a worker thread."""
     if not shutil.which('xbps-query'):
         return None
     pkgver = get_installed_version(name)
     if pkgver is None:
-        return _about_from_template(commit, name)
+        return _about_from_template(commit, name) if commit else None
     if new is None:
         return None  # installed, and the commit brings no new version
-    installed = re.sub(r'_\d+$', '', pkgver.removeprefix(name + '-'))
+    have = pkgver.removeprefix(name + '-')
+    installed = re.sub(r'_\d+$', '', have)
+    if not commit:
+        if new != have and re.sub(r'_\d+$', '', new) == installed:
+            return _pkg_note(f'A rebuild of {installed} ({have} \u2192 {new}): no new version upstream')
+        new = re.sub(r'_\d+$', '', new)
     if installed == new or _older(new, installed):
         return _pkg_note(f'You have {installed}')
     url = get_installed_property(name, 'changelog')

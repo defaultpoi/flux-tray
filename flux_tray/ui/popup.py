@@ -853,7 +853,8 @@ class PopupMixin:
         return row
 
     def build_info_row(self, entry):
-        """Purely informational row: no mark-as-read button, no click action.
+        """Informational row: no mark-as-read button, no click action; the window
+        beside the popup says what the update brings (ui/reader.py).
         Used for 'Updates available' entries — install is only ever triggered
         via the section header (install all), never per-row."""
         row = Gtk.ListBoxRow()
@@ -874,14 +875,10 @@ class PopupMixin:
             )
             box.pack_start(status_label, False, False, 0)
 
-        full_title = entry['title']
-        label, truncated = _title_label(full_title)
-        if truncated:
-            label.set_tooltip_text(full_title)
-            row.set_tooltip_text(full_title)
-
+        label, _truncated = _title_label(entry['title'])  # the whole title is in the window beside the popup
         box.pack_start(label, True, True, 0)
         row.add(box)
+        row.package_item = entry  # not news_item: the keyboard and the right click act on those
         return row
 
     def build_row(self, entry, saved=False):

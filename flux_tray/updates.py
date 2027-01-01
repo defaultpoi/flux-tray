@@ -239,23 +239,23 @@ _CHANGE_LINES_MAX = 500  # lines kept per step that has a reader
 
 
 def parse_xbps_updates(output):
-    """Pure parser for `xbps-install -Mn -u` output: returns the pkgnames whose
-    action is 'update'. Lines look like
+    """Pure parser for `xbps-install -Mn -u` output: {pkgname: the new version_revision},
+    in the output's order, for those whose action is 'update'. Lines look like
         cryptsetup-2.8.8_1 update x86_64 https://... 3203607 568523"""
-    updates = []
+    updates = {}
     for line in output.splitlines():
         parts = line.split()
         if len(parts) < 2 or parts[1] != 'update':
             continue
-        match = re.match(r'^(.+)-[0-9][^-]*$', parts[0])
+        match = re.match(r'^(.+)-([0-9][^-]*)$', parts[0])
         if match:
-            updates.append(match.group(1))
+            updates[match.group(1)] = match.group(2)
     return updates
 
 
 def list_all_updates():
     """Read-only, in-memory, system-wide dry run — no root needed, nothing written
-    to disk. Returns a list of pkgnames that have a real newer build published.
+    to disk. Returns the pkgnames that have a real newer build published, each with its version.
 
     Real xbps-install -Mn -u output (per package) looks like:
         cryptsetup-2.8.8_1 update x86_64 https://repo-default.voidlinux.org/current 3203607 568523

@@ -36,7 +36,7 @@ class App:
             label = rt.Gtk.Label(label=item['title'])
             label.set_size_request(300, 24)
             row.add(label)
-            row.news_item = item
+            setattr(row, 'package_item' if 'pkgname' in item else 'news_item', item)
             self.listbox.add(row)
         self.popup.add(self.listbox)
         self.popup.move(500, 50)
@@ -301,8 +301,10 @@ NOTE = {'heading': 'Changes since 1.1.5', 'text': '1.2.1\n- Shift-Enter & <more>
 
 @REAL_GTK
 class TestTheWindowOfAPackageCommit(unittest.TestCase):
+    item = COMMIT_ITEM
+
     def app(self, note=NOTE, **kwargs):
-        app = App([COMMIT_ITEM], **kwargs)
+        app = App([self.item], **kwargs)
         self.addCleanup(app.popup.destroy)
         self.addCleanup(app.close_reader)
         patches = [mock.patch.object(rt, 'NEWS_HOVER_DELAY_MS', 20), mock.patch.object(rt, 'open_link'),
@@ -362,6 +364,28 @@ class TestTheWindowOfAPackageCommit(unittest.TestCase):
         window = app._reader
         app.close_reader()
         self.assertFalse(app._package_loaded(window, NOTE))
+
+UPDATE_ITEM = {'id': '7', 'title': 'Update available for term', 'link': '', 'pkgname': 'term', 'version': '1.2.1_1'}
+
+
+@REAL_GTK
+class TestTheWindowOfAnUpdateRow(TestTheWindowOfAPackageCommit):
+    item = UPDATE_ITEM
+
+    def test_a_resting_pointer_shows_what_is_new(self):
+        app = self.app()
+        app.point_at(0)
+        pump(lambda: app._reader is not None and 'Changes since 1.1.5' in app.said())
+        self.package_note.assert_called_once_with(None, 'term', '1.2.1_1')
+
+    def test_the_kept_window_offers_no_page_and_says_nothing_of_a_feed(self):
+        app = self.app()
+        app.click(0)
+        pump(lambda: self.buttons(app))
+        self.assertEqual([b.get_label() for b in app._reader.bar.get_children()], ['Open changelog', '\u2715'])
+        self.assertNotIn('The feed sends no text', app.said())
+
+    test_the_subject_is_not_said_again_under_the_heading = None  # an update row has no message
 
 if __name__ == '__main__':
     unittest.main()

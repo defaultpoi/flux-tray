@@ -11,7 +11,7 @@ from ..article import (ArticleError, better_article, download_bytes, fetch_artic
 from ..gi_env import GLib, Gdk, GdkPixbuf, Gtk, Pango
 from ..links import is_web_url, open_link
 from ..log import _log
-from ..pkgnews import package_commit, package_note
+from ..pkgnews import package_commit, package_note, package_of
 from ..rules import item_detail_text, item_summary
 from .popup import MAX_TITLE_LEN
 from .rows import place_beside, screen_geometry
@@ -64,6 +64,11 @@ def _package_text(note):
     return heading + ('\n' + _body_text(note['text']) if note['text'] else '')
 
 
+def _row_item(row):
+    """What the window would show for a row: a news item or an entry of Updates available, else None."""
+    return getattr(row, 'news_item', None) or getattr(row, 'package_item', None)
+
+
 def _quiet_text(text):
     """Author, categories and what the window says of itself: the list's own size, in grey."""
     return f'<span foreground="#555555">{GLib.markup_escape_text(text)}</span>'
@@ -87,11 +92,12 @@ class ReaderMixin:
 
     @staticmethod
     def _news_row_at(listbox, event):
-        """The news row under the pointer, else None. Over the button of a row the event's position is the button's."""
+        """The row under the pointer that has a window, else None. Over the button of a row the event's position is the
+        button's."""
         widget = Gtk.get_event_widget(event)
         where = widget.translate_coordinates(listbox, int(event.x), int(event.y)) if widget else None
         row = listbox.get_row_at_y(where[1] if where else int(event.y))
-        return row if getattr(row, 'news_item', None) else None
+        return row if _row_item(row) else None
 
     def _on_news_motion(self, listbox, event):
         row = self._news_row_at(listbox, event)
@@ -104,7 +110,7 @@ class ReaderMixin:
 
     def _news_hover_elapsed(self, row):
         self._reader_timer = 0
-        self.show_reader(row.news_item, pinned=False)
+        self.show_reader(_row_item(row), pinned=False)
         return False
 
     def _on_news_leave(self, _listbox, event):
@@ -118,7 +124,7 @@ class ReaderMixin:
             self._drop_news_hover()  # a click acts on the row: what the pointer opened goes
             return False
         if event.type == Gdk.EventType.BUTTON_PRESS:  # not the extra event of a double click
-            self.toggle_pinned_reader(row.news_item)
+            self.toggle_pinned_reader(_row_item(row))
         return True
 
     def toggle_pinned_reader(self, item):
@@ -162,7 +168,8 @@ class ReaderMixin:
         link = item.get('link')
         look_in_page = not picture and self.online and wants_article_page(link)
         commit = package_commit(item)
-        package = commit if self.online else None
+        package = package_of(item) if self.online else None
+        update = 'pkgname' in item  # a row of Updates available: no page of its own, nothing but the package
         body = text
         if commit:  # a commit's message begins with its subject, which the heading says already
             first, _, rest = text.partition('\n')
@@ -186,13 +193,14 @@ class ReaderMixin:
         window.bar = None
         if pinned:
             window.bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-            browser = Gtk.Button(label='Open in browser')
-            browser.set_sensitive(self.online and is_web_url(link))
-            browser.connect('clicked', lambda *_: self._reader_to_browser(item))
             close = Gtk.Button(label='\u2715')
             close.set_tooltip_text('Close')
             close.connect('clicked', lambda *_: self.close_reader())
-            window.bar.pack_start(browser, False, False, 0)
+            if not update:
+                browser = Gtk.Button(label='Open in browser')
+                browser.set_sensitive(self.online and is_web_url(link))
+                browser.connect('clicked', lambda *_: self._reader_to_browser(item))
+                window.bar.pack_start(browser, False, False, 0)
             window.bar.pack_end(close, False, False, 0)
             frame.pack_start(window.bar, False, False, 0)
 
@@ -222,7 +230,7 @@ class ReaderMixin:
         window.width = place_beside(self.popup, window, window.limit + (50 if pinned else 2 * NEWS_MARGIN_PX))
         self._reader, self._reader_item, self._reader_pinned = window, item.get('id'), pinned
         frame.show_all()
-        if pinned:
+        if pinned and not update:
             self._start_article(window, link, title, text)
         self._fit_reader()
         window.show()

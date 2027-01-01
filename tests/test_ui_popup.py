@@ -233,6 +233,20 @@ class TestANewsRowHasNoTooltip(unittest.TestCase):
             self.assertIs(self.build(entry, saved=saved)[0].news_item, entry)
 
 
+class TestAnUpdateRowAsksForTheWindow(unittest.TestCase):
+    def test_it_carries_its_entry_and_has_no_tooltip(self):
+        entry = {'id': '1', 'link': '', 'title': 'x' * (rt.MAX_TITLE_LEN + 20), 'pkgname': 'p'}
+        stub = TestBreakingPulse.Stub()
+        stub.install_status = {}
+        row = mock.MagicMock()
+        with mock.patch.object(rt.Gtk, 'ListBoxRow', return_value=row), mock.patch.object(rt.Gtk, 'Box'), \
+                mock.patch.object(rt.Gtk, 'Label') as label:
+            rt.FluxTray.build_info_row(stub, entry)
+        self.assertIs(row.package_item, entry)
+        row.set_tooltip_text.assert_not_called()
+        label.return_value.set_tooltip_text.assert_not_called()
+
+
 class TestTheNewsListAsksForItsWindow(unittest.TestCase):
     def test_the_list_is_connected_to_the_reader(self):
         app = with_real_popup_builders(mock.MagicMock())

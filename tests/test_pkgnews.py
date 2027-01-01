@@ -64,6 +64,15 @@ class TestWhichCommitsNameAPackage(unittest.TestCase):
         self.assertIsNone(rt.package_commit(news('../x: update to 1')))
 
 
+class TestWhatARowAsksFor(unittest.TestCase):
+    def test_a_commit_and_an_update_row(self):
+        self.assertEqual(rt.package_of(news('a: update to 1.2.')), (COMMIT, 'a', '1.2'))
+        self.assertEqual(rt.package_of({'pkgname': 'a', 'version': '1.2_1'}), (None, 'a', '1.2_1'))
+
+    def test_an_update_saved_without_its_version(self):
+        self.assertIsNone(rt.package_of({'pkgname': 'a', 'title': 'Update available for a', 'link': ''}))
+
+
 class TestWhatAChangelogSaysAboveAVersion(unittest.TestCase):
     def test_everything_above_the_installed_version(self):
         self.assertEqual(rt.changes_since(NEWS, '1.1.5'), '1.2.1 (2026-12-22)\n- Shift-Enter\n\n1.2.0 (2026-03-08)\n- Sessions')
@@ -230,6 +239,24 @@ class TestTheNoteOfAPackage(unittest.TestCase):
 
     def test_a_subject_that_names_no_package_adds_nothing(self):
         self.assertIsNone(rt.package_note(COMMIT, 'srcpkgs', None))
+
+    def test_an_update_row_gets_what_the_update_brings(self):
+        url = self.serve('NEWS', NEWS)
+        self.install('term', '1.1.5_1', changelog=url)
+        note = rt.package_note(None, 'term', '1.2.1_1')
+        self.assertEqual(note['heading'], 'Changes since 1.1.5')
+        self.assertIn('Shift-Enter', note['text'])
+
+    def test_an_update_that_is_only_a_rebuild_says_so(self):
+        self.install('term', '1.2.1_1')
+        self.assertEqual(rt.package_note(None, 'term', '1.2.1_2')['heading'],
+                         'A rebuild of 1.2.1 (1.2.1_1 \u2192 1.2.1_2): no new version upstream')
+        self.assertEqual(rt.package_note(None, 'term', '1.2.1_1')['heading'], 'You have 1.2.1')
+
+    def test_an_update_row_of_a_package_removed_since_adds_nothing(self):
+        with mock.patch.object(rt, '_page') as download:  # there is no commit to read a template at
+            self.assertIsNone(rt.package_note(None, 'gone', '1.0_1'))
+        download.assert_not_called()
 
     def test_without_xbps_nothing_is_added(self):
         with mock.patch.object(rt.shutil, 'which', return_value=None):
