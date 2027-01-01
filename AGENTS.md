@@ -50,6 +50,7 @@ A task is a line from the owner: a bug or a feature. Answer a question before do
 | Weather, alerts, the tray icon | `weather.py`, `ui/weather.py`, `ui/icon.py` |
 | Live channels, mpv | `live.py`, `ui/live.py`, `playback.py`, `hls.py` |
 | Timer and schedule; package updates | `schedule.py`, `ui/timer.py`; `updates.py`, `ui/updates.py` |
+| What the news window says of a void-packages commit (changelog since the installed version, homepage) | `pkgnews.py`, `ui/reader.py`; tests `test_pkgnews`, `test_ui_reader` |
 | `config.conf` and what it accepts | `config.py` and README, "Configuration" (its syntax and the files in `~/.config/flux-tray` change only with a migration and a test) |
 | How the tests are built | `tests/facade.py` (one namespace `rt` over the package), `tests/helpers.py` (`TmpConfigCase` points config and state at a temp dir), `tests/run_stubbed.py` |
 | GTK threads, mpv, ffmpeg, yt-dlp, feedparser, a memory leak | [docs/GOTCHAS.md](docs/GOTCHAS.md): read it before touching them |

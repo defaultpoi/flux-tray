@@ -9,10 +9,11 @@ import subprocess
 from .proc import _kill_process_group
 
 
-def get_installed_version(pkgname):
+def get_installed_property(pkgname, prop):
+    """One property of an installed package as `xbps-query -p` prints it, None if it has none or is not installed."""
     try:
         result = subprocess.run(
-            ['xbps-query', '-p', 'pkgver', pkgname],
+            ['xbps-query', '-p', prop, pkgname],
             capture_output=True, text=True, timeout=5,
             encoding='utf-8')
         if result.returncode == 0:
@@ -20,6 +21,10 @@ def get_installed_version(pkgname):
     except Exception:
         pass
     return None
+
+
+def get_installed_version(pkgname):
+    return get_installed_property(pkgname, 'pkgver')
 
 
 def choose_installer(setting):

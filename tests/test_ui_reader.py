@@ -292,5 +292,66 @@ class TestWhatAPointerAndAMiddleClickDo(unittest.TestCase):
         app._remove_unread.assert_not_called()
 
 
+
+COMMIT_ITEM = {'id': '9', 'title': 'term: update to 1.2.1.', 'feed_url': FEED,
+               'link': 'https://github.com/void-linux/void-packages/commit/' + 'a' * 40}
+NOTE = {'heading': 'Changes since 1.1.5', 'text': '1.2.1\n- Shift-Enter & <more>', 'link': 'https://example.com/NEWS',
+        'button': 'Open changelog'}
+
+
+@REAL_GTK
+class TestTheWindowOfAPackageCommit(unittest.TestCase):
+    def app(self, note=NOTE, **kwargs):
+        app = App([COMMIT_ITEM], **kwargs)
+        self.addCleanup(app.popup.destroy)
+        self.addCleanup(app.close_reader)
+        patches = [mock.patch.object(rt, 'NEWS_HOVER_DELAY_MS', 20), mock.patch.object(rt, 'open_link'),
+                   mock.patch.object(rt, 'package_note', return_value=note)]
+        _delay, self.open_link, self.package_note = [p.start() for p in patches]
+        for patch in patches:
+            self.addCleanup(patch.stop)
+        return app
+
+    def buttons(self, app):
+        return [b for b in app._reader.bar.get_children() if b.get_label() == 'Open changelog']
+
+    def test_a_resting_pointer_shows_what_is_new(self):
+        app = self.app()
+        app.point_at(0)
+        pump(lambda: app._reader is not None and 'Changes since 1.1.5' in app.said())
+        self.assertIn('Shift-Enter & <more>', app.said())
+        self.package_note.assert_called_once_with('a' * 40, 'term', '1.2.1')
+
+    def test_the_kept_window_has_a_button_that_opens_it_and_leaves_the_item_unread(self):
+        app = self.app()
+        app.click(0)
+        pump(lambda: self.buttons(app))
+        self.buttons(app)[0].clicked()
+        self.open_link.assert_called_once_with('https://example.com/NEWS')
+        self.assertIsNone(app._reader)
+        app._remove_unread.assert_not_called()
+
+    def test_nothing_to_add_takes_the_line_away(self):
+        app = self.app(note=None)
+        app.click(0)
+        pump(lambda: self.package_note.called)
+        pump()
+        self.assertNotIn('Looking up', app.said())
+        self.assertEqual(self.buttons(app), [])
+
+    def test_offline_nothing_is_looked_up(self):
+        app = self.app(online=False)
+        app.click(0)
+        pump()
+        self.package_note.assert_not_called()
+        self.assertNotIn('Looking up', app.said())
+
+    def test_an_answer_for_a_window_that_is_gone_is_dropped(self):
+        app = self.app()
+        app.click(0)
+        window = app._reader
+        app.close_reader()
+        self.assertFalse(app._package_loaded(window, NOTE))
+
 if __name__ == '__main__':
     unittest.main()

@@ -1,6 +1,7 @@
 """The window beside the popup for a news row. A pointer resting on the row shows its picture (the feed's, else the
 one its page names), author, the feed's text and categories; a middle click (or Left, in a popup opened by the key) keeps the window, which then scrolls, loads
-the article of the item's page (`article.py`) and has a button that opens it in the browser."""
+the article of the item's page (`article.py`) and has a button that opens it in the browser. For a void-packages commit
+it also says what is new in the package since the installed version, or what the package is (`pkgnews.py`)."""
 
 import functools
 import threading
@@ -10,6 +11,7 @@ from ..article import (ArticleError, better_article, download_bytes, fetch_artic
 from ..gi_env import GLib, Gdk, GdkPixbuf, Gtk, Pango
 from ..links import is_web_url, open_link
 from ..log import _log
+from ..pkgnews import package_commit, package_note
 from ..rules import item_detail_text, item_summary
 from .popup import MAX_TITLE_LEN
 from .rows import place_beside, screen_geometry
@@ -55,6 +57,11 @@ def _news_label(text='', markup=''):
 
 def _body_text(text):
     return f'<span size="large">{GLib.markup_escape_text(text)}</span>'
+
+
+def _package_text(note):
+    heading = f'<span size="large" weight="bold">{GLib.markup_escape_text(note["heading"])}</span>'
+    return heading + ('\n' + _body_text(note['text']) if note['text'] else '')
 
 
 def _quiet_text(text):
@@ -154,7 +161,9 @@ class ReaderMixin:
         title = item.get('title') or ''
         link = item.get('link')
         look_in_page = not picture and self.online and wants_article_page(link)
-        if not pinned and not (text or picture or look_in_page or author or details or len(title) > MAX_TITLE_LEN):
+        package = package_commit(item) if self.online else None
+        if not pinned and not (text or picture or look_in_page or package or author or details
+                               or len(title) > MAX_TITLE_LEN):
             return
         self._destroy_reader()
 
@@ -189,9 +198,12 @@ class ReaderMixin:
         window.text = _news_label(markup=_body_text(text))
         window.text.set_no_show_all(True)
         window.text.set_visible(bool(text))
+        window.package = _news_label(markup=_quiet_text('Looking up the package\u2026'))
+        window.package.set_no_show_all(True)
+        window.package.set_visible(bool(package))
         heading = _news_label(markup=f'<span size="x-large" weight="bold">{GLib.markup_escape_text(title)}</span>')
         byline = [_news_label(markup=_quiet_text(author))] if author else []
-        for widget in (window.picture, heading, *byline, window.status, window.text):
+        for widget in (window.picture, heading, *byline, window.status, window.text, window.package):
             window.body.pack_start(widget, False, False, 0)
         if details:
             window.body.pack_start(_news_label(markup=_quiet_text(details)), False, False, 0)
@@ -211,6 +223,8 @@ class ReaderMixin:
 
         if look_in_page or (picture and self.online):
             threading.Thread(target=self._load_news_picture, args=(window, picture, link), daemon=True).start()
+        if package:
+            threading.Thread(target=self._load_package, args=(window, package), daemon=True).start()
 
     def _fit_reader(self):
         """The window as tall as what it holds, up to its limit; what is longer scrolls."""
@@ -250,6 +264,36 @@ class ReaderMixin:
             self._say_in_reader(window, problem)
             self._fit_reader()
         return False
+
+    def _load_package(self, window, package):
+        """In a thread of its own."""
+        try:
+            note = package_note(*package)
+        except Exception as error:
+            _log(f'a package could not be looked up: {type(error).__name__}')
+            note = None
+        GLib.idle_add(self._package_loaded, window, note)
+
+    def _package_loaded(self, window, note):
+        if window is not self._reader:
+            return False
+        if note:
+            window.package.set_markup(_package_text(note))
+            if window.bar is not None and note['link']:
+                button = Gtk.Button(label=note['button'])
+                button.set_sensitive(is_web_url(note['link']))
+                button.connect('clicked', lambda *_: self._reader_open(note['link']))
+                window.bar.pack_start(button, False, False, 0)
+                button.show()
+        else:
+            window.package.hide()
+        self._fit_reader()
+        return False
+
+    def _reader_open(self, link):
+        """A changelog or homepage: the item stays unread."""
+        self.close_reader()
+        open_link(link)
 
     def _load_news_picture(self, window, url, link):
         """In a thread of its own. Without a picture from the feed (`url` is ''), the one the page at `link` names."""
