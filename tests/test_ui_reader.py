@@ -346,6 +346,16 @@ class TestTheWindowOfAPackageCommit(unittest.TestCase):
         self.package_note.assert_not_called()
         self.assertNotIn('Looking up', app.said())
 
+    def test_the_subject_is_not_said_again_under_the_heading(self):
+        for message, shown in (('term: update to 1.2.1.', None), ('term: update to 1.2.1.\n\nFixes a crash.', 'Fixes a crash.')):
+            app = self.app(texts={'9': message})
+            app.click(0)
+            said = app.said()
+            self.assertEqual(said.count('term: update to 1.2.1.'), 1, said)
+            self.assertNotIn('The feed sends no text', said)
+            if shown:
+                self.assertIn(shown, said)
+
     def test_an_answer_for_a_window_that_is_gone_is_dropped(self):
         app = self.app()
         app.click(0)

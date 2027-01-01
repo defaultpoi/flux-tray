@@ -161,7 +161,13 @@ class ReaderMixin:
         title = item.get('title') or ''
         link = item.get('link')
         look_in_page = not picture and self.online and wants_article_page(link)
-        package = package_commit(item) if self.online else None
+        commit = package_commit(item)
+        package = commit if self.online else None
+        body = text
+        if commit:  # a commit's message begins with its subject, which the heading says already
+            first, _, rest = text.partition('\n')
+            if first.strip() == title.strip():
+                body = rest.strip()
         if not pinned and not (text or picture or look_in_page or package or author or details
                                or len(title) > MAX_TITLE_LEN):
             return
@@ -195,9 +201,9 @@ class ReaderMixin:
         window.picture.set_no_show_all(True)  # it takes no room until there is a picture
         window.status = _news_label()
         window.status.set_no_show_all(True)  # shown only when there is something to say
-        window.text = _news_label(markup=_body_text(text))
+        window.text = _news_label(markup=_body_text(body))
         window.text.set_no_show_all(True)
-        window.text.set_visible(bool(text))
+        window.text.set_visible(bool(body))
         window.package = _news_label(markup=_quiet_text('Looking up the package\u2026'))
         window.package.set_no_show_all(True)
         window.package.set_visible(bool(package))
