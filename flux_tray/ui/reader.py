@@ -11,7 +11,7 @@ from ..article import (ArticleError, better_article, download_bytes, fetch_artic
 from ..gi_env import GLib, Gdk, GdkPixbuf, Gtk, Pango
 from ..links import is_web_url, open_link
 from ..log import _log
-from ..pkgnews import package_commit, package_note, package_of
+from ..pkgnews import click_page, package_commit, package_note, package_of
 from ..rules import item_detail_text, item_summary
 from .popup import MAX_TITLE_LEN
 from .rows import place_beside, screen_geometry
@@ -303,6 +303,19 @@ class ReaderMixin:
             window.package.hide()
         self._fit_reader()
         return False
+
+    def open_package_page(self, item):
+        """A left click on a void-packages commit: the homepage of a package that is not installed, else the commit."""
+        threading.Thread(target=self._find_click_page, args=(item,), daemon=True).start()
+
+    def _find_click_page(self, item):
+        """In a thread of its own."""
+        try:
+            page = click_page(item)
+        except Exception as error:
+            _log(f'a package could not be looked up: {type(error).__name__}')
+            page = item['link']
+        GLib.idle_add(lambda: open_link(page) and False)  # False: once
 
     def _reader_open(self, link):
         """A changelog or homepage: the item stays unread."""

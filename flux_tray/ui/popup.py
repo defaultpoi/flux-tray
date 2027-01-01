@@ -14,6 +14,7 @@ from ..config import (
 from ..constants import CONFIG_FILE, OFFLINE_BANNER_TEXT, TIMER_HEIGHT_COUNTDOWN_PX
 from ..desktop import edit_file_externally, is_fullscreen_active, run_launcher_command
 from ..links import open_link
+from ..pkgnews import package_commit
 from ..playback import open_twitch_stream, open_youtube_stream
 from ..rules import group_unread_by_feed, item_is_highlighted
 from ..updates import format_change
@@ -1100,14 +1101,22 @@ class PopupMixin:
             open_youtube_stream(row.youtube_channel, getattr(row, 'youtube_quality', 'best'),
                                 title=getattr(row, 'live_title', None), name=getattr(row, 'live_name', None))
             return
+        item = getattr(row, 'news_item', None)
+        package = item if item and package_commit(item) else None  # may open a homepage instead (ui/reader.py)
         if hasattr(row, 'readlater_id'):
-            self.open_read_later(row.readlater_id, row.link)
+            if package:
+                self.remove_read_later(row.readlater_id)
+                self.open_package_page(package)
+            else:
+                self.open_read_later(row.readlater_id, row.link)
             return
         if not hasattr(row, 'entry_id'):
             return
         item_id, link = row.entry_id, row.link
         self._remove_unread(item_id)
-        if link:
+        if package:
+            self.open_package_page(package)
+        elif link:
             open_link(link)
         self.update_icon()
         self.refresh_list()

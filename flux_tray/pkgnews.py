@@ -13,6 +13,7 @@ import urllib.error
 import feedparser
 
 from .article import ITEM_TEXT_MAX_CHARS, ArticleError, download_bytes, entry_preview
+from .links import is_web_url
 from .updates import get_installed_property, get_installed_version
 
 PKG_PAGE_MAX_BYTES = 1_000_000  # of a changelog; the newest entries come first, so a cut one still serves
@@ -177,6 +178,18 @@ def _changes(url, installed, new):
     if not text:
         return unread(f'The changelog lists nothing newer than {installed}')
     return _pkg_note(heading, text, url, 'Open changelog')
+
+
+def click_page(item):
+    """The address a left click opens for a void-packages commit naming a package: its homepage when it is not
+    installed, else (or when there is none to be had) the commit's own page. Runs xbps-query and may download: for a
+    worker thread."""
+    commit, name, _new = package_commit(item)
+    if shutil.which('xbps-query') and get_installed_version(name) is None:
+        about = _about_from_template(commit, name)
+        if about and is_web_url(about['link']):
+            return about['link']
+    return item['link']
 
 
 def package_note(commit, name, new):

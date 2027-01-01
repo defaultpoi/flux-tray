@@ -387,5 +387,51 @@ class TestTheWindowOfAnUpdateRow(TestTheWindowOfAPackageCommit):
 
     test_the_subject_is_not_said_again_under_the_heading = None  # an update row has no message
 
+class TestALeftClickOnAPackageCommit(unittest.TestCase):
+    class Stub:
+        on_row_activated = rt.FluxTray.on_row_activated
+        open_package_page = rt.FluxTray.open_package_page
+        _find_click_page = rt.FluxTray._find_click_page
+
+        def __init__(self):
+            self.online = True
+            for name in ('_remove_unread', 'update_icon', 'refresh_list', 'remove_read_later', 'open_read_later'):
+                setattr(self, name, mock.Mock())
+
+    def click(self, row, page='https://example.com/home'):
+        """Clicks `row`; what was opened once the looking up is done."""
+        stub, done = self.Stub(), []
+        with mock.patch.object(rt, 'click_page', side_effect=[page]), mock.patch.object(rt, 'open_link') as opened, \
+                mock.patch.object(rt.GLib, 'idle_add', side_effect=done.append), \
+                mock.patch.object(rt.threading, 'Thread') as thread, mock.patch.object(rt, '_log'):
+            thread.side_effect = lambda target, args, daemon: types.SimpleNamespace(start=lambda: target(*args))
+            stub.on_row_activated(None, row)
+            for callback in done:
+                self.assertFalse(callback())  # true would open it again and again
+        return stub, opened
+
+    def test_an_unread_row_opens_what_was_found_and_leaves_the_list(self):
+        row = types.SimpleNamespace(entry_id='9', link=COMMIT_ITEM['link'], news_item=COMMIT_ITEM)
+        stub, opened = self.click(row)
+        opened.assert_called_once_with('https://example.com/home')
+        stub._remove_unread.assert_called_once_with('9')
+
+    def test_a_saved_row_does_too(self):
+        row = types.SimpleNamespace(readlater_id='9', link=COMMIT_ITEM['link'], news_item=COMMIT_ITEM)
+        stub, opened = self.click(row)
+        opened.assert_called_once_with('https://example.com/home')
+        stub.remove_read_later.assert_called_once_with('9')
+        stub.open_read_later.assert_not_called()
+
+    def test_a_look_up_that_fails_opens_the_commit(self):
+        row = types.SimpleNamespace(entry_id='9', link=COMMIT_ITEM['link'], news_item=COMMIT_ITEM)
+        _stub, opened = self.click(row, page=OSError('no'))
+        opened.assert_called_once_with(COMMIT_ITEM['link'])
+
+    def test_any_other_row_opens_its_own_page_at_once(self):
+        item = {'id': '1', 'title': 'a: update to 1', 'link': 'https://example.com/a'}
+        _stub, opened = self.click(types.SimpleNamespace(entry_id='1', link=item['link'], news_item=item))
+        opened.assert_called_once_with('https://example.com/a')
+
 if __name__ == '__main__':
     unittest.main()

@@ -267,6 +267,20 @@ class TestTheNoteOfAPackage(unittest.TestCase):
             self.assertIsNone(rt.package_note(None, 'gone', '1.0_1'))
         download.assert_not_called()
 
+    def test_a_click_opens_the_homepage_only_of_a_package_that_is_not_installed(self):
+        self.serve(f'{COMMIT}-rofi', 'homepage="https://example.com/rofi"\n')
+        item = news('rofi: update to 2.0.')
+        self.assertEqual(rt.click_page(item), 'https://example.com/rofi')
+        self.install('rofi', '1.9_1')
+        self.assertEqual(rt.click_page(item), item['link'])
+
+    def test_a_click_falls_back_to_the_commit_when_there_is_no_homepage_to_open(self):
+        self.serve(f'{COMMIT}-x', 'homepage="$SOURCEFORGE_SITE/x"\n')
+        for title in ('x: update to 1', 'gone: remove package', 'srcpkgs: orphan packages'):
+            self.assertEqual(rt.click_page(news(title)), news(title)['link'], title)
+        with mock.patch.object(rt.shutil, 'which', return_value=None):
+            self.assertEqual(rt.click_page(news('x: update to 1'))[:19], 'https://github.com/')
+
     def test_without_xbps_nothing_is_added(self):
         with mock.patch.object(rt.shutil, 'which', return_value=None):
             self.assertIsNone(rt.package_note(COMMIT, 'rofi', '2.0'))
