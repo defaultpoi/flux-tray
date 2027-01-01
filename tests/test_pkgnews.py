@@ -129,6 +129,15 @@ class TestWhatIsNewInReleases(unittest.TestCase):
         self.assertFalse(reaches)
         self.assertIn('in v2.1.0', text)
 
+    def test_the_commit_hash_that_starts_a_line_is_left_out(self):
+        lines = ('a3c5bc0 feat: one', '070426c: fix: two', 'ee89cec - nix: three', '* ' + 'f' * 39 + '1 four',
+                 'acceded to a request', 'fixed in a3c5bc0 again', 'a3c5bc0')
+        feed = atom('v2.0.0').replace('&lt;p&gt;in v2.0.0&lt;/p&gt;&lt;p&gt;more&lt;/p&gt;',
+                                      ''.join(f'&lt;p&gt;{line}&lt;/p&gt;' for line in lines))
+        self.assertEqual(rt.releases_since(feed, '1.0.0')[0].split('\n')[1:],
+                         ['feat: one', 'fix: two', 'nix: three', '* four', 'acceded to a request',
+                          'fixed in a3c5bc0 again', 'a3c5bc0'])
+
     def test_tags_that_name_no_version(self):
         self.assertIsNone(rt.releases_since(atom('nightly'), '1.0.0'))
 

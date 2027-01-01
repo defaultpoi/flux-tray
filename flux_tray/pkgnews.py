@@ -27,6 +27,8 @@ _PKG_HEADING = (r'(?:#{1,6}\s*|=+\s+|\*+\s+)?(?:(?i:version:?|release|changes (?
                 r'changes in|changelog for|new in|news (?:in|for))\s+)?(?:[A-Za-z][\w+.\-]*?[ -])??[\[(]?[Vv]?')
 # not shown: the line under (or over) a heading, and a Markdown link's definition
 _PKG_NOISE = re.compile(r'\s*[=\-~^*#]{3,}\s*|\[[^\]]+\]:\s+\S+\s*')
+# the commit hash that starts a line of release notes: "1a2b3c4 ...", "1a2b3c4: ..." or "1a2b3c4 - ..."
+_PKG_HASH = re.compile(r'^([ \t]*(?:[-*\u2022][ \t]+)?)(?=[0-9a-f]*\d)[0-9a-f]{7,40}(?::|[ \t]+[-\u2013])?[ \t]+', re.MULTILINE)
 
 
 def package_commit(item):
@@ -96,6 +98,7 @@ def releases_since(feed, version):
             reaches = True  # a fix of an older line, released later, does not end the list
         else:
             body = re.sub(r'\n{2,}', '\n', entry_preview(entry)[0])  # a blank line only between releases
+            body = _PKG_HASH.sub(r'\1', body)
             newer.append(f"{entry.get('title', '')}\n{body}".strip())
     return ('\n\n'.join(newer), reaches) if named else None
 
