@@ -127,7 +127,7 @@ import flux_tray.app as app_module  # noqa: E402
 
 GLib.timeout_add = lambda *a, **k: 0
 GLib.timeout_add_seconds = lambda *a, **k: 0
-for name in ('probe_connectivity', 'check_orphans_if_due', 'watch_podcast_config', '_measure_screen'):
+for name in ('probe_connectivity', 'check_orphans_if_due', 'watch_podcast_config', '_measure_screen', 'load_pictures_ahead'):
     setattr(app_module.FluxTray, name, lambda self, *a, **k: None)
 
 SIMPLE = (str, int, float, bool)

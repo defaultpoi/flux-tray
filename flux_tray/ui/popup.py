@@ -700,6 +700,7 @@ class PopupMixin:
         self.listbox.show_all()
         if getattr(self, '_popup_keys', None) is not None:
             self.mark_key_row()
+        self.load_pictures_ahead()  # rows that moved up into the list
 
     def add_read_later_rows(self, read_later, is_first=False):
         """The Read later list: saved items, newest first, under their own header. Neither

@@ -44,6 +44,8 @@ class FluxTray(ConnectivityMixin, FeedsMixin, IconMixin, KeysMixin, LibraryMixin
         self.lock = threading.Lock()
         self.item_summaries = {}  # feed url -> {item id: the feed's text}, in memory only
         self.item_images = {}  # feed url -> {item id: picture address}, in memory only
+        self.item_pictures = {}  # item id -> its picture as the news window shows it, packed; b'' for none
+        self.picture_workers = 0  # threads fetching them ahead
         self.feed_validators = {}  # feed url -> (etag/modified to ask with, entry ids) of its last read, in memory only
         self._check_lock = threading.Lock()  # guards overlapping feed-check cycles only
         self._xbps_lock = threading.Lock()   # guards xbps db access (scans + installs), separately

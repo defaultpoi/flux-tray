@@ -26,6 +26,9 @@ class App:
         self.state = {'read_later': []}
         self.item_summaries = {FEED: texts or {}}
         self.item_images = {}
+        self.item_pictures = {}
+        self.picture_workers = 0
+        self.popup_width = 471
         for name in ('open_read_later', '_remove_unread', 'update_icon', 'refresh_list'):
             setattr(self, name, mock.Mock())
         self.popup = rt.Gtk.Window(type=rt.Gtk.WindowType.POPUP)
@@ -291,6 +294,108 @@ class TestWhatAPointerAndAMiddleClickDo(unittest.TestCase):
         app.open_read_later.assert_called_once_with('1', 'https://a.example/1')
         app._remove_unread.assert_not_called()
 
+
+
+@REAL_GTK
+class TestPicturesFetchedAhead(unittest.TestCase):
+    def app(self, unread, saved=(), pictures=None, texts=None, **kwargs):
+        app = App(unread, texts=texts, **kwargs)
+        app.state = {'unread': list(unread), 'read_later': list(saved)}
+        app.item_images = {FEED: pictures or {}}
+        self.addCleanup(app.popup.destroy)
+        self.addCleanup(app.close_reader)
+        picture = rt.GdkPixbuf.Pixbuf.new(rt.GdkPixbuf.Colorspace.RGB, False, 8, 391, 220)
+        picture.fill(0x336699ff)
+        screen = types.SimpleNamespace(x=0, y=0, width=1920, height=1080)
+        patches = [mock.patch.object(rt, 'page_picture', return_value=''),
+                   mock.patch.object(rt, 'news_picture', return_value=picture),
+                   mock.patch.object(rt, 'screen_geometry', return_value=screen)]
+        self.page_picture, self.news_picture, _screen = [p.start() for p in patches]
+        for patch in patches:
+            self.addCleanup(patch.stop)
+        return app
+
+    def fetched(self, app, count):
+        app.load_pictures_ahead()
+        pump(lambda: len(app.item_pictures) == count and self.page_picture.call_count + self.news_picture.call_count >= count)
+        pump()
+
+    def test_a_hover_shows_a_picture_fetched_ahead_at_once(self):
+        app = self.app([item(1)], pictures={'1': 'https://a.example/1.jpg'})
+        self.fetched(app, 1)
+        self.news_picture.reset_mock()
+        app.show_reader(item(1), pinned=False)  # no pump: it is there when the window is
+        self.assertTrue(app._reader.picture.get_visible())
+        self.assertEqual(app._reader.picture.get_pixbuf().get_width(), 391)
+        self.news_picture.assert_not_called()
+
+    def test_unread_and_saved_items_are_asked_once_and_gone_ones_forgotten(self):
+        app = self.app([item(1), item(2)], saved=[item(3)], pictures={'1': 'https://a.example/1.jpg'})
+        app.item_pictures = {'9': b'of an item that is gone'}
+        self.fetched(app, 3)
+        self.assertEqual(self.news_picture.call_args_list, [mock.call('https://a.example/1.jpg', 455)])
+        self.assertEqual(sorted(c.args[0] for c in self.page_picture.call_args_list),
+                         ['https://a.example/2', 'https://a.example/3'])
+        self.assertEqual(sorted(app.item_pictures), ['1', '2', '3'])
+        app.load_pictures_ahead()
+        pump()
+        self.assertEqual((self.news_picture.call_count, self.page_picture.call_count), (1, 2))
+
+    def test_offline_nothing_is_fetched_and_a_held_picture_still_shows(self):
+        app = self.app([item(1)], pictures={'1': 'https://a.example/1.jpg'})
+        self.fetched(app, 1)
+        app.online = False
+        self.news_picture.reset_mock()
+        app.state['unread'].append(item(2))
+        app.load_pictures_ahead()
+        pump()
+        self.assertNotIn('2', app.item_pictures)
+        self.page_picture.assert_not_called()
+        app.show_reader(item(1), pinned=False)
+        self.assertTrue(app._reader.picture.get_visible())
+
+    def test_one_that_could_not_be_had_ahead_is_asked_again_at_a_hover(self):
+        app = self.app([item(1)], pictures={'1': 'https://a.example/1.jpg'})
+        app.item_pictures = {'1': b''}
+        app.show_reader(item(1), pinned=False)
+        pump(lambda: app._reader.picture.get_visible())
+        self.assertTrue(app.item_pictures['1'])
+
+    def test_only_the_rows_the_popup_lists_are_fetched_and_the_rest_as_they_move_up(self):
+        app = self.app([item(n) for n in range(1, 44)])
+        self.fetched(app, 40)
+        self.assertEqual(self.page_picture.call_count, 40)
+        app.item_pictures['43'] = b'kept while its item is held'
+        app.state['unread'] = app.state['unread'][2:]  # two read: 41 and 42 move up, 43 is the third
+        app.load_pictures_ahead()
+        pump(lambda: self.page_picture.call_count == 42 and not app.picture_workers)
+        self.assertEqual(self.page_picture.call_count, 42)
+        self.assertEqual(sorted(app.item_pictures, key=int), [str(n) for n in range(3, 44)])
+        self.assertEqual(app.picture_workers, 0)
+
+    def test_no_more_threads_are_started_while_they_run(self):
+        app = self.app([item(n) for n in range(1, 11)])
+        with mock.patch.object(rt.threading, 'Thread') as thread:
+            app.load_pictures_ahead()
+            app.load_pictures_ahead()
+        self.assertEqual(thread.call_count, 2)
+
+    def test_a_hover_holds_the_picture_the_title_and_the_text_without_cutting_them(self):
+        title = 'A headline long enough to take a second line in a window of this width'
+        app = self.app([item(1, title=title, author='Ana Pop')], pictures={'1': 'https://a.example/1.jpg'},
+                       texts={'1': 'An excerpt of a few sentences, as feeds send them. ' * 8})
+        self.fetched(app, 1)
+        app.show_reader(app.state['unread'][0], pinned=False)
+        pump()
+        adjustment = app._reader.scroller.get_vadjustment()
+        self.assertGreater(adjustment.get_upper(), 400)  # more than the hover used to be
+        self.assertLessEqual(adjustment.get_upper(), adjustment.get_page_size())
+
+    def test_a_picture_with_transparency_keeps_it(self):
+        for alpha in (True, False):
+            picture = rt.GdkPixbuf.Pixbuf.new(rt.GdkPixbuf.Colorspace.RGB, alpha, 8, 40, 30)
+            picture.fill(0)
+            self.assertEqual(rt._unpacked(rt._packed(picture)).get_has_alpha(), alpha)
 
 
 COMMIT_ITEM = {'id': '9', 'title': 'term: update to 1.2.1.', 'feed_url': FEED,

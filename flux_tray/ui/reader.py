@@ -1,9 +1,8 @@
 """The window beside the popup for a news row. A pointer resting on the row shows its picture (the feed's, else the
-one its page names), author, the feed's text and categories; a middle click (or Left, in a popup opened by the key) keeps the window, which then scrolls, loads
+one its page names; fetched ahead for the rows the popup lists), author, the feed's text and categories; a middle click (or Left, in a popup opened by the key) keeps the window, which then scrolls, loads
 the article of the item's page (`article.py`) and has a button that opens it in the browser. For a void-packages commit
 it also says what is new in the package since the installed version, or what the package is (`pkgnews.py`)."""
 
-import functools
 import threading
 
 from ..article import (ArticleError, better_article, download_bytes, fetch_article, page_picture, wants_article_page,
@@ -13,21 +12,20 @@ from ..links import is_web_url, open_link
 from ..log import _log
 from ..pkgnews import click_page, package_commit, package_note, package_of
 from ..rules import item_detail_text, item_summary
-from .popup import MAX_TITLE_LEN
+from .popup import MAX_LIST_ITEMS, MAX_TITLE_LEN
 from .rows import place_beside, screen_geometry
 
 NEWS_HOVER_DELAY_MS = 450  # a pointer on its way down the list opens nothing
-NEWS_HOVER_HEIGHT_PX = 400  # at most, as the hover of a title is tall
-NEWS_PINNED_HEIGHT_SHARE = 0.7  # of the screen, at most
+NEWS_HEIGHT_SHARE = 0.7  # of the screen, at most: room for a hover's picture, title and text
 NEWS_PICTURE_HEIGHT_PX = 220
 NEWS_PICTURE_MAX_BYTES = 2_000_000
+NEWS_PICTURE_WORKERS = 2  # threads at most that fetch the pictures ahead
 NEWS_MARGIN_PX = 8
 
 
-@functools.lru_cache(maxsize=8)
 def news_picture(url, max_width):
     """The picture at `url`, no larger than `max_width` by NEWS_PICTURE_HEIGHT_PX. For a worker thread; raises when
-    it cannot be had, which is not kept."""
+    it cannot be had."""
     def fit(loader, width, height):
         scale = min(1, max_width / width, NEWS_PICTURE_HEIGHT_PX / height)
         loader.set_size(max(1, int(width * scale)), max(1, int(height * scale)))
@@ -38,6 +36,19 @@ def news_picture(url, max_width):
         loader.write(download_bytes(url, NEWS_PICTURE_MAX_BYTES))
     finally:
         loader.close()
+    return loader.get_pixbuf()
+
+
+def _packed(pixbuf):
+    """`pixbuf` as a JPEG (a PNG when it has transparency): a tenth of what its pixels take, for keeping."""
+    kind, keys, values = ('png', [], []) if pixbuf.get_has_alpha() else ('jpeg', ['quality'], ['90'])
+    return pixbuf.save_to_bufferv(kind, keys, values)[1]
+
+
+def _unpacked(data):
+    loader = GdkPixbuf.PixbufLoader()
+    loader.write(data)
+    loader.close()
     return loader.get_pixbuf()
 
 
@@ -161,6 +172,7 @@ class ReaderMixin:
             return
         text = item_summary(self.item_summaries, item)
         picture = item_summary(self.item_images, item)  # the same shape: {feed url: {item id: address}}
+        held = self.item_pictures.get(item.get('id'))  # fetched already
         author = str(item.get('author') or '')
         details = '\n'.join(filter(None, ('Updated since last check' if item.get('live') else '',
                                           item_detail_text(item))))
@@ -175,7 +187,7 @@ class ReaderMixin:
             first, _, rest = text.partition('\n')
             if first.strip() == title.strip():
                 body = rest.strip()
-        if not pinned and not (text or picture or look_in_page or package or author or details
+        if not pinned and not (text or held or picture or look_in_page or package or author or details
                                or len(title) > MAX_TITLE_LEN):
             return
         self._destroy_reader()
@@ -207,6 +219,9 @@ class ReaderMixin:
         window.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         window.picture = Gtk.Image()
         window.picture.set_no_show_all(True)  # it takes no room until there is a picture
+        if held:
+            window.picture.set_from_pixbuf(_unpacked(held))
+            window.picture.show()
         window.status = _news_label()
         window.status.set_no_show_all(True)  # shown only when there is something to say
         window.text = _news_label(markup=_body_text(body))
@@ -226,7 +241,7 @@ class ReaderMixin:
         window.scroller.add(window.body)
         frame.pack_start(window.scroller, True, True, 0)
 
-        window.limit = int(screen_geometry().height * NEWS_PINNED_HEIGHT_SHARE) if pinned else NEWS_HOVER_HEIGHT_PX
+        window.limit = int(screen_geometry().height * NEWS_HEIGHT_SHARE)
         window.width = place_beside(self.popup, window, window.limit + (50 if pinned else 2 * NEWS_MARGIN_PX))
         self._reader, self._reader_item, self._reader_pinned = window, item.get('id'), pinned
         frame.show_all()
@@ -235,8 +250,9 @@ class ReaderMixin:
         self._fit_reader()
         window.show()
 
-        if look_in_page or (picture and self.online):
-            threading.Thread(target=self._load_news_picture, args=(window, picture, link), daemon=True).start()
+        if not held and (look_in_page or (picture and self.online)):
+            threading.Thread(target=self._load_news_picture, args=(window, item.get('id'), picture, link),
+                             daemon=True).start()
         if package:
             threading.Thread(target=self._load_package, args=(window, package), daemon=True).start()
 
@@ -322,21 +338,56 @@ class ReaderMixin:
         self.close_reader()
         open_link(link)
 
-    def _load_news_picture(self, window, url, link):
-        """In a thread of its own. Without a picture from the feed (`url` is ''), the one the page at `link` names."""
+    def load_pictures_ahead(self):
+        """Fetches, in the background, the pictures of the news rows the popup lists that were not asked for yet,
+        and forgets those of items that are gone."""
+        with self.lock:
+            held = self.state.get('unread', []) + self.state.get('read_later', [])
+            for gone in self.item_pictures.keys() - {item.get('id') for item in held}:
+                del self.item_pictures[gone]
+            wanted = {item.get('id') for item in self._listed_news()} - self.item_pictures.keys()
+            start = min(len(wanted), NEWS_PICTURE_WORKERS - self.picture_workers)
+            self.picture_workers += start
+        for _ in range(start):
+            threading.Thread(target=self._load_pictures, daemon=True).start()
+
+    def _listed_news(self):
+        """The first unread items, then the first saved ones: the rows that can be hovered. The caller holds the lock."""
+        return self.state.get('unread', [])[:MAX_LIST_ITEMS] + self.state.get('read_later', [])[:MAX_LIST_ITEMS]
+
+    def _load_pictures(self):
+        """In a thread of its own: one item at a time until each listed one has been asked for, or offline."""
+        while True:
+            with self.lock:
+                item = next((i for i in self._listed_news() if i.get('id') not in self.item_pictures), None)
+                if item is None or not self.online:
+                    self.picture_workers -= 1
+                    return
+                self.item_pictures[item.get('id')] = b''  # taken: the other thread leaves it
+            self._fetch_picture(item.get('id'), item_summary(self.item_images, item), item.get('link'))
+
+    def _fetch_picture(self, item_id, url, link):
+        """The item's picture, packed and put in item_pictures; b'' when none can be had. Without one from the feed
+        (`url` is ''), the one the page at `link` names. For a worker thread."""
+        data = b''
         try:
-            url = url or page_picture(link)
-            if not url:
-                return
-            pixbuf = news_picture(url, window.width - 2 * NEWS_MARGIN_PX)
+            url = url or (page_picture(link) if wants_article_page(link) else '')
+            if url:
+                data = _packed(news_picture(url, self.popup_width - 2 * NEWS_MARGIN_PX))
         except Exception as error:
             _log(f'a news picture could not be had: {type(error).__name__}')
-            return
-        GLib.idle_add(self._news_picture_loaded, window, pixbuf)
+        self.item_pictures[item_id] = data
+        return data
 
-    def _news_picture_loaded(self, window, pixbuf):
-        if window is self._reader and pixbuf is not None:
-            window.picture.set_from_pixbuf(pixbuf)
+    def _load_news_picture(self, window, item_id, url, link):
+        """In a thread of its own: for a window whose picture is not there yet."""
+        data = self._fetch_picture(item_id, url, link)
+        if data:
+            GLib.idle_add(self._news_picture_loaded, window, data)
+
+    def _news_picture_loaded(self, window, data):
+        if window is self._reader:
+            window.picture.set_from_pixbuf(_unpacked(data))
             window.picture.show()
             self._fit_reader()
         return False

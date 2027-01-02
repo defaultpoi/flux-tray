@@ -60,6 +60,15 @@ class TestFeedCheckRobustness(TmpConfigCase):
         self.assertEqual(stub.state['last_checked']['https://a.example/feed'], 1_000_000.0)
 
 
+class TestPicturesFollowACheck(unittest.TestCase):
+    def test_the_pictures_are_fetched_once_the_feeds_are_read(self):
+        stub = mock.Mock()
+        stub._check_lock = rt.threading.Lock()
+        stub._check_lock.acquire()
+        rt.FluxTray._check_feeds_guarded(stub, False)
+        self.assertEqual([c[0] for c in stub.method_calls][:2], ['check_feeds', 'load_pictures_ahead'])
+
+
 class TestOnlyWhatChanged(TmpConfigCase):
     """A feed that did not change answers 304 to a request that says what was read last. A real server, the real feedparser."""
 

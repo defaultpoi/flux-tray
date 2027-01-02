@@ -57,6 +57,7 @@ class FeedsMixin:
     def _check_feeds_guarded(self, force):
         try:
             self.check_feeds(force)
+            self.load_pictures_ahead()
             self.check_updates_if_due(force=force)
             self.check_orphans_if_due(force=force)
         finally:

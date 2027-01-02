@@ -401,6 +401,7 @@ class TestRefreshListOrphans(unittest.TestCase):
             self.build_media_row = mock.Mock(return_value=mock.MagicMock())
             self.library_track_count = mock.Mock(return_value=0)
             self.media_accordion_revealer = None  # the Media tab: collapsed unless a test opens it
+            self.load_pictures_ahead = mock.Mock()
 
             # Mock the media accordion
             self._media_accordion = mock.MagicMock()
@@ -423,6 +424,11 @@ class TestRefreshListOrphans(unittest.TestCase):
 
     def unread(self, n=2):
         return [{'id': str(i), 'title': f'Item {i}', 'link': 'l', 'feed_url': 'f'} for i in range(n)]
+
+    def test_a_list_made_again_fetches_the_pictures_of_the_rows_that_moved_up(self):
+        stub = self.Stub({'unread': self.unread()})
+        self.refresh(stub)
+        stub.load_pictures_ahead.assert_called_once_with()
 
     def test_media_alone_fills_a_popup_that_is_opened_by_hand(self):
         """Media items go to the accordion, not the main list. The accordion is always present."""
