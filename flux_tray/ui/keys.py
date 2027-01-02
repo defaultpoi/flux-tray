@@ -1,5 +1,6 @@
 """The popup driven from the keyboard. Right Shift + / (`hotkey.py`) opens it holding the keyboard: Up and Down move a
-highlight through the news rows, Left opens the window beside one, Right dismisses it, Enter opens it in the browser.
+highlight through the news rows (Down also dismisses the unread row it leaves), Left opens the window beside one, Right
+dismisses it, Enter opens it in the browser.
 Only a popup opened this way holds the keyboard, so one that opens by itself takes nothing that is being typed."""
 
 from ..gi_env import GLib, Gdk, Gtk
@@ -76,22 +77,39 @@ class KeysMixin:
         if not rows:
             return
         self.close_reader()
-        at = (self._key_at + step) % len(rows)
-        self._highlight(rows, at)
-        adjustment = self.scroller.get_vadjustment()
-        if at == 0:
-            adjustment.set_value(0)  # with the header over the first row
-        else:
-            area = rows[at].get_allocation()  # in the list, which is at the top of what scrolls
-            covered = LIST_BOTTOM_SPACE_PX if self.timer_visible else 0  # the timer slide lies over the bottom
-            adjustment.clamp_page(area.y, area.y + area.height + covered)
+        self._highlight(rows, (self._key_at + step) % len(rows))
+        self._show_key_row()
+
+    def _show_key_row(self):
+        """Scrolls the marked row into view."""
+        row = self._highlighted_row()
+        if row is not None:
+            adjustment = self.scroller.get_vadjustment()
+            if self._key_at == 0:
+                adjustment.set_value(0)  # with the header over the first row
+            else:
+                area = row.get_allocation()  # in the list, which is at the top of what scrolls
+                covered = LIST_BOTTOM_SPACE_PX if self.timer_visible else 0  # the timer slide lies over the bottom
+                adjustment.clamp_page(area.y, area.y + area.height + covered)
+        return False
+
+    def _dismiss_and_move_down(self, row):
+        """Down from an unread row: it has been looked at, so it is dismissed. The mark goes to the row that takes its
+        place, or round to the top when there is none below."""
+        if row is self._news_rows()[-1]:
+            self._key_at = 0
+        self.close_reader()
+        self._remove_unread_row(row, row.entry_id)
+        GLib.idle_add(self._show_key_row)  # once the list is laid out without it
 
     def _on_row_key(self, window, event):
         """A box that is being typed in keeps its keys."""
         if not self._has_popup_keys() or isinstance(window.get_focus(), Gtk.Entry):
             return False
         key, row = event.keyval, self._highlighted_row()
-        if key in (Gdk.KEY_Up, Gdk.KEY_Down):
+        if key == Gdk.KEY_Down and hasattr(row, 'entry_id'):  # a saved row is only left, never dismissed
+            self._dismiss_and_move_down(row)
+        elif key in (Gdk.KEY_Up, Gdk.KEY_Down):
             self._move_highlight(-1 if key == Gdk.KEY_Up else 1)
         elif key == Gdk.KEY_Left:
             if row is not None:

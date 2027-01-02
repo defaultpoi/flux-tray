@@ -147,17 +147,51 @@ class TestOpeningAndClosing(Case):
 
 
 class TestTheRows(Case):
-    def test_up_and_down_go_round_the_news_rows_read_later_included(self):
+    def test_up_goes_round_the_news_rows_read_later_included_and_dismisses_nothing(self):
         self.open()
         seen = []
         for _ in range(5):
-            key('Down')
+            key('Up')
             seen.append(self.marked())
-        self.assertEqual(seen, ['2', '3', 's1', 's2', '1'])
+        self.assertEqual(seen, ['s2', 's1', '3', '2', '1'])
+        self.assertEqual(self.ids('unread'), ['1', '2', '3'])
+
+    def test_down_dismisses_the_unread_row_it_leaves_and_marks_the_next(self):
+        self.open()
+        key('Down')
+        self.assertEqual((self.ids('unread'), self.marked()), (['2', '3'], '2'))
+        key('Down')
+        self.assertEqual((self.ids('unread'), self.marked()), (['3'], '3'))
+        key('Down')  # the last news item: as with a right click, the popup closes, and the saved ones stay
+        self.assertEqual((self.ids('unread'), self.ids('read_later')), ([], ['s1', 's2']))
+        self.assertFalse(APP.popup.get_visible())
+        self.assertFalse(APP._popup_keys.held)
+        self.assertEqual(OPENED, [])
+
+    def test_down_leaves_a_saved_row_where_it_is_and_goes_round_to_the_top(self):
+        self.open()
         key('Up')
+        key('Up')
+        key('Down')
         self.assertEqual(self.marked(), 's2')
+        key('Down')
+        self.assertEqual((self.marked(), self.ids('unread'), self.ids('read_later')), ('1', ['1', '2', '3'], ['s1', 's2']))
+
+    def test_down_on_the_bottom_row_dismisses_it_and_goes_round_to_the_top(self):
+        self.state(read_later=[])
+        self.open()
         key('Up')
-        self.assertEqual(self.marked(), 's1')
+        key('Down')
+        self.assertEqual((self.ids('unread'), self.marked()), (['1', '2'], '1'))
+
+    def test_down_past_the_listed_rows_brings_up_the_ones_that_did_not_fit(self):
+        self.state(unread=[item(str(n)) for n in range(42)], read_later=[])
+        self.open()
+        for row in APP._news_rows()[:-1]:
+            APP._remove_unread_row(row, row.entry_id)
+        self.assertEqual(self.marked(), '39')
+        key('Down')
+        self.assertEqual((self.ids('unread'), self.marked()), (['40', '41'], '40'))
 
     def test_left_opens_the_window_for_the_marked_row_and_again_closes_it(self):
         self.open()
@@ -174,8 +208,8 @@ class TestTheRows(Case):
         self.open()
         key('Right')
         self.assertEqual((self.ids('unread'), self.marked()), (['2', '3'], '2'))
-        key('Down')
-        key('Down')
+        key('Up')
+        key('Up')
         self.assertEqual(self.marked(), 's1')
         key('Right')
         self.assertEqual((self.ids('read_later'), self.marked()), (['s2'], 's2'))
@@ -217,18 +251,25 @@ class TestTheRows(Case):
         APP._remove_unread_row(row, row.entry_id)
         self.assertEqual(self.marked(), '2')
 
-    def test_down_a_long_list_scrolls_the_marked_row_into_view_and_round_to_the_top(self):
+    def test_in_a_long_list_the_marked_row_is_scrolled_into_view_and_round_to_the_top(self):
         self.state(unread=[item(str(n)) for n in range(40)], read_later=[])
         self.open()
         pump()
         adjustment = APP.scroller.get_vadjustment()
         self.assertGreater(adjustment.get_upper(), adjustment.get_page_size())  # or the test shows nothing
-        for _ in range(39):
-            key('Down')
-        area = APP._news_rows()[-1].get_allocation()
-        self.assertEqual(self.marked(), '39')
-        self.assertGreaterEqual(area.y, adjustment.get_value())
-        self.assertLessEqual(area.y + area.height, adjustment.get_value() + adjustment.get_page_size())
+
+        def in_view(ident):
+            self.assertEqual(self.marked(), ident)
+            area = APP._highlighted_row().get_allocation()
+            self.assertGreaterEqual(area.y, adjustment.get_value())
+            self.assertLessEqual(area.y + area.height, adjustment.get_value() + adjustment.get_page_size())
+
+        key('Up')
+        in_view('39')
+        key('Up')
+        adjustment.set_value(0)  # scrolled away with the wheel
+        key('Down')  # dismisses 38
+        in_view('39')
         key('Down')
         self.assertEqual((self.marked(), adjustment.get_value()), ('0', 0))
 

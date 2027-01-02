@@ -1454,6 +1454,12 @@ class TestRemovingAnUnreadRow(unittest.TestCase):
         # not keep_open: the refresh closes the popup when nothing but live channels, media, podcasts... is left
         self.stub.refresh_list.assert_called_once_with()
 
+    def test_the_list_is_refreshed_when_the_last_listed_row_goes_and_more_are_unread(self):
+        self.stub.state['unread'].append({'id': 'past the limit', 'feed_url': 'b'})
+        for row, item_id in ((self.a1, 'a1'), (self.a2, 'a2'), (self.b1, 'b1')):
+            self.stub._remove_unread_row(row, item_id)
+        self.stub.refresh_list.assert_called_once_with()
+
     def test_the_last_item_leaves_a_popup_that_is_not_showing_alone(self):
         self.stub.popup.get_visible.return_value = False
         for row, item_id in ((self.a1, 'a1'), (self.a2, 'a2'), (self.b1, 'b1')):

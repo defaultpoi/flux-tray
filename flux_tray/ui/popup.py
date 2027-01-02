@@ -1052,13 +1052,14 @@ class PopupMixin:
                     if getattr(header, 'header_feed_url', None) == feed_url:
                         self.listbox.remove(header)  # a header with nothing under it says nothing
                         break
-        if getattr(self, '_popup_keys', None) is not None:
-            self.mark_key_row()
         self.update_icon()
-        with self.lock:
-            nothing_unread = not self.state.get('unread')
-        if nothing_unread and self.popup and self.popup.get_visible():
-            self.refresh_list()  # the last news item: as after reading one, the popup closes unless updates or a status need it
+        listed = any(hasattr(r, 'entry_id') for r in self.listbox.get_children())
+        if not listed and self.popup and self.popup.get_visible():
+            # the last news row listed: those past MAX_LIST_ITEMS come up (and are marked); with none left the popup
+            # closes, as after reading one, unless updates or a status need it
+            self.refresh_list()
+        elif getattr(self, '_popup_keys', None) is not None:
+            self.mark_key_row()
 
     def on_row_activated(self, _listbox, row):
         if getattr(row, 'summary_header', False):

@@ -13,6 +13,8 @@ ones are in [HISTORY.md](HISTORY.md) (grep a word of the line).
 - [owner] `[media]` becomes `[movies]` (2026-12-14): built ([STREAM-PLAN.md](STREAM-PLAN.md)); the `mode` setting of `[movies]` was removed again by [FAVOURITE-SAVE-PLAN.md](FAVOURITE-SAVE-PLAN.md). Open: the desktop check of the stream window (XFCE-VALIDATION section 3).
 - [owner] What a void-packages commit row means here (2027-01-01): built (F92), the rows of *Updates available* included; open is the desktop check. Offered and not taken (2027-01-01): a mark on news rows of installed packages.
 
+- [proposed] Keyboard (2027-01-02): ↓ dismisses what it leaves and nothing brings a row back; a held ↓ dismisses one per key repeat. Offered: an undo key (Backspace), or dismissing once per press.
+
 ## To fix (triaged 2026-12-23)
 
 Streams:
