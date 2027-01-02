@@ -106,7 +106,7 @@ class TestWhatAPointerAndAMiddleClickDo(unittest.TestCase):
                   if texts is None else texts, **kwargs)
         self.addCleanup(app.popup.destroy)
         self.addCleanup(app.close_reader)
-        patches = [mock.patch.object(rt, 'NEWS_HOVER_DELAY_MS', 20), mock.patch.object(rt, 'fetch_article', return_value=LONG),
+        patches = [mock.patch.object(rt, 'NEWS_LOOKUP_DELAY_MS', 20), mock.patch.object(rt, 'fetch_article', return_value=LONG),
                    mock.patch.object(rt, 'page_picture', return_value=''),
                    mock.patch.object(rt, 'news_picture', return_value=rt.GdkPixbuf.Pixbuf.new(rt.GdkPixbuf.Colorspace.RGB, False, 8, 40, 30))]
         _delay, self.fetch, self.page_picture, self.news_picture = [p.start() for p in patches]
@@ -120,11 +120,9 @@ class TestWhatAPointerAndAMiddleClickDo(unittest.TestCase):
         with mock.patch.object(rt.Gtk, 'get_event_widget', return_value=inside):
             self.assertIs(app._news_row_at(app.listbox, types.SimpleNamespace(x=1, y=1)), app.rows()[1])
 
-    def test_a_resting_pointer_shows_the_window_and_leaving_takes_it_away(self):
+    def test_the_window_is_there_as_the_pointer_reaches_a_row_and_leaving_takes_it_away(self):
         app = self.app()
-        app.point_at(0)
-        self.assertIsNone(app._reader)  # not at once: the pointer may be on its way down the list
-        pump(lambda: app._reader)
+        app.point_at(0)  # no pump: no wait
         for words in ('Story 1', 'First teaser.', 'Categories: World'):
             self.assertIn(words, app.said())
         self.assertIsNone(app._reader.bar)
@@ -132,12 +130,37 @@ class TestWhatAPointerAndAMiddleClickDo(unittest.TestCase):
         self.assertIsNone(app._reader)
         self.fetch.assert_not_called()  # a hover downloads no page
 
-    def test_passing_over_a_row_opens_only_the_one_the_pointer_stops_on(self):
+    def test_moving_to_another_row_shows_that_one_at_once(self):
         app = self.app()
         app.point_at(0)
         app.point_at(1)
-        pump(lambda: app._reader)
         self.assertIn('Second teaser.', app.said())
+        self.assertNotIn('First teaser.', app.said())
+
+    def test_a_pointer_only_passing_a_row_fetches_nothing(self):
+        app = self.app(items=[item(1), item(2)])
+        app.point_at(0)
+        self.page_picture.assert_not_called()
+        app.point_at(1)
+        pump(lambda: self.page_picture.called)
+        pump(seconds=0.1)
+        self.page_picture.assert_called_once_with('https://a.example/2')
+
+    def test_a_whole_article_in_the_feed_is_cut_in_a_hover_not_in_a_kept_window(self):
+        app = self.app(texts={'1': 'word ' * 3000})
+        app.point_at(0)
+        self.assertEqual(len(app._reader.text.get_text()), rt.NEWS_HOVER_TEXT_CHARS)
+        # a minimum width of many characters: without it GTK lays the text out at one a line to measure it
+        self.assertGreater(app._reader.text.get_preferred_width()[0], 150)
+        app.click(0)
+        self.assertGreater(len(app._reader.text.get_text()), 2 * rt.NEWS_HOVER_TEXT_CHARS)
+
+    def test_a_kept_window_fetches_without_waiting(self):
+        app = self.app()
+        with mock.patch.object(rt, 'NEWS_LOOKUP_DELAY_MS', 60_000):
+            app.click(2)
+            pump(lambda: self.page_picture.called)
+        self.page_picture.assert_called_once_with('https://a.example/3')
 
     def test_the_author_is_under_the_title_and_the_categories_at_the_end(self):
         app = self.app(items=[item(1, author='Ana Pop', tags=['World'])])
@@ -412,7 +435,7 @@ class TestTheWindowOfAPackageCommit(unittest.TestCase):
         app = App([self.item], **kwargs)
         self.addCleanup(app.popup.destroy)
         self.addCleanup(app.close_reader)
-        patches = [mock.patch.object(rt, 'NEWS_HOVER_DELAY_MS', 20), mock.patch.object(rt, 'open_link'),
+        patches = [mock.patch.object(rt, 'NEWS_LOOKUP_DELAY_MS', 20), mock.patch.object(rt, 'open_link'),
                    mock.patch.object(rt, 'package_note', return_value=note)]
         _delay, self.open_link, self.package_note = [p.start() for p in patches]
         for patch in patches:

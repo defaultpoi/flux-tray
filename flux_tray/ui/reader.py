@@ -15,8 +15,9 @@ from ..rules import item_detail_text, item_summary
 from .popup import MAX_LIST_ITEMS, MAX_TITLE_LEN
 from .rows import place_beside, screen_geometry
 
-NEWS_HOVER_DELAY_MS = 450  # a pointer on its way down the list opens nothing
+NEWS_LOOKUP_DELAY_MS = 200  # a hover opens at once; a pointer only passing a row fetches and runs nothing
 NEWS_HEIGHT_SHARE = 0.7  # of the screen, at most: room for a hover's picture, title and text
+NEWS_HOVER_TEXT_CHARS = 4000  # more than a hover can show; laying out a whole article takes seconds
 NEWS_PICTURE_HEIGHT_PX = 220
 NEWS_PICTURE_MAX_BYTES = 2_000_000
 NEWS_PICTURE_WORKERS = 2  # threads at most that fetch the pictures ahead
@@ -57,6 +58,7 @@ def _news_label(text='', markup=''):
     label.set_xalign(0)
     label.set_line_wrap(True)
     label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    label.set_width_chars(30)  # or GTK measures a long text at one character a line: five times slower
     label.set_max_width_chars(40)  # the window's width decides, not the longest line
     label.get_style_context().add_class('menu-text')  # black on the window's white, whatever the theme
     if markup:
@@ -116,12 +118,7 @@ class ReaderMixin:
             self._drop_news_hover()
             self._hover_row = row
             if row is not None and not self._reader_pinned:
-                self._reader_timer = GLib.timeout_add(NEWS_HOVER_DELAY_MS, self._news_hover_elapsed, row)
-        return False
-
-    def _news_hover_elapsed(self, row):
-        self._reader_timer = 0
-        self.show_reader(_row_item(row), pinned=False)
+                self.show_reader(_row_item(row), pinned=False)
         return False
 
     def _on_news_leave(self, _listbox, event):
@@ -167,7 +164,7 @@ class ReaderMixin:
             window.destroy()
 
     def show_reader(self, item, pinned):
-        """The window for `item`. A resting pointer opens none for a row that has nothing more to show."""
+        """The window for `item`. The pointer opens none for a row that has nothing more to show."""
         if self.popup is None or not self.popup.get_visible():
             return
         text = item_summary(self.item_summaries, item)
@@ -224,7 +221,7 @@ class ReaderMixin:
             window.picture.show()
         window.status = _news_label()
         window.status.set_no_show_all(True)  # shown only when there is something to say
-        window.text = _news_label(markup=_body_text(body))
+        window.text = _news_label(markup=_body_text(body if pinned else body[:NEWS_HOVER_TEXT_CHARS]))
         window.text.set_no_show_all(True)
         window.text.set_visible(bool(body))
         window.package = _news_label(markup=_quiet_text('Looking up the package\u2026'))
@@ -250,11 +247,19 @@ class ReaderMixin:
         self._fit_reader()
         window.show()
 
-        if not held and (look_in_page or (picture and self.online)):
-            threading.Thread(target=self._load_news_picture, args=(window, item.get('id'), picture, link),
-                             daemon=True).start()
-        if package:
-            threading.Thread(target=self._load_package, args=(window, package), daemon=True).start()
+        def look_up():
+            self._reader_timer = 0
+            if not held and (look_in_page or (picture and self.online)):
+                threading.Thread(target=self._load_news_picture, args=(window, item.get('id'), picture, link),
+                                 daemon=True).start()
+            if package:
+                threading.Thread(target=self._load_package, args=(window, package), daemon=True).start()
+            return False
+
+        if pinned:
+            look_up()
+        else:  # removed with the window, by _drop_news_hover
+            self._reader_timer = GLib.timeout_add(NEWS_LOOKUP_DELAY_MS, look_up)
 
     def _fit_reader(self):
         """The window as tall as what it holds, up to its limit; what is longer scrolls."""
