@@ -37,9 +37,12 @@ FEED_MENU_MIN_HEIGHT_PX = 80  # the menu is never squeezed below this, however l
 
 
 FEED_MENU_MAX_HEIGHT_PX = 280  # so does the feed menu
+UNDO_DEPTH = 20  # how many dismissed or saved stories Backspace can bring back
 
 
 class FeedsMixin:
+    _undo = ()  # (what was done, the place in its list, the item) of the stories last dismissed or saved, newest last
+
     def initial_check(self):
         # no network at start: the first reads are kept waiting, which counts as a failed read (the offline banner)
         run_when_online(lambda: self.start_check_thread(force=True), offline=self.note_request_failure)
@@ -303,6 +306,7 @@ class FeedsMixin:
         self.refresh_list()
 
     def on_save_clicked(self, _button, item_id):
+        self._note_undo('saved', item_id)
         self.save_for_later([item_id])
 
     def remove_read_later(self, item_id):
@@ -312,6 +316,7 @@ class FeedsMixin:
         self.refresh_list()
 
     def on_read_later_remove_clicked(self, _button, item_id):
+        self._note_undo('read_later', item_id)
         self.remove_read_later(item_id)
 
     def open_read_later(self, item_id, link):
@@ -332,6 +337,30 @@ class FeedsMixin:
         links = [e['link'] for e in opened if e.get('link')]
         if links:
             threading.Thread(target=self._open_tabs, args=(links,), daemon=True).start()
+
+    # ---- Backspace in the popup ------------------------------------------------
+    def _note_undo(self, what, item_id):
+        """Called before a story is dismissed (`unread`, `read_later`: the list it leaves) or `saved`."""
+        name = 'read_later' if what == 'read_later' else 'unread'
+        with self.lock:
+            for at, item in enumerate(self.state.get(name, [])):
+                if item.get('id') == item_id:
+                    self._undo = [*self._undo, (what, at, item)][-UNDO_DEPTH:]
+                    return
+
+    def undo_dismissal(self):
+        """Puts back the story last dismissed or saved and returns its id; None when there is none to put back."""
+        while self._undo:
+            what, at, item = self._undo.pop()
+            with self.lock:
+                if what == 'saved' and not any(e.get('id') == item['id'] for e in self.state.get('read_later', [])):
+                    continue  # opened, or taken off Read later, since it was saved
+                for name in ('unread', 'read_later'):
+                    self.state[name] = [e for e in self.state.get(name, []) if e.get('id') != item['id']]
+                self.state['read_later' if what == 'read_later' else 'unread'].insert(at, item)
+                save_state(self.state)
+            return item['id']
+        return None
 
     def _remove_unread(self, item_id):
         with self.lock:

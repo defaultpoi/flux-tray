@@ -350,7 +350,7 @@ class TestHeaderClicks(unittest.TestCase):
             self._show_feed_menu = mock.Mock()
             self._remove_unread_row = mock.Mock()
             self.on_mark_read_clicked = mock.Mock()  # kept for test_right_click_on_a_saved_item
-            self.remove_read_later = mock.Mock()
+            self.on_read_later_remove_clicked = mock.Mock()
             self._show_media_menu = mock.Mock()
 
     def press(self, stub, row, button):
@@ -399,7 +399,7 @@ class TestHeaderClicks(unittest.TestCase):
         row = mock.Mock(spec=['readlater_id', 'link'], readlater_id='7', link='l')
         handled, opened, tab = self.press(stub, row, button=3)
         self.assertTrue(handled)
-        stub.remove_read_later.assert_called_once_with('7')
+        stub.on_read_later_remove_clicked.assert_called_once_with(None, '7')
         stub.on_mark_read_clicked.assert_not_called()
         opened.assert_not_called()
 

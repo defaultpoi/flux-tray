@@ -1406,6 +1406,8 @@ class TestRemovingAnUnreadRow(unittest.TestCase):
     class Stub:
         _remove_unread_row = rt.FluxTray._remove_unread_row
         _remove_unread = rt.FluxTray._remove_unread
+        _note_undo = rt.FluxTray._note_undo
+        _undo = ()
 
         def __init__(self, rows):
             self.listbox = FakeListbox(rows)

@@ -942,7 +942,7 @@ class PopupMixin:
                 self._remove_unread_row(row, row.entry_id)  # fast remove without full rebuild
                 return True
             if row is not None and hasattr(row, 'readlater_id'):
-                self.remove_read_later(row.readlater_id)  # off the Read later list without opening
+                self.on_read_later_remove_clicked(None, row.readlater_id)  # off the Read later list without opening
                 return True
             if row is None:
                 if self.popup:
@@ -1042,6 +1042,7 @@ class PopupMixin:
     def _remove_unread_row(self, row, item_id):
         """Fast path: removes a single unread row (and its feed's header when it was the feed's last item)
         from the listbox and the state, without a full rebuild."""
+        self._note_undo('unread', item_id)
         self._remove_unread(item_id)
         feed_url = getattr(row, 'feed_url', None)
         self.listbox.remove(row)

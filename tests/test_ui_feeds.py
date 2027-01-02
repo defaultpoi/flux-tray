@@ -426,6 +426,9 @@ class TestSaveForLater(unittest.TestCase):
         remove_read_later = rt.FluxTray.remove_read_later
         on_read_later_remove_clicked = rt.FluxTray.on_read_later_remove_clicked
         open_read_later = rt.FluxTray.open_read_later
+        _note_undo = rt.FluxTray._note_undo
+        undo_dismissal = rt.FluxTray.undo_dismissal
+        _undo = ()
 
         def __init__(self, read_later=()):
             self.lock = rt.threading.Lock()
@@ -492,6 +495,47 @@ class TestSaveForLater(unittest.TestCase):
             stub.open_read_later('a', 'https://x.example/la')
         self.assertEqual(stub.state['read_later'], [])
         opened.assert_called_once_with('https://x.example/la')
+
+
+class TestBringingBack(unittest.TestCase):
+    """What Backspace puts back (ui/keys.py): the stories last dismissed or saved."""
+
+    def setUp(self):
+        patcher = mock.patch.object(rt, 'save_state')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.stub = TestSaveForLater.Stub(read_later=[{'id': 'a', 'title': 'A', 'link': 'la'}])
+
+    def ids(self):
+        return [[e['id'] for e in self.stub.state[name]] for name in ('unread', 'read_later')]
+
+    def test_saves_and_removals_come_back_latest_first_to_their_places(self):
+        self.stub.on_save_clicked(None, '2')
+        self.stub.on_read_later_remove_clicked(None, 'a')
+        self.assertEqual(self.ids(), [['1', '3'], ['2']])
+        self.assertEqual(self.stub.undo_dismissal(), 'a')
+        self.assertEqual(self.ids(), [['1', '3'], ['2', 'a']])
+        self.assertEqual(self.stub.undo_dismissal(), '2')
+        self.assertEqual(self.ids(), [['1', '2', '3'], ['a']])
+        self.assertIsNone(self.stub.undo_dismissal())
+
+    def test_a_save_that_was_opened_since_is_passed_over(self):
+        self.stub.on_read_later_remove_clicked(None, 'a')
+        self.stub.on_save_clicked(None, '2')
+        with mock.patch.object(rt, 'open_link'):
+            self.stub.open_read_later('2', 'l2')
+        self.assertEqual(self.stub.undo_dismissal(), 'a')
+        self.assertEqual(self.ids(), [['1', '3'], ['a']])
+
+    def test_only_the_last_twenty_are_kept(self):
+        self.stub.state['unread'] = [{'id': str(n)} for n in range(25)]
+        for n in range(25):
+            self.stub._note_undo('unread', str(n))
+            self.stub.state['unread'].pop(0)
+        back = []
+        while (item_id := self.stub.undo_dismissal()) is not None:
+            back.append(item_id)
+        self.assertEqual(back, [str(n) for n in range(24, 4, -1)])
 
 
 class TestOpenAllAsTabs(unittest.TestCase):

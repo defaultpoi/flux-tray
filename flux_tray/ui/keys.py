@@ -1,6 +1,7 @@
 """The popup driven from the keyboard. Right Shift + / (`hotkey.py`) opens it holding the keyboard: Up and Down move a
-highlight through the news rows (Down also dismisses the unread row it leaves), Left opens the window beside one, Right
-dismisses it, Enter opens it in the browser.
+highlight through the news rows (Down also dismisses the unread row it leaves), and the highlighted row has its preview
+(the window a resting pointer shows, `reader.py`) beside the popup. Left opens the whole article instead, Right saves an
+unread row to Read later and takes a saved one off it, Backspace undoes, Enter opens in the browser.
 Only a popup opened this way holds the keyboard, so one that opens by itself takes nothing that is being typed."""
 
 from ..gi_env import GLib, Gdk, Gtk
@@ -18,6 +19,7 @@ class KeysMixin:
     _key_id = None  # the news item highlighted
     _key_at = 0  # its place among the news rows: where the highlight goes when the item is gone
     _key_closing = False  # Shift+/ went down in the popup: letting go of it closes the popup
+    _key_preview = 0  # the idle that will show the marked row's preview, while one waits
 
     def start_hotkey(self):
         self._hotkey = RightShiftSlash(lambda: GLib.idle_add(self.toggle_popup_by_key))
@@ -49,6 +51,7 @@ class KeysMixin:
     def _popup_keys_gone(self):
         for row in self._news_rows():
             row.get_style_context().remove_class(KEY_ROW_CLASS)
+        self._drop_news_hover()  # no mark, no preview
 
     def _news_rows(self):
         return [row for row in self.listbox.get_children() if getattr(row, 'news_item', None)]
@@ -71,6 +74,18 @@ class KeysMixin:
             row.get_style_context().remove_class(KEY_ROW_CLASS)
         rows[at].get_style_context().add_class(KEY_ROW_CLASS)
         self._key_id, self._key_at = rows[at].news_item.get('id'), at
+        if not self._key_preview:  # once the list is laid out and scrolled: a scroll takes a preview away
+            self._key_preview = GLib.idle_add(self._preview_key_row, priority=GLib.PRIORITY_LOW)
+
+    def _preview_key_row(self):
+        """Beside the popup, what a pointer resting on the marked row would show."""
+        self._key_preview = 0
+        row = self._highlighted_row()
+        if (row is not None and self._has_popup_keys() and self._hover_row is None and not self._reader_pinned
+                and self._reader_item != row.news_item.get('id')):
+            self._drop_news_hover()  # the last one, and its wait before fetching
+            self.show_reader(row.news_item, pinned=False)
+        return False
 
     def _move_highlight(self, step):
         rows = self._news_rows()
@@ -102,6 +117,26 @@ class KeysMixin:
         self._remove_unread_row(row, row.entry_id)
         GLib.idle_add(self._show_key_row)  # once the list is laid out without it
 
+    def _save_and_move_down(self, item_id):
+        """Right on an unread row: saved to Read later, and the mark goes on to the next row."""
+        self._key_id = None  # the row now in this place, not after the saved one into Read later
+        self.on_save_clicked(None, item_id)
+        rows = self._news_rows()
+        if rows and self._key_id == item_id:  # the last unread one listed: it is itself what took its place
+            self._highlight(rows, (self._key_at + 1) % len(rows))
+        GLib.idle_add(self._show_key_row)
+
+    def _bring_back(self):
+        """Backspace: the story last dismissed or saved returns, and the mark goes to it."""
+        item_id = self.undo_dismissal()
+        if item_id is None:
+            return
+        self.close_reader()
+        self._key_id = item_id
+        self.update_icon()
+        self.refresh_list(keep_open=True)
+        GLib.idle_add(self._show_key_row)
+
     def _on_row_key(self, window, event):
         """A box that is being typed in keeps its keys."""
         if not self._has_popup_keys() or isinstance(window.get_focus(), Gtk.Entry):
@@ -118,15 +153,17 @@ class KeysMixin:
             if row is not None:
                 self.close_reader()
                 if hasattr(row, 'readlater_id'):
-                    self.remove_read_later(row.readlater_id)
+                    self.on_read_later_remove_clicked(None, row.readlater_id)
                 else:
-                    self._remove_unread_row(row, row.entry_id)
+                    self._save_and_move_down(row.entry_id)
+        elif key == Gdk.KEY_BackSpace:
+            self._bring_back()
         elif key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             if row is not None:
                 self.close_reader()
                 self.on_row_activated(self.listbox, row)  # as a left click
         elif key in (Gdk.KEY_space, Gdk.KEY_Page_Down, Gdk.KEY_Page_Up):
-            if self._reader_pinned:
+            if self._reader is not None:
                 adjustment = self._reader.scroller.get_vadjustment()
                 step = KEY_SCROLL_SHARE * adjustment.get_page_size()
                 adjustment.set_value(adjustment.get_value() + (-step if key == Gdk.KEY_Page_Up else step))

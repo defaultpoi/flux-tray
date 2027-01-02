@@ -6,6 +6,7 @@ import pathlib
 import subprocess
 import time
 import unittest
+from unittest import mock
 
 from facade import rt
 
@@ -86,6 +87,10 @@ class Case(unittest.TestCase):
         self.assertTrue(APP.popup.get_visible())
         self.assertTrue(APP._popup_keys.held)
 
+    def preview(self):
+        """The item the window beside the popup shows, and whether it is the kept one with the whole article."""
+        return (APP._reader_item, APP._reader_pinned) if APP._reader is not None else None
+
     def marked(self):
         found = [row.news_item['id'] for row in APP._news_rows() if row.get_style_context().has_class('key-row')]
         self.assertLessEqual(len(found), 1)
@@ -128,7 +133,7 @@ class TestOpeningAndClosing(Case):
         self.type_elsewhere()
         xdotool('type', 'hi')
         key('Down')
-        self.assertEqual((ENTRY.get_text(), self.marked()), ('hi', None))
+        self.assertEqual((ENTRY.get_text(), self.marked(), self.preview()), ('hi', None, None))
         chord()
         self.assertFalse(APP.popup.get_visible())
 
@@ -139,7 +144,7 @@ class TestOpeningAndClosing(Case):
         self.assertTrue(APP._popup_keys.held)
         xdotool('mousemove', '5', '900')
         self.assertFalse(APP._popup_keys.held)
-        self.assertIsNone(self.marked())
+        self.assertEqual((self.marked(), self.preview()), (None, None))
         self.assertTrue(APP.popup.get_visible())
         self.type_elsewhere()
         xdotool('type', 'hi')
@@ -201,23 +206,110 @@ class TestTheRows(Case):
         key('Left')
         self.assertIsNone(APP._reader)
         key('Left')
-        key('Down')  # moving on takes it away
-        self.assertEqual((APP._reader, self.marked()), (None, '3'))
+        key('Down')  # moving on puts the next one's preview in its place
+        self.assertEqual((self.preview(), self.marked()), (('3', False), '3'))
 
-    def test_right_dismisses_as_a_right_click_does_and_marks_the_next(self):
+    def test_the_marked_row_has_its_preview_beside_the_popup_from_the_start(self):
+        self.open()
+        self.assertEqual(self.preview(), ('1', False))
+        self.assertLess(APP._reader.get_position()[0], APP.popup.get_position()[0])
+        key('Up')
+        self.assertEqual(self.preview(), ('s2', False))
+        key('Down')
+        self.assertEqual(self.preview(), ('1', False))  # round to the top: a saved row is only left
+        key('Down')  # '1' is left and dismissed
+        self.assertEqual((self.marked(), self.preview()), ('2', ('2', False)))
+        APP.refresh_list()  # a check that ends takes the rows away and makes them again
+        pump()
+        self.assertEqual(self.preview(), ('2', False))
+
+    def test_right_saves_an_unread_row_and_goes_on_and_takes_a_saved_one_off(self):
         self.open()
         key('Right')
-        self.assertEqual((self.ids('unread'), self.marked()), (['2', '3'], '2'))
-        key('Up')
-        key('Up')
-        self.assertEqual(self.marked(), 's1')
+        self.assertEqual((self.ids('unread'), self.ids('read_later')), (['2', '3'], ['1', 's1', 's2']))
+        self.assertEqual((self.marked(), self.preview()), ('2', ('2', False)))
+        for _ in range(4):
+            key('Up')
+        self.assertEqual(self.marked(), '3')
+        key('Right')  # the last unread row: on to the first saved one below, not after '3' to where it went
+        self.assertEqual((self.ids('unread'), self.ids('read_later')), (['2'], ['3', '1', 's1', 's2']))
+        self.assertEqual(self.marked(), '1')
         key('Right')
-        self.assertEqual((self.ids('read_later'), self.marked()), (['s2'], 's2'))
-        key('Right')  # the last row: the one before it is marked
-        self.assertEqual((self.ids('read_later'), self.marked()), ([], '3'))
+        self.assertEqual((self.ids('read_later'), self.marked()), (['3', 's1', 's2'], 's1'))
         self.assertEqual(OPENED, [])
 
-    def test_dismissing_the_last_news_item_closes_the_popup_and_gives_back_the_keyboard(self):
+    def test_backspace_brings_back_what_was_dismissed_or_saved_latest_first(self):
+        self.open()
+        key('Down')
+        key('Right')
+        self.assertEqual((self.ids('unread'), self.ids('read_later')), (['3'], ['2', 's1', 's2']))
+        key('BackSpace')
+        self.assertEqual((self.ids('unread'), self.ids('read_later')), (['2', '3'], ['s1', 's2']))
+        self.assertEqual((self.marked(), self.preview()), ('2', ('2', False)))
+        key('BackSpace')
+        self.assertEqual((self.ids('unread'), self.marked(), self.preview()), (['1', '2', '3'], '1', ('1', False)))
+        key('BackSpace')  # nothing left to bring back
+        self.assertEqual((self.ids('unread'), self.marked()), (['1', '2', '3'], '1'))
+
+    def test_backspace_brings_back_a_right_click_and_the_buttons_in_front_of_rows(self):
+        self.open()
+        row = APP._news_rows()[0]
+        APP._remove_unread_row(row, row.entry_id)  # what a right click does
+        APP.on_read_later_remove_clicked(None, 's2')
+        pump()
+        key('BackSpace')
+        self.assertEqual((self.ids('read_later'), self.marked()), (['s1', 's2'], 's2'))
+        key('BackSpace')
+        self.assertEqual((self.ids('unread'), self.marked()), (['1', '2', '3'], '1'))
+
+    def test_backspace_works_in_the_popup_opened_again_after_the_last_one_closed_it(self):
+        self.state(unread=UNREAD[:1], read_later=[])
+        self.open()
+        key('Down')
+        self.assertFalse(APP.popup.get_visible())
+        self.assertIsNone(APP._reader)
+        self.open()
+        key('BackSpace')
+        self.assertEqual((self.ids('unread'), self.marked(), self.preview()), (['1'], '1', ('1', False)))
+
+    def test_right_near_the_bottom_of_a_long_list_keeps_the_next_row_in_view_without_jumping(self):
+        self.state(unread=[item(str(n)) for n in range(40)], read_later=[])
+        self.open()
+        pump()
+        adjustment = APP.scroller.get_vadjustment()
+        for _ in range(8):
+            key('Up')
+        self.assertEqual(self.marked(), '32')
+        before = adjustment.get_value()
+        self.assertGreater(before, 0)
+        key('Right')
+        pump(0.3)
+        area = APP._highlighted_row().get_allocation()
+        self.assertEqual(self.marked(), '33')
+        self.assertGreaterEqual(area.y, adjustment.get_value())
+        self.assertLessEqual(area.y + area.height, adjustment.get_value() + adjustment.get_page_size())
+        self.assertAlmostEqual(adjustment.get_value(), before, delta=2 * area.height)
+        self.assertEqual(self.preview(), ('33', False))
+        for name, ident in (('Right', '34'), ('BackSpace', '33')):  # and into view from where the wheel left the list
+            adjustment.set_value(0)
+            key(name)
+            pump(0.3)
+            area = APP._highlighted_row().get_allocation()
+            self.assertEqual((self.marked(), self.preview()), (ident, (ident, False)))
+            self.assertGreaterEqual(area.y, adjustment.get_value(), name)
+            self.assertLessEqual(area.y + area.height, adjustment.get_value() + adjustment.get_page_size(), name)
+
+    def test_down_at_the_end_of_a_scrolled_list_leaves_the_preview_up(self):
+        self.state(unread=[item(str(n)) for n in range(40)], read_later=[])
+        self.open()
+        pump()
+        key('Up')
+        key('Up')
+        key('Down')  # the list is at its end and gets shorter: the scroll moves by itself
+        pump(0.3)
+        self.assertEqual((self.marked(), self.preview()), ('39', ('39', False)))
+
+    def test_saving_the_last_news_item_closes_the_popup_and_gives_back_the_keyboard(self):
         self.state(unread=UNREAD[:1], read_later=[])
         self.open()
         key('Right')
@@ -259,7 +351,7 @@ class TestTheRows(Case):
         self.assertGreater(adjustment.get_upper(), adjustment.get_page_size())  # or the test shows nothing
 
         def in_view(ident):
-            self.assertEqual(self.marked(), ident)
+            self.assertEqual((self.marked(), self.preview()), (ident, (ident, False)))  # the scroll left the preview up
             area = APP._highlighted_row().get_allocation()
             self.assertGreaterEqual(area.y, adjustment.get_value())
             self.assertLessEqual(area.y + area.height, adjustment.get_value() + adjustment.get_page_size())
@@ -275,9 +367,18 @@ class TestTheRows(Case):
 
 
 class TestTheWindowAndTheBoxes(Case):
+    def test_space_and_the_page_keys_scroll_the_preview_too(self):
+        with mock.patch.object(APP, 'item_summaries', {FEEDS[0]: {'1': 'A paragraph of the feed.\n\n' * 120}}):
+            self.open()
+            adjustment = APP._reader.scroller.get_vadjustment()
+            self.assertGreater(adjustment.get_upper(), adjustment.get_page_size())
+            key('space')
+            self.assertGreater(adjustment.get_value(), 0)
+            self.assertEqual(self.preview(), ('1', False))
+
     def test_space_and_the_page_keys_scroll_the_article_and_escape_closes_it_before_the_popup(self):
         self.open()
-        key('space')  # nothing to scroll yet, and no button is pressed by it
+        key('space')  # the preview has nothing to scroll, and no button is pressed by it
         key('Left')
         pump(0.5)
         adjustment = APP._reader.scroller.get_vadjustment()
@@ -302,15 +403,17 @@ class TestTheWindowAndTheBoxes(Case):
         box.grab_focus()
         xdotool('type', 'who?')
         key('Left')
-        xdotool('type', 'm')
+        xdotool('type', 'mm')
+        key('BackSpace')
         key('Down')
-        self.assertEqual((box.get_text(), self.marked(), APP._reader, APP.popup.get_visible()), ('whom?', '1', None, True))
+        self.assertEqual((box.get_text(), self.marked(), self.preview(), APP.popup.get_visible()),
+                         ('whom?', '1', ('1', False), True))
 
     def test_a_box_that_takes_the_keyboard_takes_it_over_from_the_rows(self):
         self.open()
         other = rt.KeyboardGrab(APP.scroller)
         self.assertTrue(other.take())
-        self.assertEqual((APP._popup_keys.held, self.marked()), (False, None))
+        self.assertEqual((APP._popup_keys.held, self.marked(), self.preview()), (False, None, None))
         xdotool('mousemove', '6', '901')
         other.release()
         self.type_elsewhere()
