@@ -46,7 +46,7 @@ def chord(shift='Shift_R'):
 
 
 def setUpModule():
-    global APP, OTHER, ENTRY, OPENED, ARTICLE
+    global APP, OTHER, ENTRY, OPENED, ARTICLE, RECEIVED
     pathlib.Path(rt.CONFIG_DIR).mkdir(parents=True, exist_ok=True)
     pathlib.Path(rt.CONFIG_FILE).write_text('[feeds]\n' + ''.join(f'{url}|Feed {n}|60\n' for n, url in enumerate(FEEDS)))
     rt.GLib.timeout_add = rt.GLib.timeout_add_seconds = lambda *args, **kwargs: 0  # no checks
@@ -60,6 +60,8 @@ def setUpModule():
     OTHER = rt.Gtk.Window(title='flux-other-program')
     ENTRY = rt.Gtk.Entry()
     OTHER.add(ENTRY)
+    RECEIVED = []  # the keys the other program got
+    OTHER.connect('key-press-event', lambda _window, event: RECEIVED.append(rt.Gdk.keyval_name(event.keyval)))
     OTHER.show_all()
     pump(0.5)
 
@@ -70,7 +72,7 @@ class Case(unittest.TestCase):
             APP.popup.hide()
         APP.close_reader()
         xdotool('mousemove', '5', '900')  # away from the popup, which is at the right edge
-        self.state(unread=UNREAD, read_later=SAVED)
+        self.state(unread=UNREAD, read_later=SAVED, available_updates=[])
         OPENED.clear()
         self.type_elsewhere()
 
@@ -127,16 +129,6 @@ class TestOpeningAndClosing(Case):
         pump(0.3)
         self.assertFalse(APP.popup.get_visible())
 
-    def test_a_popup_that_opened_by_itself_takes_no_key_and_the_press_closes_it(self):
-        APP.show_popup(auto=True)
-        pump()
-        self.type_elsewhere()
-        xdotool('type', 'hi')
-        key('Down')
-        self.assertEqual((ENTRY.get_text(), self.marked(), self.preview()), ('hi', None, None))
-        chord()
-        self.assertFalse(APP.popup.get_visible())
-
     def test_the_pointer_leaving_the_popup_gives_back_the_keyboard_and_the_mark(self):
         self.open()
         x, y = APP.popup.get_position()
@@ -149,6 +141,102 @@ class TestOpeningAndClosing(Case):
         self.type_elsewhere()
         xdotool('type', 'hi')
         self.assertEqual(ENTRY.get_text(), 'hi')
+
+
+class TestAPopupThatOpenedByItself(Case):
+    def open_by_itself(self):
+        APP.show_popup(auto=True)
+        pump()
+        self.type_elsewhere()
+        RECEIVED.clear()
+
+    def reaches_the_other_program(self, name='Down'):
+        RECEIVED.clear()
+        key(name)
+        return name in RECEIVED
+
+    def test_only_down_is_taken_and_its_first_press_gives_the_popup_the_keys_and_dismisses_nothing(self):
+        self.open_by_itself()
+        xdotool('type', 'hi')
+        for name in ('Up', 'Right', 'BackSpace', 'Return'):
+            key(name)
+        self.assertEqual(RECEIVED, ['h', 'i', 'Up', 'Right', 'BackSpace', 'Return'])
+        self.assertEqual((self.marked(), self.preview(), APP._popup_keys is not None and APP._popup_keys.held),
+                         (None, None, False))
+        self.assertFalse(self.reaches_the_other_program())
+        self.assertTrue(APP._popup_keys.held)
+        self.assertEqual((self.marked(), self.preview(), self.ids('unread')), ('1', ('1', False), ['1', '2', '3']))
+        self.assertFalse(self.reaches_the_other_program('x'))
+        key('Down')
+        self.assertEqual((self.ids('unread'), self.marked()), (['2', '3'], '2'))
+
+    def test_a_held_down_only_gives_the_keys(self):
+        self.open_by_itself()
+        xdotool('keydown', 'Down')
+        pump(1.2)
+        xdotool('keyup', 'Down')
+        pump(0.3)
+        self.assertEqual((self.marked(), self.ids('unread')), ('1', ['1', '2', '3']))
+
+    def test_closing_it_gives_down_back(self):
+        self.open_by_itself()
+        chord()
+        self.assertFalse(APP.popup.get_visible())
+        self.assertTrue(self.reaches_the_other_program())
+        self.assertFalse(APP.popup.get_visible())
+        self.open_by_itself()
+        APP.popup.hide()  # a right click on an empty place
+        pump()
+        self.assertTrue(self.reaches_the_other_program())
+
+    def test_once_the_keys_are_let_go_down_is_the_other_programs(self):
+        self.open_by_itself()
+        key('Down')
+        x, y = APP.popup.get_position()
+        xdotool('mousemove', str(x + 200), str(y + 100))
+        xdotool('mousemove', '5', '900')
+        self.assertFalse(APP._popup_keys.held)
+        self.type_elsewhere()
+        self.assertTrue(self.reaches_the_other_program())
+        APP.show_popup(auto=True)  # more news comes
+        pump()
+        self.assertTrue(self.reaches_the_other_program())
+
+    def test_without_unread_news_nothing_is_taken_until_some_comes(self):
+        self.state(unread=[])
+        self.open_by_itself()
+        self.assertTrue(APP.popup.get_visible())
+        self.assertTrue(self.reaches_the_other_program())
+        self.state(unread=UNREAD)
+        APP.show_popup(auto=True)
+        pump()
+        self.assertFalse(self.reaches_the_other_program())
+        self.assertEqual(self.marked(), '1')
+
+    def test_down_is_given_back_when_the_last_unread_news_goes_and_the_popup_stays(self):
+        self.state(unread=UNREAD[:1], available_updates=[{'pkgname': 'p', 'id': 'u', 'title': 't', 'link': ''}])
+        self.open_by_itself()
+        row = APP._news_rows()[0]
+        APP._remove_unread_row(row, row.entry_id)  # a right click
+        pump()
+        self.assertTrue(APP.popup.get_visible())
+        self.assertTrue(self.reaches_the_other_program())
+
+    def test_a_list_made_again_in_a_closed_popup_takes_nothing(self):
+        self.open_by_itself()
+        APP.popup.hide()
+        APP.refresh_list()
+        pump()
+        self.assertTrue(self.reaches_the_other_program())
+
+    def test_a_popup_opened_by_hand_takes_nothing_even_when_news_comes(self):
+        APP.show_popup()
+        pump()
+        self.type_elsewhere()
+        APP.show_popup(auto=True)
+        pump()
+        self.assertTrue(self.reaches_the_other_program())
+        self.assertIsNone(self.marked())
 
 
 class TestTheRows(Case):

@@ -96,6 +96,7 @@ class TestPopupRebuildRules(unittest.TestCase):
             self.position_popup = mock.Mock()
             self._fit_popup_width = mock.Mock()
             self._update_scroller_max_height = mock.Mock()
+            self._listen_for_down = mock.Mock()
             self.old_popup = self.popup
 
         def build_popup_window(self):

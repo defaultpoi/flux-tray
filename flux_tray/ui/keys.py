@@ -2,10 +2,11 @@
 highlight through the news rows (Down also dismisses the unread row it leaves), and the highlighted row has its preview
 (the window a resting pointer shows, `reader.py`) beside the popup. Left opens the whole article instead, Right saves an
 unread row to Read later and takes a saved one off it, Backspace undoes, Enter opens in the browser.
-Only a popup opened this way holds the keyboard, so one that opens by itself takes nothing that is being typed."""
+A popup that opens by itself takes nothing that is being typed but ↓, while it lists unread news: the first press gives it
+the keyboard and marks the first row."""
 
 from ..gi_env import GLib, Gdk, Gtk
-from ..hotkey import RightShiftSlash
+from ..hotkey import DownKey, RightShiftSlash
 from ..log import _log
 from .keygrab import KeyboardGrab
 from .popup import LIST_BOTTOM_SPACE_PX
@@ -20,6 +21,9 @@ class KeysMixin:
     _key_at = 0  # its place among the news rows: where the highlight goes when the item is gone
     _key_closing = False  # Shift+/ went down in the popup: letting go of it closes the popup
     _key_preview = 0  # the idle that will show the marked row's preview, while one waits
+    _popup_self_opened = False  # the popup opened by itself and has not had the keyboard yet
+    _down_key = None  # ↓ held for such a popup (hotkey.DownKey), and the watch on it
+    _down_watch = 0
 
     def start_hotkey(self):
         self._hotkey = RightShiftSlash(lambda: GLib.idle_add(self.toggle_popup_by_key))
@@ -37,11 +41,43 @@ class KeysMixin:
     def _connect_popup_keys(self, window):
         window.connect('key-press-event', self._on_row_key)
         window.connect('key-release-event', self._on_row_key_release)
+        window.connect('hide', self._stop_listening_for_down)
 
     def _has_popup_keys(self):
         return self._popup_keys is not None and self._popup_keys.held
 
+    def _listen_for_down(self):
+        """↓ alone is taken while a popup that opened by itself shows unread news. Called when either may have changed."""
+        if not (self._popup_self_opened and self.popup and self.popup.get_visible()
+                and any(hasattr(row, 'entry_id') for row in self._news_rows())):
+            self._stop_listening_for_down()
+            return
+        if self._down_key is not None:
+            return
+        key = DownKey()
+        if key.take():
+            self._down_key = key
+            self._down_watch = GLib.io_add_watch(key.fileno(), GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN,
+                                                 self._on_down_key)
+
+    def _stop_listening_for_down(self, *_):
+        if self._down_watch:
+            GLib.source_remove(self._down_watch)
+        if self._down_key is not None:
+            self._down_key.close()
+        self._down_key, self._down_watch = None, 0
+
+    def _on_down_key(self, *_):
+        if not self._down_key.let_go():
+            return True
+        self._down_watch = 0  # this watch ends by returning False
+        self._stop_listening_for_down()
+        if self.popup and self.popup.get_visible():
+            self._take_popup_keys()  # the first row is marked; nothing is dismissed by this press
+        return False
+
     def _take_popup_keys(self):
+        self._popup_self_opened = False
         self._popup_keys = KeyboardGrab(self.popup, on_release=self._popup_keys_gone)
         self._key_id, self._key_at, self._key_closing = None, 0, False
         if not self._popup_keys.take():

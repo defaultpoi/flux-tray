@@ -498,6 +498,7 @@ class PopupMixin:
         self._close_waits = False
         if not auto:  # the orphaned-packages list is cheap to refresh and must be current before anyone removes from it
             threading.Thread(target=self.check_orphans_if_due, kwargs={'force': True}, daemon=True).start()
+        self._popup_self_opened = auto
         self.build_popup_window()
         self._update_scroller_max_height()
         self.refresh_list()
@@ -506,6 +507,7 @@ class PopupMixin:
         self.popup.show_all()
         self.popup.present()
         self.popup.grab_focus()
+        self._listen_for_down()
 
     def _fit_popup_width(self):
         """Sizes the popup to WINDOW_WIDTH, or wider when the weather bar needs it:
@@ -700,6 +702,8 @@ class PopupMixin:
         self.listbox.show_all()
         if getattr(self, '_popup_keys', None) is not None:
             self.mark_key_row()
+        if getattr(self, '_popup_self_opened', False):
+            self._listen_for_down()  # unread news may have come, or the last of it gone
         self.load_pictures_ahead()  # rows that moved up into the list
 
     def add_read_later_rows(self, read_later, is_first=False):

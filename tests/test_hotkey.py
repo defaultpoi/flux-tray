@@ -121,5 +121,68 @@ class TestRightShiftSlash(unittest.TestCase):
         self.assertEqual(self.typed(), 'ok?')
 
 
+@REAL
+class TestDownKey(unittest.TestCase):
+    """↓ alone, for a popup that opened by itself: the window typed in gets every other key."""
+
+    def setUp(self):
+        self.window = rt.Gtk.Window(title='flux-typed-in')
+        self.got = []
+        self.window.connect('key-press-event', lambda _w, event: self.got.append(rt.Gdk.keyval_name(event.keyval)))
+        self.window.show_all()
+        self.addCleanup(pump, 0.05)
+        self.addCleanup(self.window.destroy)
+        pump()
+        xdotool('search', '--name', '^flux-typed-in$', 'windowfocus', '--sync')
+        pump()
+        self.addCleanup(xdotool, 'keyup', 'Down', 'keyup', 'Shift_L')
+        self.key = self.made()
+        self.assertTrue(self.key.take())
+
+    def made(self):
+        key = rt.DownKey()
+        self.addCleanup(key.close)
+        return key
+
+    def received(self, *keys):
+        self.got.clear()
+        xdotool('key', *keys)
+        pump()
+        return self.got
+
+    def test_down_is_ours_and_every_other_key_goes_on(self):
+        self.assertEqual(self.received('a', 'Up', 'Down', 'Return'), ['a', 'Up', 'Return'])
+        self.assertTrue(self.key.let_go())
+        self.assertIn('Down', self.received('shift+Down'))
+
+    def test_it_counts_when_it_is_let_go(self):
+        xdotool('keydown', 'Down')
+        pump(1.2)  # past the delay after which a held key repeats
+        self.assertFalse(self.key.let_go())
+        xdotool('keyup', 'Down')
+        pump()
+        self.assertTrue(self.key.let_go())
+        self.assertNotIn('Down', self.got)
+
+    def test_with_caps_lock_and_num_lock_on(self):
+        for lock in ('Caps_Lock', 'Num_Lock'):
+            with self.subTest(lock=lock):
+                xdotool('key', lock)
+                try:
+                    self.assertNotIn('Down', self.received('Down'))
+                    self.assertTrue(self.key.let_go())
+                finally:
+                    xdotool('key', lock)
+
+    def test_closing_gives_it_back(self):
+        self.key.close()
+        self.assertEqual(self.received('Down'), ['Down'])
+
+    def test_a_second_one_is_refused_and_says_so(self):
+        with mock.patch.object(rt, '_log') as log:
+            self.assertFalse(self.made().take())
+        self.assertIn('another program holds it', log.call_args[0][0])
+
+
 if __name__ == '__main__':
     unittest.main()

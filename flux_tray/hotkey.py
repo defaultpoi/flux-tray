@@ -1,4 +1,5 @@
-"""Right Shift + / from any window, for the popup. X11 through libX11 with ctypes; no GTK.
+"""The two keys the popup takes from other windows: Right Shift + /, and ↓ for a popup that opened by itself. X11 through
+libX11 with ctypes; no GTK.
 
 X has one Shift modifier for both Shift keys, so Shift+/ is grabbed with the keyboard frozen, and which Shift is down
 decides. With the right one the press is ours. Else it is replayed, and reaches the window it was meant for as if there
@@ -15,7 +16,7 @@ _KEY_PRESS, _KEY_RELEASE = 2, 3
 _SHIFT, _CAPS_LOCK, _NUM_LOCK = 1, 2, 16
 _GRAB_SYNC, _GRAB_ASYNC = 0, 1
 _ASYNC_KEYBOARD, _REPLAY_KEYBOARD = 3, 5
-_XK_SLASH, _XK_SHIFT_RIGHT = 0x2f, 0xffe2
+_XK_SLASH, _XK_SHIFT_RIGHT, _XK_DOWN = 0x2f, 0xffe2, 0xff54
 
 
 class _XKeyEvent(ctypes.Structure):
@@ -56,6 +57,72 @@ def _load_xlib():
     return xlib
 
 
+def _connect(what):
+    """Xlib and a connection of our own, else None with `what` in the log."""
+    try:
+        xlib = _load_xlib()
+    except (OSError, AttributeError) as error:
+        _log(f'{what} is not available: {error}')
+        return None
+    display = xlib.XOpenDisplay(None)
+    if not display:
+        _log(f'{what} is not available: no X display')
+        return None
+    return xlib, display
+
+
+def _grab(xlib, display, keycode, modifiers, keyboard_mode):
+    """Takes the key from every window, Caps Lock and Num Lock on or off. False when another program holds it."""
+    refused = []
+    # Xlib's handler is one for the whole process and the default one ends it: ours for these requests only
+    handler = _X_ERROR_HANDLER(lambda _display, _event: refused.append(True) or 0)
+    previous = xlib.XSetErrorHandler(ctypes.cast(handler, ctypes.c_void_p))
+    root = xlib.XDefaultRootWindow(display)
+    for locks in (0, _CAPS_LOCK, _NUM_LOCK, _CAPS_LOCK | _NUM_LOCK):
+        xlib.XGrabKey(display, keycode, modifiers | locks, root, False, _GRAB_ASYNC, keyboard_mode)
+    xlib.XkbSetDetectableAutoRepeat(display, True, None)  # a held key repeats its press, with no releases between
+    xlib.XSync(display, False)
+    xlib.XSetErrorHandler(previous)
+    return not refused
+
+
+class DownKey:
+    """↓ with no modifier, taken from whatever is being typed in until `close()`; everything else goes on to where it was
+    going. No thread: the owner watches `fileno()` and then asks `let_go()`."""
+
+    _display = None
+
+    def take(self):
+        """False (and a line in the log) when it cannot."""
+        connected = _connect('↓ in a popup that opened by itself')
+        if connected is None:
+            return False
+        xlib, display = connected
+        down = xlib.XKeysymToKeycode(display, _XK_DOWN)
+        if not down or not _grab(xlib, display, down, 0, _GRAB_ASYNC):
+            _log('↓ in a popup that opened by itself is not available: another program holds it')
+            xlib.XCloseDisplay(display)
+            return False
+        self._xlib, self._display, self._down = xlib, display, down
+        return True
+
+    def fileno(self):
+        return self._xlib.XConnectionNumber(self._display)
+
+    def let_go(self):
+        """Reads what has arrived. True when ↓ was let go: its grab has ended, so the popup can take the keyboard."""
+        event, released = _XEvent(), False
+        while self._xlib.XPending(self._display):
+            self._xlib.XNextEvent(self._display, ctypes.byref(event))
+            released = released or (event.type == _KEY_RELEASE and event.key.keycode == self._down)
+        return released
+
+    def close(self):
+        if self._display:
+            self._xlib.XCloseDisplay(self._display)  # the grab goes with the connection
+            self._display = None
+
+
 class RightShiftSlash:
     """Calls `pressed`, on a thread of its own, once for each Right Shift + /, when the / is let go."""
 
@@ -67,28 +134,13 @@ class RightShiftSlash:
 
     def start(self):
         """Takes the key. False (and a line in the log) when it cannot."""
-        try:
-            xlib = _load_xlib()
-        except (OSError, AttributeError) as error:
-            _log(f'Right Shift+/ is not available: {error}')
+        connected = _connect('Right Shift+/')
+        if connected is None:
             return False
-        display = xlib.XOpenDisplay(None)
-        if not display:
-            _log('Right Shift+/ is not available: no X display')
-            return False
+        xlib, display = connected
         slash = xlib.XKeysymToKeycode(display, _XK_SLASH)
         shift_right = xlib.XKeysymToKeycode(display, _XK_SHIFT_RIGHT)
-        refused = []
-        # Xlib's handler is one for the whole process and the default one ends it: ours for these requests only
-        handler = _X_ERROR_HANDLER(lambda _display, _event: refused.append(True) or 0)
-        previous = xlib.XSetErrorHandler(ctypes.cast(handler, ctypes.c_void_p))
-        root = xlib.XDefaultRootWindow(display)
-        for locks in (0, _CAPS_LOCK, _NUM_LOCK, _CAPS_LOCK | _NUM_LOCK):
-            xlib.XGrabKey(display, slash, _SHIFT | locks, root, False, _GRAB_ASYNC, _GRAB_SYNC)
-        xlib.XkbSetDetectableAutoRepeat(display, True, None)  # a held key repeats its press, with no releases between
-        xlib.XSync(display, False)
-        xlib.XSetErrorHandler(previous)
-        if refused or not slash or not shift_right:
+        if not _grab(xlib, display, slash, _SHIFT, _GRAB_SYNC) or not slash or not shift_right:
             _log('Right Shift+/ is not available: another program holds Shift+/, or the keyboard has no such keys')
             xlib.XCloseDisplay(display)
             return False
